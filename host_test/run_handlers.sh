@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host tests for components/xzg_zigbee (line D: zcl, handlers, mqtt). No IDF needed.
+# Host tests for xzg_zigbee_coordinator (line D: zcl, handlers, mqtt). No IDF needed.
 # cJSON: $CJSON_DIR, else managed_components of this or the main checkout.
 set -e
 cd "$(dirname "$0")/.."

@@ -1,4 +1,4 @@
-# Host unit tests / harness for components/xzg_zigbee (no IDF). `make test`, `make harness`.
+# Host unit tests / harness for xzg_zigbee_coordinator (no IDF). `make test`, `make harness`.
 C = ..
 CJ ?= $(firstword $(wildcard ../../../managed_components/espressif__cjson/cJSON $(HOME)/xzg_development/XZG_esp-idf/managed_components/espressif__cjson/cJSON))
 CFLAGS += -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -g -I$(C)/include -I$(C)/adapter -I$(C)/core -I$(C)/transport -I. -I$(CJ) -DZB_HOST=1

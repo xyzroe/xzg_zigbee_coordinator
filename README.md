@@ -1,6 +1,6 @@
 <div align="center">
 
-# xzg_zigbee
+# xzg_zigbee_coordinator
 
 **Local Zigbee coordinator for ESP-IDF: the Zigbee stack runs on a TI Z-Stack or Silicon Labs EZSP radio, everything above it runs on the ESP32.**
 
@@ -13,7 +13,7 @@
 
 ## 📖 About
 
-`xzg_zigbee` turns an ESP32 / ESP32-S3 into the brain of a Zigbee network. The radio (a CC26x2 / CC1352 running Z-Stack 3.x.0, or a
+`xzg_zigbee_coordinator` turns an ESP32 / ESP32-S3 into the brain of a Zigbee network. The radio (a CC26x2 / CC1352 running Z-Stack 3.x.0, or a
 Silicon Labs EmberZNet NCP speaking EZSP over ASH) is attached over a UART or a TCP socket (serial-to-network bridge); the component
 drives it, keeps the device database, interviews devices, translates ZCL into homed-style properties/actions and publishes them over
 MQTT with Home Assistant and HOMEd discovery. A small REST API lets a web UI manage the network.
@@ -50,11 +50,13 @@ see the Kconfig help).
 
 ## 🚀 Quick start
 
-Use the component from the ESP Component Registry (once published) or as a local component:
+Use the component as a git dependency (it is not published to the ESP Component Registry):
 
 ```yaml
 dependencies:
-  xyzroe/xzg_zigbee: "^0.1.0"
+  xzg_zigbee_coordinator:
+    git: https://github.com/xyzroe/xzg_zigbee_coordinator.git
+    version: v0.1.0   # tag, branch or commit
 ```
 
 Enable it with `CONFIG_XZG_ZIGBEE=y` (the component compiles nothing otherwise). A complete minimal project is in
@@ -123,7 +125,7 @@ static files to the orphan branch **`zigbee-db`** of this repository (target rep
 `v2/d/<content hash>.json` (`v1/` for older firmware), `meta.json`, `coverage.json`, `report.md`.
 
 The firmware downloads it on demand (setting `libUrl` / `zbLibUrl`, empty = generic devices only) from
-`https://raw.githubusercontent.com/<owner>/<repo>/zigbee-db` (no trailing slash; the repository must be public) and caches
+`https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/zigbee-db` (no trailing slash; the repository must be public) and caches
 it. For local work: `sh tools/libserver.sh 8099` builds and serves the library, then `libUrl = http://<host>:8099`.
 
 Tools: `dbgen.py`, `dbci.py`, `check_handlers.py`, `libserver.py` / `libserver.sh` / `dbserve.py` (test server), `logrecv.py`

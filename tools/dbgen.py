@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dbgen.py - convert the HOMEd ZigBee device library into the xzg_zigbee library format.
+"""dbgen.py - convert the HOMEd ZigBee device library into the xzg_zigbee_coordinator library format.
 
 Input:  HOMEd ZigBee "database" (deploy/data/usr/share/homed-zigbee/*.json):
         { "<manufacturerName>": [ {"modelNames": [...], "description": ..., "properties": [...],

@@ -66,10 +66,7 @@ The library is built from HOMEd (`u236/homed-service-zigbee` + `u236/homed-commo
   manufacturer file over 12 KB; v1: index `schema` != 1 or changed,
   index not matching the files, a description over 32 KB (`ZB_LIB_MAX_DESC`) or index over 64 KB, a description with
   a wrong `s`, no identity or an unknown top-level key, model count dropping more than 20 % (`--max-drop`).
-* **Publishing:** the result is committed to `TARGET_REPO@TARGET_BRANCH` (default: the repo holding the component, branch `zigbee-db`; dispatch
-  inputs `target_repo`/`target_branch` or repository variables `ZIGBEE_DB_REPO`/`ZIGBEE_DB_BRANCH`). Pushing to another
-  repo needs secret `ZIGBEE_DB_TOKEN` (fine-grained PAT, Contents: read/write on the target repo); otherwise
-  `GITHUB_TOKEN` is used. A commit is made only when `v1/`, `meta.json` or `coverage.json` change.
+* **Publishing:** the result is committed to branch `zigbee-db` of this repository with `GITHUB_TOKEN` (`contents: write`). A commit is made only when `v1/`, `v2/`, `meta.json` or `coverage.json` change. Optional overrides: dispatch inputs `target_repo`/`target_branch` or repository variables `ZIGBEE_DB_REPO`/`ZIGBEE_DB_BRANCH` (another repo then needs secret `ZIGBEE_DB_TOKEN`, a fine-grained PAT with Contents read/write).
 * **Local run / test:** `python3 tools/dbci.py --upstream ~/scratch/homed-zigbee-src --common ~/scratch/homed-common --out ~/xzg_development/zigbee-db-local`,
   then `python3 tools/libserver.py --dir ~/xzg_development/zigbee-db-local` (zbLibUrl = `http://<host>:8099`).
   Host tests: `host_test/run_dbci.sh` (determinism, diff, v1/v2 regression exit code) and `host_test/run_libclient.sh`
@@ -82,12 +79,9 @@ descriptions (top gaps: tuyaCoverMotor 71, tuyaDailyThermostatProgram 39, switch
 
 ### Hosting
 
-The component repo (with the `zigbee-db` branch) must be public for `raw.githubusercontent.com` without a token. Until the
-split from the private XZG_esp-idf, publish to another public repo: secret `ZIGBEE_DB_TOKEN` (fine-grained PAT, Contents
-write on it) and variable `ZIGBEE_DB_REPO=<owner>/<repo>`. The monorepo carries a temporary twin of the workflow in its
-root `.github/workflows/` (removed at the split; the component's own copy is `.github/workflows/zigbee-db.yml`).
-Run the workflow once with `workflow_dispatch` (creates branch `zigbee-db`), then set
-`zbLibUrl = https://raw.githubusercontent.com/<owner>/<repo>/zigbee-db` (no trailing slash, max 127 chars); the client fetches
+The library is served from the public branch `zigbee-db` of https://github.com/xyzroe/xzg_zigbee_coordinator via `raw.githubusercontent.com` (no token needed).
+The workflow creates the branch on its first run; set
+`zbLibUrl = https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/zigbee-db` (no trailing slash, max 127 chars); the client fetches
 `<zbLibUrl>/v2/index.json`, `v2/m/<hash>.json`, `v2/d/<hash>.json` (older firmware: `v1/`).
 
 ### TLS, limits, cache

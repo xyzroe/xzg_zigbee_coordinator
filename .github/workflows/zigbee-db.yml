@@ -1,6 +1,3 @@
-# STANDALONE copy: this file lives at the root of the xzg_zigbee component repo (.github/workflows/).
-# Inside the XZG_esp-idf monorepo it is dormant (GitHub only runs the root .github/workflows); the monorepo
-# root has a thin twin with component path prefixes that is removed at the split.
 # Zigbee device library: build from HOMEd (u236/homed-service-zigbee) and publish as static files
 # (v2: <libUrl>/v2/index.json -> v2/m/<manufacturer>.json -> v2/d/<content>.json; v1/index.json + v1/<hash>.json
 # for firmware before the v2 client) to a branch (default: zigbee-db of this repo).
@@ -116,8 +113,8 @@ jobs:
         if: env.PUBLISH == 'true'
         run: |
           cd prev
-          git config user.name "zigbee-db bot"
-          git config user.email "zigbee-db@users.noreply.github.com"
+          git config user.name xyzroe
+          git config user.email i@xyzroe.cc
           git rev-parse -q --verify HEAD >/dev/null || git checkout -q --orphan tmp
           git rm -rq --ignore-unmatch . >/dev/null
           cp -R ../out/. .

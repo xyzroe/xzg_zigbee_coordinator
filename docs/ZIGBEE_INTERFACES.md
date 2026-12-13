@@ -1,7 +1,7 @@
 # xzg_zigbee: contracts (phase 1, 2026-12-12)
 
 Binding contracts for the parallel work lines of the local Zigbee coordinator (plan: `docs/zigbee-local-coordinator-plan.md`).
-Changing anything here = PR touching this file first, then code. Headers in `components/xzg_zigbee/include/` are the C source of truth; this file explains them.
+Changing anything here = PR touching this file first, then code. Headers in `include/` are the C source of truth; this file explains them.
 
 ## 0. Decisions (taken by the contracts author, revisit via PR)
 
@@ -99,7 +99,7 @@ Schema rule: firmware supports `schema == ZB_LIB_SCHEMA` (1). Bigger schema -> g
 - Generic mode (no URL, 404, incompatible): exposes derived from in-clusters: 0x0006 switch, 0x0008 level, 0x0300 color, 0x0402 temperature, 0x0405 humidity, 0x0403 pressure, 0x0400 illuminance, 0x0406 occupancy, 0x0500 IAS, 0x0702/0x0B04 power/energy, 0x0001 battery. Description arriving later -> re-evaluate exposes + bind/report.
 - API: `esp_err_t zb_lib_request(uint32_t hash, const char *manuf, const char *model); const zb_desc_t *zb_lib_get(uint32_t hash); void zb_lib_release(const zb_desc_t*); uint32_t zb_lib_hash(const char *manuf, const char *model);`
 
-## 4. REST/SSE (`main/api.c` registers `zb_http_register(server)` from `components/xzg_zigbee/api/zb_http.c`)
+## 4. REST/SSE (`main/api.c` registers `zb_http_register(server)` from `api/zb_http.c`)
 
 All JSON, auth = same as other `/api` handlers. Errors: HTTP 4xx/5xx + `{"error":"text"}`. When mode=off every endpoint except `GET settings` returns 409 `{"error":"disabled"}`.
 
@@ -165,11 +165,11 @@ Start: `zigbee_glue_start()` in `main.c` after network+MQTT start (like `bt_prox
 
 | Line | Scope | Owns (writes) |
 |---|---|---|
-| A | ZStack driver, tcp/uart transport, network start/permit, ZDO, interview, devdb, core task/queue | `components/xzg_zigbee/{transport,adapter,core}/*`, `src/zb_core.c`, `include/zb_adapter.h`, `include/zb_types.h` (additive) |
-| B | library client + `tools/dbgen.py`, `tools/dbserve.py`, CI workflow | `components/xzg_zigbee/library/*`, `include/zb_lib.h`, `tools/zigbee/*`, `.github/workflows/zigbee-db.yml` |
-| C | web page on mocks + REST/SSE glue | `websrc/html/zigbee.html`, `websrc/js/zigbee*.js`, `tools/web/mocks/zigbee*`, `components/xzg_zigbee/api/*`, nav entry; one-line hook in `main/api.c` |
-| D | properties/actions handlers, ZCL helpers, MQTT state/set/cmd | `components/xzg_zigbee/{handlers,zcl}/*`, `mqtt/zb_mqtt.c`, `include/zb_handlers.h`, `include/zb_mqtt.h`; one-line hook in `main/mqtt.c` |
-| E | HA discovery | `components/xzg_zigbee/mqtt/disc_ha.c`, `include/zb_disc.h` |
+| A | ZStack driver, tcp/uart transport, network start/permit, ZDO, interview, devdb, core task/queue | `{transport,adapter,core}/*`, `src/zb_core.c`, `include/zb_adapter.h`, `include/zb_types.h` (additive) |
+| B | library client + `tools/dbgen.py`, `tools/dbserve.py`, CI workflow | `library/*`, `include/zb_lib.h`, `tools/zigbee/*`, `.github/workflows/zigbee-db.yml` |
+| C | web page on mocks + REST/SSE glue | `websrc/html/zigbee.html`, `websrc/js/zigbee*.js`, `tools/web/mocks/zigbee*`, `api/*`, nav entry; one-line hook in `main/api.c` |
+| D | properties/actions handlers, ZCL helpers, MQTT state/set/cmd | `{handlers,zcl}/*`, `mqtt/zb_mqtt.c`, `include/zb_handlers.h`, `include/zb_mqtt.h`; one-line hook in `main/mqtt.c` |
+| E | HA discovery | `mqtt/disc_ha.c`, `include/zb_disc.h` |
 | contracts | this file, Kconfig, CMakeLists, `main/zigbee_glue.*` | changes only via a PR to this file |
 
 Shared files (`main/api.c`, `main/mqtt.c`, `main/uarts.c`, `main/main.c`, component `CMakeLists.txt`): one-line hook each, add own sources to CMakeLists only in your own `if` block line; rebase before PR.

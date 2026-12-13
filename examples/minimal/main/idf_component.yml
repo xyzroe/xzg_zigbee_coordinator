@@ -1,5 +1,5 @@
 dependencies:
   idf: ">=6.1"
-  xyzroe/xzg_zigbee:
+  xzg_zigbee_coordinator:
     version: "*"
     override_path: "../../.."

@@ -1,4 +1,3 @@
-# Used when the component lives in its own repository (dormant inside the XZG_esp-idf monorepo).
 name: ci
 on:
   push:

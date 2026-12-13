@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""libserver.py - local test server for the xzg_zigbee device library (http.server + ETag).
+"""libserver.py - local test server for the xzg_zigbee_coordinator device library (http.server + ETag).
 
 Serves a dbgen.py output directory. The device is pointed at it with zbLibUrl = http://<host>:<port>
 and fetches <zbLibUrl>/v2/index.json -> v2/m/<manufacturer>.json -> v2/d/<content>.json; firmware before

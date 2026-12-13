@@ -1,4 +1,4 @@
-// Host tests of the HA discovery (components/xzg_zigbee/mqtt/disc_ha.c), no IDF needed.
+// Host tests of the HA discovery (mqtt/disc_ha.c), no IDF needed.
 //   test_disc_ha [dir]         golden configs of real devices must match <dir>/<name>.ha.json
 //   test_disc_ha --regen [dir] write the golden files (review the diff before committing)
 // <dir> defaults to host_test/golden (relative to the repo root: host_test/run_disc.sh).

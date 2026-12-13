@@ -1,4 +1,4 @@
-# xzg_zigbee: local Zigbee coordinator (host-side stack for TI Z-Stack and Silicon Labs EZSP radios).
+# xzg_zigbee_coordinator: local Zigbee coordinator (host-side stack for TI Z-Stack and Silicon Labs EZSP radios).
 # Sources are compiled only when CONFIG_XZG_ZIGBEE is set; the headers in include/ are always exported.
 # The only symbol the host application provides is the optional zb_sse_send (see include/xzg_zigbee_port.h).
 set(zb_srcs)
