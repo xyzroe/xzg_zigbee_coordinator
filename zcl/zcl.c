@@ -139,7 +139,7 @@ uint16_t zcl_build_write(uint8_t *buf, uint16_t cap, uint16_t manuf, uint8_t tsn
                          const uint8_t *val, uint16_t vlen)
 {
     uint8_t pl[64];
-    if (vlen + 3 > sizeof(pl)) return 0;
+    if ((size_t)(vlen + 3) > sizeof(pl)) return 0;
     pl[0] = (uint8_t)attr; pl[1] = (uint8_t)(attr >> 8); pl[2] = type;
     memcpy(pl + 3, val, vlen);
     return zcl_build_cmd(buf, cap, false, manuf, tsn, ZCL_CMD_WRITE, pl, (uint16_t)(vlen + 3));
