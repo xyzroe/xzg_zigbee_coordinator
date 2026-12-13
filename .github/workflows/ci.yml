@@ -11,6 +11,9 @@ jobs:
       - name: cJSON
         run: git clone --depth 1 https://github.com/DaveGamble/cJSON.git /tmp/cjson
       - name: Host tests
+        env:
+          # the test processes exit without freeing their fixtures; LeakSanitizer (Linux only) would flag them
+          ASAN_OPTIONS: detect_leaks=0
         run: CJSON=/tmp/cjson/cJSON.c CJSON_DIR=/tmp/cjson CJ=/tmp/cjson sh host_test/run.sh
   example:
     runs-on: ubuntu-latest
