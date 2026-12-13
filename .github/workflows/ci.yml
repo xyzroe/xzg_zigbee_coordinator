@@ -7,7 +7,7 @@ jobs:
   host-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: cJSON
         run: git clone --depth 1 https://github.com/DaveGamble/cJSON.git /tmp/cjson
       - name: Host tests
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     container: espressif/idf:release-v6.1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build examples/minimal for ESP32-S3
         working-directory: examples/minimal
         run: |
