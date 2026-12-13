@@ -41,7 +41,7 @@ static const special_t SPECIAL[] = {
 
 #define KEY_MAX (ZB_LIB_NAME_MAX + 5)
 typedef struct { cJSON *ex, *opt, *bind; char state[128], dev[128]; bool multi; const zb_device_t *d; } bctx_t;
-typedef struct { char key[KEY_MAX], base[KEY_MAX]; } key_t; // key = as published in our state (maybe "_<ep>")
+typedef struct { char key[KEY_MAX], base[KEY_MAX]; } zb_ukey_t; // key = as published in our state (maybe "_<ep>")
 
 static const special_t *special_find(const char *name)
 {
@@ -80,7 +80,7 @@ static void add_expose(bctx_t *c, const char *key)
 }
 
 // option object of an expose: by full key, then by the base name (before "_<ep>"), as homed-custom does
-static const cJSON *opt_of(const bctx_t *c, const key_t *k)
+static const cJSON *opt_of(const bctx_t *c, const zb_ukey_t *k)
 {
     const cJSON *o = cJSON_GetObjectItemCaseSensitive(c->opt, k->key);
     if (cJSON_IsObject(o)) return o;
@@ -130,7 +130,7 @@ static void add_binding(bctx_t *c, const char *key, bool out, const char *out_pa
     cJSON_AddStringToObject(b, "outPattern", out_pattern ? out_pattern : "{{ value }}");
 }
 
-static bool writable(const bctx_t *c, const zb_desc_t *ds, uint8_t ep, const key_t *k)
+static bool writable(const bctx_t *c, const zb_desc_t *ds, uint8_t ep, const zb_ukey_t *k)
 {
     const cJSON *o = opt_of(c, k);
     const cJSON *t = cJSON_GetObjectItemCaseSensitive(o, "type");
@@ -143,7 +143,7 @@ static bool writable(const bctx_t *c, const zb_desc_t *ds, uint8_t ep, const key
 
 static void add_one(bctx_t *c, const zb_desc_t *ds, const char *name, uint8_t ep)
 {
-    key_t k;
+    zb_ukey_t k;
     snprintf(k.key, sizeof(k.key), "%s", name);
     snprintf(k.base, sizeof(k.base), "%s", name);
     char *us = strchr(k.base, '_'); // homed naming: the base name is before the first "_<ep>"
