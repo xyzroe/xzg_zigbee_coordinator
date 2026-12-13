@@ -4,10 +4,14 @@
 
 **Local Zigbee coordinator for ESP-IDF: the Zigbee stack runs on a TI Z-Stack or Silicon Labs EZSP radio, everything above it runs on the ESP32.**
 
-![ESP-IDF](https://img.shields.io/badge/ESP--IDF-%E2%89%A5%206.1-red)
-![Targets](https://img.shields.io/badge/targets-ESP32%20%7C%20ESP32--S3-blue)
-![Version](https://img.shields.io/badge/version-0.1.0-green)
-![License](https://img.shields.io/badge/license-GPL--3.0-orange)
+<a href="https://github.com/xyzroe/xzg_zigbee_coordinator/releases"><img src="https://img.shields.io/github/v/release/xyzroe/xzg_zigbee_coordinator" alt="GitHub version"></img></a>
+<a href="https://github.com/xyzroe/xzg_zigbee_coordinator/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/xyzroe/xzg_zigbee_coordinator/ci.yml?label=ci" alt="CI"></img></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-orange" alt="License"></img></a>
+<a href="https://github.com/espressif/esp-idf"><img src="https://img.shields.io/badge/ESP--IDF-%E2%89%A5%206.1-red" alt="ESP-IDF"></img></a>
+<a href="#-supported-hardware"><img src="https://img.shields.io/badge/targets-ESP32%20%7C%20ESP32--S3-blue" alt="Targets"></img></a>
+<a href="https://github.com/xyzroe/xzg_zigbee_coordinator/issues"><img src="https://img.shields.io/github/issues/xyzroe/xzg_zigbee_coordinator" alt="GitHub Issues"></img></a>
+<a href="https://github.com/xyzroe/xzg_zigbee_coordinator/commits/main"><img src="https://img.shields.io/github/last-commit/xyzroe/xzg_zigbee_coordinator" alt="Last commit"></img></a>
+<a href="https://github.com/xyzroe/xzg_zigbee_coordinator/stargazers"><img src="https://img.shields.io/github/stars/xyzroe/xzg_zigbee_coordinator?style=flat" alt="Stars"></img></a>
 
 </div>
 
@@ -25,7 +29,7 @@ device library (see [docs/ZIGBEE_LIBRARY.md](docs/ZIGBEE_LIBRARY.md)).
 The component has **no dependency on the application**. The application passes a config struct and a few hook tables, see
 [Integration API](#-integration-api).
 
-## ✨ Features
+## ⭐ Features
 
 - Radio drivers: **Z-Stack (MT)** and **EZSP v8+ (ASH)**, selected at run time
 - Transports: **UART** (optionally RTS/CTS) and **TCP** (`tcp://host:port`), with hardware-reset callback
@@ -37,7 +41,7 @@ The component has **no dependency on the application**. The application passes a
 - REST `/api/zigbee/*` for `esp_http_server`, diagnostics and network map
 - IDF-free parts are covered by host tests (no hardware needed)
 
-## 📡 Supported adapters
+## 🧩 Supported hardware
 
 | Adapter | Status |
 |---|---|
@@ -50,27 +54,40 @@ see the Kconfig help).
 
 ## 🚀 Quick start
 
-Use the component as a git dependency (it is not published to the ESP Component Registry):
+Use the component as a git dependency in the `idf_component.yml` of your main component (it is not published to the ESP Component Registry):
 
 ```yaml
 dependencies:
-  xzg_zigbee_coordinator:
+  xyzroe/xzg_zigbee_coordinator:
     git: https://github.com/xyzroe/xzg_zigbee_coordinator.git
     version: v0.1.0   # tag, branch or commit
 ```
 
-Enable it with `CONFIG_XZG_ZIGBEE=y` (the component compiles nothing otherwise). A complete minimal project is in
-[examples/minimal](examples/minimal):
+Enable it with `CONFIG_XZG_ZIGBEE=y` (the component compiles nothing otherwise), then start it:
+
+```c
+#include "xzg_zigbee.h"
+
+xzg_zigbee_config_t cfg = {
+    .adapter = ZB_ADP_ZSTACK,   // or ZB_ADP_EZSP
+    .transport = {.url = "uart", .baud = 115200, .uart_num = 1, .tx_pin = 17, .rx_pin = 18},
+    .channel = 11,
+    .lib_url = NULL,            // device library base URL; NULL = generic devices only
+    .max_devices = 64,
+    .fs_root = "/zigbee",       // a mounted filesystem for the device DB and library cache
+};
+ESP_ERROR_CHECK(xzg_zigbee_start(&cfg));
+```
+
+A complete minimal project is in [examples/minimal](examples/minimal):
 
 ```sh
-cd examples/minimal
-idf.py set-target esp32s3
-idf.py build
+cd examples/minimal && idf.py set-target esp32s3 && idf.py build
 ```
 
-## 🏗 Architecture
+## 🏗️ Architecture
 
-```
+```text
  application (Wi-Fi / Ethernet, HTTP server, MQTT client, settings)
       |  xzg_zigbee_start(cfg) + hook tables (zb_http_hooks_t, zb_mqtt_io_t, zb_disc_io_t, ...)
  +----+------------------------------------------------------------------+
@@ -85,7 +102,23 @@ idf.py build
 Everything above `adapter/` runs in one task (`zb_core`); other tasks only post to its queue. Details and contracts:
 [docs/ZIGBEE_INTERFACES.md](docs/ZIGBEE_INTERFACES.md), debugging: [docs/ZIGBEE_DEBUG.md](docs/ZIGBEE_DEBUG.md).
 
-## ⚙️ Kconfig
+### 📚 Device library and the `zigbee-db` branch
+
+The device descriptions come from HOMEd's `homed-service-zigbee` and are **not stored in the firmware**. The workflow
+`.github/workflows/zigbee-db.yml` (nightly, manual dispatch, push to `tools/**` / `handlers/**`) builds them with
+`tools/dbci.py` (`dbgen.py` + `check_handlers.py`, upstream pinned in `tools/upstream.env`) and publishes the result as
+static files to the orphan branch **`zigbee-db`** of this repository (target repo/branch are configurable, see
+[docs/ZIGBEE_LIBRARY.md](docs/ZIGBEE_LIBRARY.md)). The branch holds `v2/index.json` -> `v2/m/<manufacturer hash>.json` ->
+`v2/d/<content hash>.json` (`v1/` for older firmware), `meta.json`, `coverage.json`, `report.md`.
+
+The firmware downloads it on demand (setting `libUrl` / `zbLibUrl`, empty = generic devices only) from
+`https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/zigbee-db` (no trailing slash; the repository must be public) and caches
+it. For local work: `sh tools/libserver.sh 8099` builds and serves the library, then `libUrl = http://<host>:8099`.
+
+Tools: `dbgen.py`, `dbci.py`, `check_handlers.py`, `libserver.py` / `libserver.sh` / `dbserve.py` (test server), `logrecv.py`
+(+ launchd plist, UDP debug log receiver), `upstream.env` (pin).
+
+## ⚙️ Configuration
 
 | Symbol | Default | Meaning |
 |---|---|---|
@@ -115,22 +148,26 @@ sh host_test/run.sh        # codec, EZSP/ASH, groups, handlers, discovery golden
 [u236/homed-service-zigbee](https://github.com/u236/homed-service-zigbee) (`HOMED_SRC`, default `~/scratch/homed-zigbee-src`)
 and of `u236/homed-common` (`HOMED_COMMON`); without the clone they print SKIP.
 
-## 📚 Device library and the `zigbee-db` branch
+## 🤝 Contributing
 
-The device descriptions come from HOMEd's `homed-service-zigbee` and are **not stored in the firmware**. The workflow
-`.github/workflows/zigbee-db.yml` (nightly, manual dispatch, push to `tools/**` / `handlers/**`) builds them with
-`tools/dbci.py` (`dbgen.py` + `check_handlers.py`, upstream pinned in `tools/upstream.env`) and publishes the result as
-static files to the orphan branch **`zigbee-db`** of this repository (target repo/branch are configurable, see
-[docs/ZIGBEE_LIBRARY.md](docs/ZIGBEE_LIBRARY.md)). The branch holds `v2/index.json` -> `v2/m/<manufacturer hash>.json` ->
-`v2/d/<content hash>.json` (`v1/` for older firmware), `meta.json`, `coverage.json`, `report.md`.
-
-The firmware downloads it on demand (setting `libUrl` / `zbLibUrl`, empty = generic devices only) from
-`https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/zigbee-db` (no trailing slash; the repository must be public) and caches
-it. For local work: `sh tools/libserver.sh 8099` builds and serves the library, then `libUrl = http://<host>:8099`.
-
-Tools: `dbgen.py`, `dbci.py`, `check_handlers.py`, `libserver.py` / `libserver.sh` / `dbserve.py` (test server), `logrecv.py`
-(+ launchd plist, UDP debug log receiver), `upstream.env` (pin).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md); security issues: [SECURITY.md](SECURITY.md).
 
 ## 📄 License
 
 GPL-3.0, see [LICENSE](LICENSE).
+
+## 💖 Support
+
+If you find this project useful and want to support further development, you can sponsor or donate to the author:
+
+<p align="center">
+  <a href="https://github.com/sponsors/xyzroe" title="GitHub Sponsors"><img alt="GitHub Sponsors" src="https://img.shields.io/github/sponsors/xyzroe" style="margin:6px;"/></a>
+  <a href="https://www.buymeacoffee.com/xyzroe" title="Buy Me a Coffee"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-%23FFDD00.svg?logo=buy-me-a-coffee&logoColor=black" style="margin:6px;"/></a>
+  <a href="https://www.paypal.com/paypalme/xyzroe" title="PayPal Me"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-blue.svg?logo=paypal" style="margin:6px;"/></a>
+  <a href="https://nowpayments.io/donation/xyzroe" title="Crypto donation via NOWPayments"><img alt="NOWPayments" src="https://img.shields.io/badge/Crypto-NOWPayments-purple.svg?logo=bitcoin" style="margin:6px;"/></a>
+</p>
+
+## 🤖 Made with AI
+
+This component was designed, written and tested with AI agents running on [OpenClaw](https://github.com/openclaw/openclaw).
+Models: Claude Sonnet 5.5 (`claude-sonnet-5-5`, Anthropic) as the main model and subagent workhorse. Maintained by [xyzroe](https://github.com/xyzroe); provided as is, use at your own risk.
