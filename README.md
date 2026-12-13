@@ -10,8 +10,6 @@
 <a href="https://github.com/espressif/esp-idf"><img src="https://img.shields.io/badge/ESP--IDF-%E2%89%A5%206.1-red" alt="ESP-IDF"></img></a>
 <a href="#-supported-hardware"><img src="https://img.shields.io/badge/targets-ESP32%20%7C%20ESP32--S3-blue" alt="Targets"></img></a>
 <a href="https://github.com/xyzroe/xzg_zigbee_coordinator/issues"><img src="https://img.shields.io/github/issues/xyzroe/xzg_zigbee_coordinator" alt="GitHub Issues"></img></a>
-<a href="https://github.com/xyzroe/xzg_zigbee_coordinator/commits/main"><img src="https://img.shields.io/github/last-commit/xyzroe/xzg_zigbee_coordinator" alt="Last commit"></img></a>
-<a href="https://github.com/xyzroe/xzg_zigbee_coordinator/stargazers"><img src="https://img.shields.io/github/stars/xyzroe/xzg_zigbee_coordinator?style=flat" alt="Stars"></img></a>
 
 </div>
 
@@ -170,4 +168,4 @@ If you find this project useful and want to support further development, you can
 ## 🤖 Made with AI
 
 This component was designed, written and tested with AI agents running on [OpenClaw](https://github.com/openclaw/openclaw).
-Models: Claude Sonnet 5.5 (`claude-sonnet-5-5`, Anthropic) as the main model and subagent workhorse. Maintained by [xyzroe](https://github.com/xyzroe); provided as is, use at your own risk.
+Models: Claude Opus 5.5, Claude Sonnet 5.5 (main model and subagent workhorse) and Claude Haiku 5.5 (Anthropic); GLM 5.4 and GLM 5.3 Flash (Z.ai). Maintained by [xyzroe](https://github.com/xyzroe); provided as is, use at your own risk.
