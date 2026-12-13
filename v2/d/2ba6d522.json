@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["status","level","colorHS","colorTemperature"]}],"d":"OpenLumi Router Bulb (HML004)","e":[{"ep":1,"x":["light"]}],"o":{"light":{"access":"rw","type":"light"}},"p":[{"ep":1,"n":["status","level","colorHS","colorTemperature","colorMode"]}],"v":"other"}

@@ -1,0 +1,1 @@
+{"s":1,"m":"HEIMAN","n":"SmokeSensor-N-3.0","d":"Heiman Smoke Detector HS1SA or HS3SA","v":"other","e":[{"ep":1,"x":["battery","smoke","batteryLow"]}],"p":[{"ep":1,"n":["batteryPercentage","iasSmoke"]}],"a":[],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":33,"t":32,"min":60,"max":3600,"ch":1}]}

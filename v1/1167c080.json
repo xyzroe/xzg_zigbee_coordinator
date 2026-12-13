@@ -1,0 +1,1 @@
+{"s":1,"n":"TS0041","d":"TUYA TS0041 1-Button Wireless Switch","v":"tuya","e":[{"ep":1,"x":["battery","action"]}],"p":[{"ep":1,"n":["batteryPercentage","tuyaButtonAction"]}],"a":[],"o":{"action":{"enum":["singleClick","doubleClick","hold"]},"checkTransactionId":true}}

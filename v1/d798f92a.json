@@ -1,0 +1,1 @@
+{"s":1,"n":"lumi.sensor_natgas","d":"Xiaomi Gas Detector JTQJ-BF-01LM/BW","v":"lumi","e":[{"ep":1,"x":["gas","batteryLow","tamper"]}],"p":[{"ep":1,"n":["iasGas"]}],"a":[],"o":{"logicalType":2,"powerSource":3}}

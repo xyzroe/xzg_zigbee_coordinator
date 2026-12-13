@@ -1,0 +1,1 @@
+{"s":1,"n":"700ae5aab3414ec09c1872efe7b8755a","d":"ORVIBO Motion Sensor SN10ZW or SN11","v":"orvibo","e":[{"ep":1,"x":["battery","occupancy","batteryLow","tamper"]}],"p":[{"ep":1,"n":["batteryPercentage","iasOccupancy"]}],"a":[],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":33,"t":32,"min":60,"max":3600,"ch":1}],"o":{"occupancyResetTimeout":60}}

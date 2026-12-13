@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["status","level","colorTemperature"]}],"d":"TUYA TS0502B CCT Led Controller","e":[{"ep":1,"x":["light"]}],"o":{"light":{"access":"rw","type":"light"}},"p":[{"ep":1,"n":["status","level","colorTemperature"]}],"v":"tuya"}

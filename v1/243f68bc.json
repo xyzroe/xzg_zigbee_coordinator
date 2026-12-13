@@ -1,0 +1,1 @@
+{"s":1,"m":"HaiPaiTech","n":"vivi ZLight","d":"Life Control RGBW Bulb MCLH-02","v":"lifecontrol","e":[{"ep":11,"x":["light"]}],"p":[{"ep":11,"n":["status","level","colorXY","colorTemperature","colorMode"]}],"a":[{"ep":11,"n":["status","level","colorXY","colorTemperature"]}],"o":{"light":{"type":"light","access":"rw"},"colorTemperature":{"min":167,"max":333}}}

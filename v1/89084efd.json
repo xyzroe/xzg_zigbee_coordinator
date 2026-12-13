@@ -1,0 +1,1 @@
+{"s":1,"m":"RE","n":"lumi.sensor_magnet.aq2","d":"Perenio Door and Window Sensor PECWS01 with RE Firmware","v":"other","e":[{"ep":1,"x":["battery","contact"]}],"p":[{"ep":1,"n":["lumiData"]}],"a":[],"o":{"customAttributes":{"contact":{"type":"bool","clusterId":6,"attributeId":0,"dataType":16}}}}

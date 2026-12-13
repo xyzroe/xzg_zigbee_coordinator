@@ -1,0 +1,1 @@
+{"s":1,"n":"da2edf1ded0d44e1815d06f45ce02029","d":"ORVIBO Water Leak Sensor SW20, SW21 or SW30","v":"orvibo","e":[{"ep":1,"x":["battery","waterLeak","batteryLow","tamper"]}],"p":[{"ep":1,"n":["batteryPercentage","iasWaterLeak"]}],"a":[],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":33,"t":32,"min":60,"max":3600,"ch":1}]}

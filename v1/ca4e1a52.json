@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZ3000_8fdayfch","d":"TUYA TS011F 1-Channel Switch","v":"tuya","e":[{"ep":1,"x":["switch","powerOnStatus"]}],"p":[{"ep":1,"n":["status","tuyaPowerOnStatus"]}],"a":[{"ep":1,"n":["status","tuyaPowerOnStatus"]}],"o":{"powerOnStatus":{"enum":["off","on","previous"]},"switch":{"type":"switch","access":"rw"}}}

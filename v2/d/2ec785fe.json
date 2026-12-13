@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["tuyaDataPoints"]}],"d":"TUYA TS0021 2-Button Wireless Switch","e":[{"ep":1,"x":["battery","action_1","action_2"]}],"o":{"action":{"enum":["singleClick","doubleClick","hold"]},"tuyaDataPoints":{"1":{"name":"action_1","type":"enum"},"10":{"name":"battery","type":"value"},"2":{"name":"action_2","type":"enum"}}},"p":[{"ep":1,"n":["tuyaDataPoints"]}],"v":"tuya"}

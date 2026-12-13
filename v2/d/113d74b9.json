@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["status"]}],"b":[{"c":[6],"ep":1}],"d":"TUYA TS011F 1-Channel Relay LoraTap RR400ZB","e":[{"ep":1,"x":["switch"]}],"o":{"switch":{"access":"rw","type":"switch"}},"p":[{"ep":1,"n":["status"]}],"r":[{"a":0,"c":6,"ch":1,"ep":1,"max":600,"min":0,"t":16}],"v":"tuya"}

@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["status","level"]}],"d":"YSRSAI 0/1-10V Dimmer S10","e":[{"ep":1,"x":["light"]}],"o":{"light":{"access":"rw","type":"light"}},"p":[{"ep":1,"n":["status","level"]}],"v":"other"}

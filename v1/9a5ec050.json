@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZE200_ntcy3xu1","d":"TUYA TS0601 Smoke Detector (Type B)","v":"ts0601","e":[{"ep":1,"x":["smoke","batteryLow","tamper"]}],"p":[{"ep":1,"n":["tuyaDataPoints"]}],"a":[],"o":{"tuyaDataPoints":{"1":{"name":"smoke","type":"bool","invert":true},"4":{"name":"tamper","type":"bool"},"14":{"name":"batteryLow","type":"bool","invert":true}}}}

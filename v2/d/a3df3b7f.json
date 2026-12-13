@@ -1,0 +1,1 @@
+{"a":[],"d":"Xiaomi Door and Window Sensor MCCGQ01LM","e":[{"ep":1,"x":["battery","contact"]}],"o":{"customAttributes":{"contact":{"attributeId":0,"clusterId":6,"dataType":16,"type":"bool"}}},"p":[{"ep":1,"n":["lumiData"]}],"v":"lumi"}

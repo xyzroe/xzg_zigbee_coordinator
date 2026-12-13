@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["status"]}],"d":"Sonoff 1-Channel Relay ZBMINI","e":[{"ep":1,"x":["switch"]}],"o":{"powerSource":1,"switch":{"access":"rw","type":"switch"}},"p":[{"ep":1,"n":["status"]}],"v":"sonoff"}

@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZ3290_yyax9ajf","d":"TUYA TS1201 Wireless IR Remote Control","v":"tuya","e":[{"ep":1,"x":["battery","irCode"]}],"p":[{"ep":1,"n":["batteryPercentage","tuyaIRCode"]}],"a":[{"ep":1,"n":["tuyaIRCode","tuyaIRLearn"]}],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":33,"t":32,"min":60,"max":3600,"ch":1}]}

@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZE200_nklqjk62","d":"TUYA TS0601 Garage Door Controller","v":"ts0601","e":[{"ep":1,"x":["trigger","contact"]}],"p":[{"ep":1,"n":["tuyaDataPoints"]}],"a":[{"ep":1,"n":["tuyaDataPoints"]}],"o":{"tuyaDataPoints":{"1":{"name":"trigger","type":"bool","action":true},"3":{"name":"contact","type":"bool"}}}}

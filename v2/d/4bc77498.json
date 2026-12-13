@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["status"]},{"ep":2,"n":["status"]}],"b":[{"c":[6],"ep":1},{"c":[6],"ep":2}],"d":"Simon 2-Channel Switch S2100-1002","e":[{"ep":1,"x":["switch"]},{"ep":2,"x":["switch"]}],"multi":1,"o":{"switch_1":{"access":"rw","type":"switch"},"switch_2":{"access":"rw","type":"switch"}},"p":[{"ep":1,"n":["status"]},{"ep":2,"n":["status"]}],"v":"tuya"}

@@ -1,0 +1,1 @@
+{"a":[],"d":"SLS Temperature and CO2 sensor","e":[{"ep":1,"x":["temperature"]},{"ep":2,"x":["co2"]}],"p":[{"ep":1,"n":["ptvoTemperature"]},{"ep":2,"n":["ptvoCO2"]}],"v":"other"}

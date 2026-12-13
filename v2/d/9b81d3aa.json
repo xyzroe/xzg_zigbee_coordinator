@@ -1,0 +1,1 @@
+{"a":[],"d":"PTVO Firmware Based Button","e":[{"ep":1,"x":["battery","action"]}],"o":{"action":{"enum":["on","off"]}},"p":[{"ep":1,"n":["batteryVoltage","ptvoSwitchAction"]}],"v":"homed"}

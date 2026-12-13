@@ -1,0 +1,1 @@
+{"s":1,"n":"RH3052","d":"TUYA RH3052 Temperature and Humidity Sensor","v":"tuya","e":[{"ep":1,"x":["battery","temperature","humidity"]}],"p":[{"ep":1,"n":["batteryPercentage","temperature","humidity"]}],"a":[],"o":{"temperature":{"access":"r"},"humidity":{"access":"r"}}}

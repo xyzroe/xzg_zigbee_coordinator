@@ -1,0 +1,1 @@
+{"s":1,"m":"Nexturn","n":"Leak_Sensor","d":"Life Control Water Leak Sensor MCLH-07","v":"lifecontrol","e":[{"ep":1,"x":["battery","waterLeak","batteryLow"]}],"p":[{"ep":1,"n":["batteryPercentage","iasWaterLeak"]}],"a":[],"o":{"battery":{"undivided":true}}}

@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZE200_n8dljorx","d":"TUYA TS0601 Door and Window Sensor","v":"ts0601","e":[{"ep":1,"x":["battery","contact"]}],"p":[{"ep":1,"n":["tuyaDataPoints"]}],"a":[],"o":{"tuyaDataPoints":{"1":{"name":"contact","type":"bool"},"2":{"name":"battery","type":"value"}}}}

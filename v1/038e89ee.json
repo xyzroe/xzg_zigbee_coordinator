@@ -1,0 +1,1 @@
+{"s":1,"n":"TS0205","d":"TUYA TS0205 Smoke Detector","v":"tuya","e":[{"ep":1,"x":["battery","smoke","batteryLow","tamper"]}],"p":[{"ep":1,"n":["batteryPercentage","iasSmoke"]}],"a":[]}

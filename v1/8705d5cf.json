@@ -1,0 +1,1 @@
+{"s":1,"n":"lumi.remote.b186acn01","d":"Aqara D1 1-Key Wireless Switch WXKG03LM or WXKG06LM","v":"lumi","e":[{"ep":1,"x":["battery","action"]}],"p":[{"ep":1,"n":["lumiData","lumiSwitchAction"]}],"a":[],"o":{"action":{"enum":["singleClick","doubleClick","hold"]}}}

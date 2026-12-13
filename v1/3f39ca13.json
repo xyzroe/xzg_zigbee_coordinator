@@ -1,0 +1,1 @@
+{"s":1,"m":"SONOFF","n":"ZBMicro","d":"Sonoff USB Plug ZBMicro","v":"sonoff","e":[{"ep":1,"x":["switch","powerOnStatus"]}],"p":[{"ep":1,"n":["status","powerOnStatus"]}],"a":[{"ep":1,"n":["status","powerOnStatus"]}],"b":[{"ep":1,"c":[6]}],"r":[{"ep":1,"c":6,"a":0,"t":16,"min":0,"max":600,"ch":1}],"o":{"switch":{"type":"switch","access":"rw"},"powerOnStatus":{"access":"rw"}}}

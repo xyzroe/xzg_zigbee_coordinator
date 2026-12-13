@@ -1,0 +1,1 @@
+{"s":1,"n":"TS0203","d":"TUYA RH3001 or TS0203 Door and Window Sensor","v":"tuya","e":[{"ep":1,"x":["battery","contact","batteryLow","tamper"]}],"p":[{"ep":1,"n":["batteryPercentage","iasContact"]}],"a":[],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":33,"t":32,"min":60,"max":3600,"ch":1}]}

@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZE200_nus5kk3n","d":"TUYA TS0601 Gas Sensor (Type A)","v":"ts0601","e":[{"ep":1,"x":["gas","test","fault"]}],"p":[{"ep":1,"n":["tuyaDataPoints"]}],"a":[],"o":{"tuyaDataPoints":{"1":{"name":"gas","type":"bool","invert":true},"9":{"name":"test","type":"enum"},"11":{"name":"fault","type":"bool"}},"test":{"enum":["checking","success","failed","other"]}}}

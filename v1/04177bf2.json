@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZ3000_xfs39dbf","d":"TUYA TS0501/TS1101 Dimmable Bulb or Led Dimmer","v":"tuya","e":[{"ep":1,"x":["light"]},{"ep":1,"x":["light"]}],"p":[{"ep":1,"n":["status","level"]},{"ep":1,"n":["status","level"]}],"a":[{"ep":1,"n":["status","level"]},{"ep":1,"n":["status","level"]}],"o":{"light":{"type":"light","access":"rw"}}}

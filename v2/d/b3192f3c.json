@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["status","level","colorXY","colorTemperature"]}],"d":"Aqara T2 RGBW Bulb","e":[{"ep":1,"x":["light"]}],"o":{"colorTemperature":{"max":500,"min":111},"light":{"access":"rw","type":"light"}},"p":[{"ep":1,"n":["status","level","colorXY","colorTemperature"]}],"v":"lumi"}

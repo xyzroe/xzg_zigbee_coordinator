@@ -1,0 +1,1 @@
+{"s":1,"n":"lumi.motion.acn001","d":"Aqara Motion Sensor RTCGQ12LM, RTCGQ14LM or RTCGQ15LM","v":"lumi","e":[{"ep":1,"x":["battery","illuminance","occupancy","temperature"]}],"p":[{"ep":1,"n":["lumiData"]}],"a":[],"o":{"lumiDataResetTimeout":60,"temperature":{"diagnostic":true}}}

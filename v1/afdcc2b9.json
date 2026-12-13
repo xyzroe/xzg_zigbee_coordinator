@@ -1,0 +1,1 @@
+{"s":1,"m":"eWeLink","n":"MSO1","d":"Sonoff Motion Sensor SNZB-03","v":"sonoff","e":[{"ep":1,"x":["battery","occupancy","batteryLow"]}],"p":[{"ep":1,"n":["batteryPercentage","iasOccupancy"]}],"a":[],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":33,"t":32,"min":60,"max":3600,"ch":1}]}

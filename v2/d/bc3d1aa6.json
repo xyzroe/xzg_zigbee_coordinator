@@ -1,0 +1,1 @@
+{"a":[],"d":"Xiaomi Motion and Illuminance Sensor RTCGQ11LM","e":[{"ep":1,"x":["battery","illuminance","occupancy","temperature"]}],"o":{"illuminance":{"access":"r","raw":true},"occupancy":{"access":"r"},"occupancyResetTimeout":60,"temperature":{"diagnostic":true}},"p":[{"ep":1,"n":["occupancy","illuminance","lumiData"]}],"v":"lumi"}

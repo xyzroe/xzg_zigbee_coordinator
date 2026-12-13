@@ -1,0 +1,1 @@
+{"s":1,"m":"Slacky-DIY","n":"Tuya_CO2Sensor_r01","d":"TUYA TS0601 NDIR CO2 Sensor with Slacky Firmware","v":"slacky","e":[{"ep":1,"x":["co2"]}],"p":[{"ep":1,"n":["co2"]}],"a":[],"b":[{"ep":1,"c":[1037]}],"r":[{"ep":1,"c":1037,"a":0,"t":57,"min":10,"max":3600,"ch":0}],"o":{"reporting":{"maxInterval":300},"co2":{"access":"r"}}}

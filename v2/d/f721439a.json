@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["coverStatus","coverPosition","tuyaCoverSwitch"]}],"d":"TUYA TS130F Cover Relay/Switch","e":[{"ep":1,"x":["cover","event","calibration","reverse"]}],"o":{"cover":{"access":"rw","type":"cover"},"event":{"enum":["open","stop","close"]}},"p":[{"ep":1,"n":["coverPosition","tuyaCoverSwitch"]}],"v":"tuya"}

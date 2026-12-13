@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZE200_7tdtqgwv","d":"TUYA TS0601 1-Channel Switch","v":"ts0601","e":[{"ep":1,"x":["switch"]}],"p":[{"ep":1,"n":["tuyaDataPoints"]}],"a":[{"ep":1,"n":["tuyaDataPoints"]}],"o":{"tuyaDataPoints":{"1":{"name":"status","type":"bool","action":true}},"status":{"enum":["off","on"]},"switch":{"type":"switch","access":"rw"}}}

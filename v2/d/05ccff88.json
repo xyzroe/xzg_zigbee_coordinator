@@ -1,0 +1,1 @@
+{"a":[],"d":"PTVO Firmware Based CO2 Sensor","e":[{"ep":1,"x":["temperature","co2","action"]}],"o":{"action":{"enum":["on","off"]}},"p":[{"ep":1,"n":["ptvoTemperature","ptvoCO2","ptvoSwitchAction"]}],"v":"homed"}

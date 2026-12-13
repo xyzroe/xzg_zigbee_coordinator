@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZ3000_etufnltx","d":"TUYA TS1002 Wireless Dimmer","v":"tuya","e":[{"ep":1,"x":["battery","action","scene"]}],"p":[{"ep":1,"n":["batteryPercentage","statusAction","levelAction","colorAction","tuyaButtonScene"]}],"a":[],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":33,"t":32,"min":60,"max":3600,"ch":1}]}

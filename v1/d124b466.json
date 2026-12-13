@@ -1,0 +1,1 @@
+{"s":1,"m":"Perenio","n":"PECLS01","d":"Perenio Water Leak Sensor PECLS01","v":"perenio","e":[{"ep":1,"x":["battery","waterLeak","batteryLow"]}],"p":[{"ep":1,"n":["batteryPercentage","iasWaterLeak"]}],"a":[],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":33,"t":32,"min":60,"max":3600,"ch":1}]}

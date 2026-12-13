@@ -1,0 +1,1 @@
+{"a":[{"ep":11,"n":["status","level","colorXY","colorTemperature"]}],"d":"Life Control RGBW Bulb MCLH-02","e":[{"ep":11,"x":["light"]}],"o":{"colorTemperature":{"max":333,"min":167},"light":{"access":"rw","type":"light"}},"p":[{"ep":11,"n":["status","level","colorXY","colorTemperature","colorMode"]}],"v":"lifecontrol"}

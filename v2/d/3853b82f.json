@@ -1,0 +1,1 @@
+{"a":[],"d":"Aqara Wireless Button WXKG11LM","e":[{"ep":1,"x":["battery","action","temperature"]}],"o":{"action":{"enum":["singleClick","doubleClick","hold","release"]},"temperature":{"diagnostic":true}},"p":[{"ep":1,"n":["lumiData","lumiSwitchAction"]}],"v":"lumi"}

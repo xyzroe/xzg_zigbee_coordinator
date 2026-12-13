@@ -1,0 +1,1 @@
+{"a":[],"b":[{"c":[1],"ep":1},{"c":[1024],"ep":1}],"d":"Xiaomi Illuminance Sensor GZCGQ01LM","e":[{"ep":1,"x":["battery","illuminance"]}],"o":{"illuminance":{"access":"r"}},"p":[{"ep":1,"n":["batteryVoltage","illuminance"]}],"r":[{"a":32,"c":1,"ch":1,"ep":1,"max":3600,"min":60,"t":32},{"a":0,"c":1024,"ch":10,"ep":1,"max":3600,"min":10,"t":33}],"v":"lumi"}

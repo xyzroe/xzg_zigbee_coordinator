@@ -1,0 +1,1 @@
+{"s":1,"m":"eWeLight","n":"ZB-CL01","d":"Lonsonho RGBW Bulb ZB-CL01 or ZB-CL02","v":"other","e":[{"ep":1,"x":["light"]}],"p":[{"ep":1,"n":["status","level","colorXY","colorTemperature","colorMode"]}],"a":[{"ep":1,"n":["status","level","colorXY","colorTemperature"]}],"o":{"light":{"type":"light","access":"rw"}}}

@@ -1,0 +1,1 @@
+{"s":1,"n":"TS0501B","d":"TUYA TS0501/TS1101 Dimmable Bulb or Led Dimmer","v":"tuya","e":[{"ep":1,"x":["light"]}],"p":[{"ep":1,"n":["status","level"]}],"a":[{"ep":1,"n":["status","level"]}],"o":{"light":{"type":"light","access":"rw"}}}

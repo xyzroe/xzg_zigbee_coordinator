@@ -1,0 +1,1 @@
+{"s":1,"n":"TS0204","d":"TUYA TS0204 Gas Detector","v":"tuya","e":[{"ep":1,"x":["battery","gas","batteryLow","tamper"]}],"p":[{"ep":1,"n":["batteryPercentage","iasGas"]}],"a":[]}

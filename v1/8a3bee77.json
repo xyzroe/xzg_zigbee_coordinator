@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZ3000_bguser20","d":"TUYA TS0201 Temperature and Humidity Sensor (Type A)","v":"tuya","e":[{"ep":1,"x":["battery","temperature","humidity"]}],"p":[{"ep":1,"n":["batteryPercentage","temperature","humidity"]}],"a":[],"o":{"temperature":{"access":"r"},"humidity":{"access":"r"}}}

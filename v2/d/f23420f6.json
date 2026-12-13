@@ -1,0 +1,1 @@
+{"a":[],"d":"Aqara Wireless Button WXKG13LM","e":[{"ep":1,"x":["battery","action"]}],"o":{"action":{"enum":["singleClick","doubleClick","tripleClick","hold","release"]}},"p":[{"ep":1,"n":["lumiData","lumiSwitchAction"]}],"v":"lumi"}

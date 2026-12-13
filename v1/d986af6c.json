@@ -1,0 +1,1 @@
+{"s":1,"m":"Trust International B.V.","n":"ZLL-DimmableLigh","d":"Trust Dimmable Bulb ZLED-2709","v":"other","e":[{"ep":1,"x":["light","powerOnStatus"]}],"p":[{"ep":1,"n":["status","powerOnStatus","level"]}],"a":[{"ep":1,"n":["status","powerOnStatus","level"]}],"o":{"light":{"type":"light","access":"rw"},"powerOnStatus":{"access":"rw"}}}

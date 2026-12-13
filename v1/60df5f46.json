@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZ3000_7ysdnebc","d":"TUYA TS1101 2-Channel Dimmer","v":"tuya","multi":1,"e":[{"ep":1,"x":["light"]},{"ep":2,"x":["light"]}],"p":[{"ep":1,"n":["status","level"]},{"ep":2,"n":["status","level"]}],"a":[{"ep":1,"n":["status","level"]},{"ep":2,"n":["status","level"]}],"o":{"light_1":{"type":"light","access":"rw"},"light_2":{"type":"light","access":"rw"}}}

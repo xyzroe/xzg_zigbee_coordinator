@@ -1,0 +1,1 @@
+{"s":1,"n":"c670e231d1374dbc9e3c6a9fffbd0ae6","d":"ORVIBO Door and Window Sensor SM10ZW","v":"orvibo","e":[{"ep":1,"x":["battery","contact","batteryLow","tamper"]}],"p":[{"ep":1,"n":["batteryPercentage","iasContact"]}],"a":[],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":33,"t":32,"min":60,"max":3600,"ch":1}]}

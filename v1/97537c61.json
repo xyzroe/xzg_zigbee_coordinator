@@ -1,0 +1,1 @@
+{"s":1,"m":"_TZ3040_bb6xaihh","d":"TUYA TS0202 Motion Sensor","v":"tuya","e":[{"ep":1,"x":["battery","occupancy","batteryLow","tamper"]}],"p":[{"ep":1,"n":["batteryPercentage","iasOccupancy"]}],"a":[],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":33,"t":32,"min":60,"max":3600,"ch":1}]}

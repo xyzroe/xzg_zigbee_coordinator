@@ -1,0 +1,1 @@
+{"a":[],"b":[{"c":[1],"ep":1}],"d":"TRADFRI Wireless Dimmer E1743","e":[{"ep":1,"x":["battery","action"]}],"o":{"action":{"enum":["on","off","moveLevelUp","moveLevelDown","stopLevel"]},"ikeaBattery":true,"ikeaRemote":true},"p":[{"ep":1,"n":["batteryPercentage","statusAction","levelAction"]}],"r":[{"a":33,"c":1,"ch":1,"ep":1,"max":3600,"min":60,"t":32}],"v":"ikea"}

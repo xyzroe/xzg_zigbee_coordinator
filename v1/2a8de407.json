@@ -1,0 +1,1 @@
+{"s":1,"m":"Nexturn","n":"Door_Sensor","d":"Life Control Door and Window Sensor MCLH-04","v":"lifecontrol","e":[{"ep":1,"x":["battery","contact","batteryLow"]}],"p":[{"ep":1,"n":["batteryPercentage","iasContact"]}],"a":[],"o":{"battery":{"undivided":true}}}
