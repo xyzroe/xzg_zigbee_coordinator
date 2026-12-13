@@ -102,7 +102,7 @@ jobs:
           HOMED_COMMON: ${{ github.workspace }}/homed-common
         run: sh xzg/host_test/run_dbci.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: zigbee-db
