@@ -1,4 +1,4 @@
-# xzg_zigbee: contracts (phase 1, 2026-12-12)
+# xzg_zigbee_coordinator: contracts (phase 1, 2026-12-12)
 
 Binding contracts for the parallel work lines of the local Zigbee coordinator (plan: `docs/zigbee-local-coordinator-plan.md`).
 Changing anything here = PR touching this file first, then code. Headers in `include/` are the C source of truth; this file explains them.

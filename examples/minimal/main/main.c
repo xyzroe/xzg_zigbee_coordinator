@@ -1,4 +1,4 @@
-// Minimal xzg_zigbee host: a Z-Stack or EZSP radio on UART1, no MQTT, no web server.
+// Minimal xzg_zigbee_coordinator host: a Z-Stack or EZSP radio on UART1, no MQTT, no web server.
 // The device database and library cache are stored under fs_root: mount a filesystem (LittleFS, FAT, ...) there
 // before the call, the example only names the path.
 #include "esp_log.h"
