@@ -65,6 +65,12 @@ int main(void)
     // 3. finished devices are untouched; non-LUMI device still fails after the retries
     zb_device_t g = {.ieee = 2, .nwk = 0x2222, .interview = ZB_IV_DONE};
     CHECK(!basic_rx(&g) && !g.model[0]);
+    // ... except the application version (homed version(), LUMI FP1 data point layout): stored and saved
+    static const uint8_t VER[] = {0x18, 0x12, 0x0a, 0x01, 0x00, 0x20, 0x3c};
+    zb_evt_t ve = {.type = ZB_EVT_APS_RX, .cluster = 0x0000, .profile = 0x0104, .data = (uint8_t *)VER, .len = sizeof(VER)};
+    int sv = saved;
+    CHECK(!zb_iv_on_zcl(&g, &ve) && g.version == 60 && saved == sv + 1 && !g.model[0]);
+    CHECK(!zb_iv_on_zcl(&g, &ve) && saved == sv + 1); // unchanged: not saved again
     zb_device_t h = {.ieee = 3, .nwk = 0x3333};
     zb_iv_start(&h);
     for (int i = 0; i < 6; i++) {

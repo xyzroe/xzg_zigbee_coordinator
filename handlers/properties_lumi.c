@@ -166,8 +166,8 @@ static void lumi_dp(zb_device_t *d, uint16_t dp, const uint8_t *v, uint16_t n, c
         break;
     case 0x0066: case 0x010C: case 0x0143:
         if (!ac01) break;
-        // homed: 0x0066 is the event below application version 50; the version is not read by our interview (0)
-        if (dp == 0x0143 || dp == 0x0066)
+        // homed: 0x0066 is the event below application version 50 (basic 0x0001, read by the interview), else sensitivity
+        if (dp == 0x0143 || (dp == 0x0066 && d->version < 50))
         {
             zbh_set_enum(d, st, "event", "event", v[0]);
             zbh_set_bool(st, "occupancy", v[0] != 0x01);
