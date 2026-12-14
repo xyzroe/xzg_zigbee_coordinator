@@ -272,6 +272,26 @@ static void test_content(void)
     CHECK(c && !strcmp(cJSON_GetObjectItem(c, "dev_cla")->valuestring, "illuminance") && !strcmp(cJSON_GetObjectItem(c, "unit_of_meas")->valuestring, "lx"));
     CHECK(cJSON_GetArraySize(o) == 4);
     cJSON_Delete(o);
+
+    // Xiaomi RTCGQ01LM (S3 .80): the description gives no type/class/unit for battery and occupancy ->
+    // homed expose.json defaults (g_meta) as in generic mode, not zero configs
+    static const char rtcgq01[] = "{\"s\":1,\"n\":\"lumi.sensor_motion\",\"d\":\"Xiaomi Motion Sensor RTCGQ01LM\",\"v\":\"lumi\","
+        "\"e\":[{\"ep\":1,\"x\":[\"battery\",\"occupancy\"]}],\"p\":[{\"ep\":1,\"n\":[\"occupancy\"]}],\"a\":[],"
+        "\"o\":{\"occupancy\":{\"access\":\"r\"},\"occupancyResetTimeout\":60}}";
+    zb_device_t m;
+    mkdev(&m, "00158d000122a8e8", "lumi.sensor_motion", "LUMI", "lumi.sensor_motion");
+    int err = 0;
+    m.desc = zb_fmt_desc_parse(rtcgq01, strlen(rtcgq01), "LUMI", "lumi.sensor_motion", &err);
+    CHECK(m.desc != NULL && err == ZB_FMT_OK);
+    o = configs(&m);
+    snprintf(t, sizeof(t), "%s/binary_sensor/00158d000122a8e8/occupancy/config", s_prefix);
+    c = cJSON_GetObjectItem(o, t);
+    CHECK(c && !strcmp(cJSON_GetObjectItem(c, "dev_cla")->valuestring, "occupancy"));
+    snprintf(t, sizeof(t), "%s/sensor/00158d000122a8e8/battery/config", s_prefix);
+    c = cJSON_GetObjectItem(o, t);
+    CHECK(c && !strcmp(cJSON_GetObjectItem(c, "dev_cla")->valuestring, "battery") && !strcmp(cJSON_GetObjectItem(c, "unit_of_meas")->valuestring, "%"));
+    CHECK(cJSON_GetArraySize(o) == 2);
+    cJSON_Delete(o);
 }
 
 // Leleka AQ1 (7c2c67fffe5890b4, MindY, no description): endpoints as interviewed on S3 .80, DC powered.
