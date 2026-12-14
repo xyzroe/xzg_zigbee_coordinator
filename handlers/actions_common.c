@@ -162,6 +162,8 @@ ACT(a_switch_type)
     return zbh_send_write(d, ep, 0x0007, 0, 0x0000, 0x30, &b, 1);
 }
 
+ACT(a_switch_mode) { return zbh_write_enum(d, ep, "switchMode", 0x0007, 0, 0x0010, 0x30, v); } // homed EnumAction
+
 const zb_action_entry_t zb_actions_common[] = {
     { "status", a_status, ZCL_ON_OFF, "status" },
     { "level", a_level, ZCL_LEVEL, "level" },
@@ -175,5 +177,6 @@ const zb_action_entry_t zb_actions_common[] = {
     { "childLock", a_child_lock, 0x0204, "childLock" },
     { "powerOnStatus", a_power_on_status, ZCL_ON_OFF, "powerOnStatus" },
     { "switchType", a_switch_type, 0x0007, "switchType" },
+    { "switchMode", a_switch_mode, 0x0007, "switchMode" },
     { NULL, NULL, 0, NULL },
 };

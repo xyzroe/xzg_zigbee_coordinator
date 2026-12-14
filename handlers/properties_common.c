@@ -119,6 +119,14 @@ NUMCB(cb_switch_type)
 }
 PROP(p_switch_type) { UNUSED_ARGS; zbh_attrs(d, zcl, len, 0x0000, cb_switch_type, st); }
 
+// switch configuration 0x0010, labels from option switchMode.enum (homed EnumProperty)
+NUMCB(cb_switch_mode)
+{
+    (void)attr; (void)a;
+    if (!isnan(v)) zbh_set_enum(d, st, "switchMode", "switchMode", (int)v);
+}
+PROP(p_switch_mode) { UNUSED_ARGS; zbh_attrs(d, zcl, len, 0x0010, cb_switch_mode, st); }
+
 // ---- metering / electrical ----
 NUMCB(cb_energy)
 {
@@ -404,6 +412,7 @@ const zb_prop_entry_t zb_props_common[] = {
     { "colorAction", p_color_action, ZCL_COLOR },
     { "powerOnStatus", p_power_on_status, ZCL_ON_OFF },
     { "switchType", p_switch_type, 0x0007 },
+    { "switchMode", p_switch_mode, 0x0007 },
     { "iasContact", p_ias_contact, ZCL_IAS_ZONE },
     { "iasGas", p_ias_gas, ZCL_IAS_ZONE },
     { "iasOccupancy", p_ias_occupancy, ZCL_IAS_ZONE },
