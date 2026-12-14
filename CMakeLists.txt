@@ -16,7 +16,7 @@ if(CONFIG_XZG_ZIGBEE)
         # REST API
         "api/zb_http.c"
         # ZCL, property/action handlers, MQTT, discovery (Home Assistant, HOMEd)
-        "zcl/zcl.c" "handlers/handlers.c" "handlers/properties_common.c" "handlers/properties_tuya.c"
+        "zcl/zcl.c" "zcl/zcl_names.c" "handlers/handlers.c" "handlers/properties_common.c" "handlers/properties_tuya.c"
         "handlers/properties_lumi.c" "handlers/actions_common.c" "handlers/actions_tuya.c" "handlers/actions_lumi.c"
         "mqtt/zb_mqtt.c" "mqtt/disc_ha.c" "mqtt/disc_homed.c")
 endif()
