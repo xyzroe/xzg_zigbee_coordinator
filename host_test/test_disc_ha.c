@@ -275,7 +275,7 @@ static void test_content(void)
 
     // Xiaomi RTCGQ01LM (S3 .80): the description gives no type/class/unit for battery and occupancy ->
     // homed expose.json defaults (g_meta) as in generic mode, not zero configs
-    static const char rtcgq01[] = "{\"s\":1,\"n\":\"lumi.sensor_motion\",\"d\":\"Xiaomi Motion Sensor RTCGQ01LM\",\"v\":\"lumi\","
+    static const char rtcgq01[] = "{\"d\":\"Xiaomi Motion Sensor RTCGQ01LM\",\"v\":\"lumi\","
         "\"e\":[{\"ep\":1,\"x\":[\"battery\",\"occupancy\"]}],\"p\":[{\"ep\":1,\"n\":[\"occupancy\"]}],\"a\":[],"
         "\"o\":{\"occupancy\":{\"access\":\"r\"},\"occupancyResetTimeout\":60}}";
     zb_device_t m;
