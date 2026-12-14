@@ -12,6 +12,8 @@ $(B)/test_ezsp: test_ezsp.c $(C)/adapter/ash.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
 $(B)/test_zboss: test_zboss.c $(C)/adapter/zboss_frame.c | $(B)
 	$(CC) $(CFLAGS) -fsanitize=address,undefined -o $@ $^
+$(B)/test_zboss_drv: test_zboss_drv.c $(C)/adapter/zboss.c $(C)/adapter/zboss_frame.c port_posix.c | $(B)
+	$(CC) $(CFLAGS) -Ihost -I$(C)/src -pthread -fsanitize=address,undefined -o $@ $^
 $(B)/test_network: test_network.c $(C)/core/network.c | $(B)
 	$(CC) $(CFLAGS) -Istub -I$(C)/src -o $@ $^
 $(B)/test_trace: test_trace.c $(C)/core/zb_trace.c | $(B)
@@ -30,9 +32,10 @@ $(B)/test_groups: test_groups.c $(C)/core/groups.c $(C)/core/devdb.c $(C)/core/z
 	$(CC) $(HCFLAGS) $(GSAN) -DZB_GROUP_REQ_TIMEOUT_MS=60 -DZB_GROUP_RESTORE_DELAY_MS=40 -DZB_GROUP_TICK_MS=20 -o $@ $^ -lm
 $(B)/test_power: test_power.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
-test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss $(B)/test_groups
+test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss $(B)/test_zboss_drv $(B)/test_groups
 	$(B)/test_ezsp
 	$(B)/test_zboss
+	$(B)/test_zboss_drv
 	$(B)/test_network
 	$(B)/test_codec
 	$(B)/test_trace
@@ -42,7 +45,7 @@ test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_
 	$(B)/test_groups
 .PHONY: all test
 
-CORE = $(C)/adapter/mt.c $(C)/adapter/zstack.c $(C)/adapter/ash.c $(C)/adapter/ezsp.c $(C)/transport/zb_tcp.c $(C)/core/zclf.c $(C)/core/zdo.c $(C)/core/devdb.c $(C)/core/groups.c \
+CORE = $(C)/adapter/mt.c $(C)/adapter/zstack.c $(C)/adapter/ash.c $(C)/adapter/ezsp.c $(C)/adapter/zboss.c $(C)/adapter/zboss_frame.c $(C)/transport/zb_tcp.c $(C)/core/zclf.c $(C)/core/zdo.c $(C)/core/devdb.c $(C)/core/groups.c \
        $(C)/core/interview.c $(C)/core/network.c $(C)/core/zb_trace.c $(C)/src/zb_core.c $(C)/library/libclient.c $(C)/library/zb_fmt.c $(C)/library/zb_lru.c $(C)/library/zb_homed.c $(C)/library/zb_homed_tab.c $(C)/src/zb_glue.c $(C)/src/zb_diag.c $(C)/src/zb_attrs.c $(C)/src/zb_avail.c \
        $(C)/zcl/zcl.c $(wildcard $(C)/handlers/*.c) $(C)/mqtt/zb_mqtt.c $(C)/mqtt/disc_ha.c $(C)/mqtt/disc_homed.c port_posix.c $(CJ)/cJSON.c
 HCFLAGS = $(CFLAGS) -Ihost -I$(C)/src -I$(C)/zcl -I$(C)/handlers -I../../main -pthread
