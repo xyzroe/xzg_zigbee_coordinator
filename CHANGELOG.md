@@ -5,6 +5,11 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+- Devices database renamed `zigbee-db` -> **`ddb`**: branch `ddb`, workflow `.github/workflows/ddb.yml`, repository variables `DDB_REPO` / `DDB_BRANCH` / `DDB_TRACK`, secret `DDB_TOKEN`. The old branch `zigbee-db` is left as it was for already flashed devices.
+- **Breaking (library layout):** the per-model v1 layout is gone; the manufacturer chain is the only format and moved to the branch root: `<libUrl>/index.json` -> `m/<hash>.json` -> `d/<hash>.json` (was `v2/...`). `zb_fmt_index_load`, `zb_fmt_index_test`, `zb_fmt_candidates`, `ZB_LIB_SCHEMA2`, `ZB_LIB_MAX_INDEX` removed; `ZB_LIB_SCHEMA` is 2. Cached files of the old layout are ignored and replaced.
+- Own devices: `custom/` (HOMEd format) is added to ddb on top of the HOMEd import, custom wins (`dbgen.py --custom`, validator `dbgen.py --check`); the same files work on the device as external converters (`<fs root>/external/*.json`, `zb_lib_cfg_t.ext`, `library/zb_homed.c`), looked up before ddb and picked up without a restart. docs/CUSTOM_DEVICES.md.
+- A changed description replaces the one a device already holds (library done event), so a re-interview applies a new external converter.
+
 - Library tooling and CI moved into the component: `tools/` (dbgen, dbci, check_handlers, libserver, logrecv) and `.github/workflows/zigbee-db.yml`; `run_dbci.sh` / `run_libclient.sh` no longer need the host repository.
 
 ## [0.1.0] - 2026-12-13

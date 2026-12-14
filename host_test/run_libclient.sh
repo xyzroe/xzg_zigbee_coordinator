@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host test of library/libclient.c against libserver.py serving a fresh dbgen.py build (v2 chain):
+# Host test of library/libclient.c against libserver.py serving a fresh dbgen.py build (ddb chain + external converters):
 # cold cache = each level downloaded once (<= 7 requests), warm cache in a new process = 1 request (root 304).
 # HOMED_SRC = homed-service-zigbee clone (default ~/scratch/homed-zigbee-src).
 set -e

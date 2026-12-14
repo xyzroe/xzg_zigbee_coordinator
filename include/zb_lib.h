@@ -8,20 +8,20 @@
 //
 // Split (everything except libclient.c is IDF-free and covered by host_test):
 //   include/zb_lib.h     - public API + data model (this file)
-//   library/zb_fmt.c     - hash, index/description parser, warnings
+//   library/zb_fmt.c     - hash, root/manufacturer/description parser, warnings
+//   library/zb_homed.c   - HOMEd library file -> description (external converters, docs/CUSTOM_DEVICES.md)
 //   library/zb_lru.c     - LRU table, negative cache
 //   library/zb_libcore.c - client state machine (cache, ETag, backoff), I/O through hooks
 //   library/libclient.c  - ESP side: esp_http_client + crt bundle, LittleFS, zb_lib task
 
-#define ZB_LIB_SCHEMA 1   // v1 description files ("s":1); v2 descriptions carry no "s"
-#define ZB_LIB_SCHEMA2 2  // library layout the client speaks: v2/index.json -> v2/m/<manuf>.json -> v2/d/<content>.json
-#define ZB_LIB_ROOT_HEX 6 // v2 root: hex digits per manufacturer hash prefix
-#define ZB_LIB_MAX_ROOT  (8 * 1024)        // max size of v2/index.json
-#define ZB_LIB_MAX_MANUF (12 * 1024)       // max size of one v2/m/<hash>.json
+#define ZB_LIB_SCHEMA 2   // ddb layout the client speaks ("s" of the root): index.json -> m/<manuf>.json -> d/<content>.json
+#define ZB_LIB_ROOT_HEX 6 // root: hex digits per manufacturer hash prefix
+#define ZB_LIB_MAX_ROOT  (8 * 1024)        // max size of index.json
+#define ZB_LIB_MAX_MANUF (12 * 1024)       // max size of one m/<hash>.json
 #define ZB_LIB_MANUF_FILES 32              // cached manufacturer files (oldest removed)
 #define ZB_LIB_CACHE_DIR   "/fs_data/zb/lib" // LittleFS is mounted at /fs_data; "/zb/lib" in §3.3
-#define ZB_LIB_MAX_DESC    (32 * 1024)       // max size of one /v1/<hash>.json
-#define ZB_LIB_MAX_INDEX   (64 * 1024)       // max size of v1 index.json (tools/tests only)
+#define ZB_LIB_MAX_DESC    (32 * 1024)       // max size of one d/<hash>.json and of one external HOMEd file
+#define ZB_LIB_EXT_FILES   16                // external HOMEd files read (docs/CUSTOM_DEVICES.md)
 #define ZB_LIB_MAX_BYTES   (256 * 1024)      // LRU limit, §3.3
 #define ZB_LIB_MAX_FILES   500
 #define ZB_LIB_NEG_TTL_S   (24u * 3600u)     // negative cache: 24 h
@@ -48,6 +48,7 @@ typedef struct zb_desc {
   char manuf[ZB_LIB_MANUF_MAX + 1], model[ZB_LIB_MODEL_MAX + 1]; // "m", "n"; "" = wildcard
   char vendor[ZB_LIB_NAME_MAX + 1], text[ZB_LIB_TEXT_MAX + 1];   // "v", "d"
   bool multi;                     // "ep" lists were expanded from an endpoint array (homed "multiple")
+  bool external;                  // from an external converter file (zb_lib_cfg_t.ext), not from ddb
   uint16_t n_exp, n_prop, n_act;
   zb_lib_ref_t *exp, *prop, *act; // "e", "p", "a"
   uint16_t n_bind, n_rep;
@@ -64,29 +65,27 @@ enum { ZB_FMT_OK = 0, ZB_FMT_E_ARG, ZB_FMT_E_JSON, ZB_FMT_E_SCHEMA, ZB_FMT_E_MIS
 uint32_t zb_lib_hash(const char *manuf, const char *model); // FNV-1a32(lower(manuf)+0x1f+model)
 void zb_lib_hash_str(uint32_t hash, char out[9]);           // 8 lowercase hex chars + NUL
 int zb_fmt_hash_parse(const char *s, uint32_t *out);        // 8 hex chars -> hash, else ZB_FMT_E_ARG
-// Lookup order for a device: exact (manuf,model), then manuf with any model, then model with
-// any manufacturer. Returns the count (1..3), out[0] == zb_lib_hash(manuf, model).
-int zb_fmt_candidates(const char *manuf, const char *model, uint32_t out[3]);
-// index.json -> sorted unique hash array (allocated with zb_fmt_alloc, free with zb_fmt_free).
-// NULL and *schema on bad JSON. count may be NULL.
-uint32_t *zb_fmt_index_load(const char *json, size_t len, int *schema, int *count);
-bool zb_fmt_index_test(const uint32_t *sorted, int count, uint32_t hash);
-// v2 chain (docs/ZIGBEE_LIBRARY.md "Format v2"): FNV-1a32(lower(manuf)); FNV-1a32 of a file body
+// chain (docs/ZIGBEE_LIBRARY.md "Format"): FNV-1a32(lower(manuf)); FNV-1a32 of a file body
 uint32_t zb_lib_manuf_hash(const char *manuf);
 uint32_t zb_lib_text_hash(const char *text, size_t len);
-// v2/index.json -> sorted array of manufacturer hash prefixes (top 4*ZB_LIB_ROOT_HEX bits), NULL unless "s" == 2
+// index.json -> sorted array of manufacturer hash prefixes (top 4*ZB_LIB_ROOT_HEX bits), NULL unless "s" == ZB_LIB_SCHEMA
 uint32_t *zb_fmt_root_load(const char *json, size_t len, int *schema, int *count);
 bool zb_fmt_root_test(const uint32_t *sorted, int count, uint32_t manuf_hash);
-// v2/m/<hash>.json: content hash of model ("" = any model of manuf) -> OK; E_MISMATCH = not listed or other
+// m/<hash>.json: content hash of model ("" = any model of manuf) -> OK; E_MISMATCH = not listed or other
 // manufacturer (hash collision); E_JSON
 int zb_fmt_manuf_find(const char *json, size_t len, const char *manuf, const char *model, uint32_t *desc);
 
-// Parse a description. v1 ("s":1, "m"/"n"): manuf/model = what the device reported (NULL/"" = accept any).
-// v2 (no "s"): manuf/model = the identity matched in the chain ("" = wildcard part), copied into the result.
-// Error codes in *err (if non-NULL): E_SCHEMA ("s" != ZB_LIB_SCHEMA), E_MISMATCH (other
-// manuf/model: hash collision), E_JSON, E_NOMEM. Result has refs = 1.
+// Parse a description (d/<hash>.json): manuf/model = the identity matched in the chain ("" = wildcard part, not
+// both), copied into the result. Error codes in *err (if non-NULL): E_SCHEMA (a file of the dropped per-model
+// layout, it carried "s"), E_ARG (no identity), E_JSON, E_NOMEM. Result has refs = 1.
 zb_desc_t *zb_fmt_desc_parse(const char *json, size_t len, const char *manuf, const char *model, int *err);
 void zb_fmt_desc_free(zb_desc_t *d); // only when refs == 1 (the callers use zb_lib_release)
+// External converter: a HOMEd library file ({"<manufacturerName>":[{"modelNames":[..],..}]}) -> description of the
+// device manuf/model (homed identityHandler + every matching record, converted like tools/dbgen.py).
+// E_MISMATCH = no record for this device; vendor = "v" (file name without .json), may be NULL.
+zb_desc_t *zb_homed_parse(const char *json, size_t len, const char *manuf, const char *model, const char *vendor, int *err);
+// homed DeviceList::identityHandler: library key (manufacturer) and model name to look up
+void zb_homed_identity(const char *manuf, const char *model, const char **key, const char **mdl);
 const zb_lib_ref_t *zb_fmt_ref_find(const zb_lib_ref_t *list, uint16_t n, uint8_t ep, const char *name);
 // true when keys are suffixed "_<ep>" (homed "multiple" or more than one endpoint in "e")
 bool zb_fmt_multi_ep(const zb_desc_t *d);
@@ -159,7 +158,7 @@ typedef struct {
   // Results, always called from the task that runs zb_libcore_poll(), lock released:
   //   ESP_OK                 d = description, borrowed: keep it with zb_lib_get()
   //   ESP_ERR_NOT_FOUND      404 or not in index -> negative cache 24 h, final
-  //   ESP_ERR_NOT_SUPPORTED  index schema > ZB_LIB_SCHEMA (libraryIncompatible), final
+  //   ESP_ERR_NOT_SUPPORTED  root schema > ZB_LIB_SCHEMA (libraryIncompatible), final
   //   ESP_ERR_INVALID_STATE  no libUrl (generic mode), final
   //   ESP_ERR_INVALID_RESPONSE corrupt/oversized file, final
   //   other (timeout etc.)   server/network error: the request stays queued and is retried
@@ -192,6 +191,7 @@ const char *zb_lib_cond_str(zb_lib_cond_t c);
 typedef struct {
   const char *url;   // libUrl, "" or NULL = generic mode only (copied)
   const char *root;  // cache directory, NULL = ZB_LIB_CACHE_DIR (created when missing)
+  const char *ext;   // external converters: directory of HOMEd *.json files, looked up before ddb; NULL = none
   void (*on_done)(uint32_t hash, esp_err_t res, const zb_desc_t *d, void *ctx); // see zb_lib_io_t
   void *ctx;
 } zb_lib_cfg_t;

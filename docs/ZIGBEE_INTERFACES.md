@@ -8,7 +8,7 @@ Changing anything here = PR touching this file first, then code. Headers in `inc
 - D1 Kconfig `CONFIG_XZG_ZIGBEE` (default n, `depends on IDF_TARGET_ESP32S3`). OFF: component registers no sources, `main/zigbee_glue.c` compiles to nothing, binaries of all targets unchanged.
 - D2 Runtime switch `zbCfg.mode`: 0 = off (bridge 6638 as today), 1 = local coordinator. Mutually exclusive per UART (§6).
 - D3 Device id in MQTT topics = IEEE, lowercase hex without `0x`/colons (`00124b0012345678`). Friendly name only in payloads/UI/discovery names (answers plan open question 4).
-- D4 Library hash = FNV-1a 32 over `lower(manufacturerName) + "\x1f" + modelId`, 8 lowercase hex chars. File path `/v1/<hash>.json`. `index.json` replaces `index.bin` from the plan (simpler, 640 × 11 B ≈ 7 KB).
+- D4 Library hash = FNV-1a 32 over `lower(manufacturerName) + "\x1f" + modelId`, 8 lowercase hex chars; it keys the device and the cache. Library layout (ddb branch): `index.json` -> `m/<manufacturer hash>.json` -> `d/<content hash>.json`, docs/ZIGBEE_LIBRARY.md "Format" (the per-model `/v1/` layout of the first stage is gone).
 - D5 Library base URL is configurable (`zbCfg.libUrl`), default empty = generic mode only until the public repo question (plan §8 Q1) is settled. http:// allowed (local test server).
 - D6 One "zb" core task owns all device/network state; everything else talks to it via a queue (no locks on the device DB outside the core).
 - D7 All dynamic device memory in PSRAM (`heap_caps_malloc(MALLOC_CAP_SPIRAM)`), DB persisted as one file per device on LittleFS `/zb/dev/<ieee>.json` (crash-safe write: `.tmp` + rename).
@@ -76,9 +76,9 @@ typedef struct zb_device {
 
 ## 3. Device library
 
-### 3.1 Description file `/v1/<hash>.json` (one per manufacturer+model pair, minified)
+### 3.1 Description file `d/<content hash>.json` (minified, shared by every model with the same content)
 ```json
-{"s":1,"m":"_TZ3000_abc","n":"TS011F","d":"Tuya smart plug","v":"Tuya",
+{"d":"Tuya smart plug","v":"Tuya",
  "e":[{"ep":1,"x":["switch","power","energy"]}],
  "p":[{"ep":1,"n":["status","powerOnStatus"]},{"ep":1,"n":["power","energy"]}],
  "a":[{"ep":1,"n":["status","powerOnStatus"]}],
@@ -86,14 +86,13 @@ typedef struct zb_device {
  "r":[{"ep":1,"c":2820,"a":1291,"t":33,"min":10,"max":300,"ch":5}],
  "o":{"power":{"type":"sensor","unit":"W","class":"power"},"powerOnStatus":{"type":"select","enum":["off","on","previous"]}}}
 ```
-Keys: `s` schema, `m/n` manufacturer/model (exact strings, for collision check), `d` description, `v` vendor, `e` exposes per endpoint, `p` property handler names, `a` action handler names, `b` bindings (cluster ids), `r` reportings (cluster, attr, ZCL type, min/max s, reportable change), `o` options (expose metadata: type/unit/class/min/max/step/enum, as in homed). Unknown handler names are ignored with a log line (`lib_state` stays `ok`, UI shows warning list).
+Keys (identity = the manufacturer/model matched in `m/<hash>.json`, not in the file): `d` description, `v` vendor, `e` exposes per endpoint, `p` property handler names, `a` action handler names, `b` bindings (cluster ids), `r` reportings (cluster, attr, ZCL type, min/max s, reportable change), `o` options (expose metadata: type/unit/class/min/max/step/enum, as in homed). Unknown handler names are ignored with a log line (`lib_state` stays `ok`, UI shows warning list).
 
-### 3.2 `/v1/index.json`
-`{"schema":1,"upstream":"<homed sha>","generated":"2026-12-12T00:00:00Z","minFw":"20261212","count":640,"h":["0a1b2c3d",...sorted]}`.
-Schema rule: firmware supports `schema == ZB_LIB_SCHEMA` (1). Bigger schema -> generic mode + event `libraryIncompatible`. Schema change on server -> new prefix `/v2/` (old kept for old firmware).
+### 3.2 Root `index.json`, manufacturer files `m/<hash>.json`
+See docs/ZIGBEE_LIBRARY.md "Format". Schema rule: firmware supports root `"s" == ZB_LIB_SCHEMA` (2). Bigger schema -> generic mode + event `libraryIncompatible`. A layout change publishes to a new branch (the old one stays for old firmware, as `zigbee-db` -> `ddb`).
 
 ### 3.3 Client (`library/libclient.c`, `include/zb_lib.h`)
-- URL = `libUrl` + `/v1/` + file. GET with `If-None-Match` (ETag stored next to cache file, `/zb/lib/<hash>.etag`). 200 -> store, 304 -> keep, 404 -> negative cache 24 h (in RAM + `/zb/lib/neg.json`), 5xx/timeout -> backoff 1 -> 5 -> 30 min.
+- Lookup order: external converters (`<fs root>/external/*.json`, HOMEd format, docs/CUSTOM_DEVICES.md), then `libUrl` + `/index.json`, `/m/<hash>.json`, `/d/<hash>.json`. GET with `If-None-Match` (ETag stored next to cache file, `/zb/lib/<hash>.etag`). 200 -> store, 304 -> keep, 404 -> negative cache 24 h (in RAM + `/zb/lib/neg.json`), 5xx/timeout -> backoff 1 -> 5 -> 30 min.
 - Cache `/zb/lib/<hash>.json`, LRU limit 256 KB / 500 files; files referenced by joined devices are never evicted. Index refreshed once per day.
 - Rate: max 1 request/s, one at a time (task `zb_lib`). TLS via crt bundle, `timeout 10 s`.
 - Generic mode (no URL, 404, incompatible): exposes derived from in-clusters: 0x0006 switch, 0x0008 level, 0x0300 color, 0x0402 temperature, 0x0405 humidity, 0x0403 pressure, 0x0400 illuminance, 0x0406 occupancy, 0x0500 IAS, 0x0702/0x0B04 power/energy, 0x0001 battery. Description arriving later -> re-evaluate exposes + bind/report.

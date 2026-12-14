@@ -117,6 +117,8 @@ cJSON *zb_dev_json(const zb_device_t *d, bool full)
     cJSON_AddNumberToObject(j, "lastSeen", d->last_seen);
     cJSON_AddStringToObject(j, "interview", d->interview == ZB_IV_DONE ? "done" : zb_iv_name(d->interview));
     cJSON_AddStringToObject(j, "lib", libs[d->lib_state <= ZB_LIB_GENERIC ? d->lib_state : 0]);
+    if (d->desc && ((const zb_desc_t *)d->desc)->external) // homed device.cpp: "external": true
+        cJSON_AddBoolToObject(j, "external", true);
     cJSON_AddBoolToObject(j, "active", d->active);
     cJSON_AddBoolToObject(j, "online", !d->offline);
     if (full) {
@@ -325,8 +327,13 @@ static void on_cmd(const zb_evt_t *e)
                 if (x->lib_hash != h || !e->nwk)
                     continue;
                 if (e->nwk == 1) {
-                    if (!x->desc)
-                        x->desc = (struct zb_desc *)zb_lib_get(h);
+                    const zb_desc_t *nd = zb_lib_get(h); // may be a new one (external converter added / changed)
+                    if (nd && (const zb_desc_t *)x->desc != nd) {
+                        if (x->desc)
+                            zb_lib_release((const zb_desc_t *)x->desc);
+                        x->desc = (struct zb_desc *)nd;
+                    } else if (nd)
+                        zb_lib_release(nd);
                     x->lib_state = x->desc ? ZB_LIB_OK : ZB_LIB_GENERIC;
                 } else {
                     if (x->desc) { // generic mode: handlers by cluster

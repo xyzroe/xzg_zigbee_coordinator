@@ -255,10 +255,10 @@ int main(int argc, char **argv)
     CHECK(cJSON_GetObjectItem(cJSON_GetObjectItem(b, "voltageLow"), "outTopic") == NULL);
     CHECK(!strcmp(sv3(o, "options", "power", "unit"), "W"));
     cJSON_Delete(o);
-    static const char TWO[] = "{\"s\":1,\"n\":\"bulb\",\"e\":[{\"ep\":1,\"x\":[\"light\",\"power\"]},{\"ep\":2,\"x\":[\"light\"]}],"
+    static const char TWO[] = "{\"e\":[{\"ep\":1,\"x\":[\"light\",\"power\"]},{\"ep\":2,\"x\":[\"light\"]}],"
         "\"a\":[{\"ep\":1,\"n\":[\"status\"]}],\"o\":{\"light\":{\"type\":\"light\"},\"power\":{\"type\":\"sensor\",\"unit\":\"W\"}}}";
     zb_device_t *bulb = mk("00124b0001020304", "bulb", "x", "bulb", NULL, 1, NULL);
-    bulb->lib_state = ZB_LIB_OK; bulb->desc = zb_fmt_desc_parse(TWO, strlen(TWO), "x", "bulb", &(int){0});
+    bulb->lib_state = ZB_LIB_OK; bulb->desc = zb_fmt_desc_parse(TWO, strlen(TWO), "", "bulb", &(int){0}); // any manufacturer
     gs = def_str(bulb);
     CHECK(strstr(gs, "\"exposes\":[\"light_1\",\"power_1\",\"light_2\",\"linkQuality\"]"));
 

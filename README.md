@@ -100,20 +100,25 @@ cd examples/minimal && idf.py set-target esp32s3 && idf.py build
 Everything above `adapter/` runs in one task (`zb_core`); other tasks only post to its queue. Details and contracts:
 [docs/ZIGBEE_INTERFACES.md](docs/ZIGBEE_INTERFACES.md), debugging: [docs/ZIGBEE_DEBUG.md](docs/ZIGBEE_DEBUG.md).
 
-### 📚 Device library and the `zigbee-db` branch
+### 📚 Devices database (`ddb` branch) and own devices
 
-The device descriptions come from HOMEd's `homed-service-zigbee` and are **not stored in the firmware**. The workflow
-`.github/workflows/zigbee-db.yml` (nightly, manual dispatch, push to `tools/**` / `handlers/**`) builds them with
-`tools/dbci.py` (`dbgen.py` + `check_handlers.py`, upstream pinned in `tools/upstream.env`) and publishes the result as
-static files to the orphan branch **`zigbee-db`** of this repository (target repo/branch are configurable, see
-[docs/ZIGBEE_LIBRARY.md](docs/ZIGBEE_LIBRARY.md)). The branch holds `v2/index.json` -> `v2/m/<manufacturer hash>.json` ->
-`v2/d/<content hash>.json` (`v1/` for older firmware), `meta.json`, `coverage.json`, `report.md`.
+The device descriptions come from HOMEd's `homed-service-zigbee` plus the own descriptions in [`custom/`](custom/) and
+are **not stored in the firmware**. The workflow `.github/workflows/ddb.yml` (nightly, manual dispatch, push to
+`tools/**` / `custom/**` / `handlers/**`) builds them with `tools/dbci.py` (`dbgen.py` + `check_handlers.py`, upstream
+pinned in `tools/upstream.env`) and publishes the result as static files to the orphan branch **`ddb`** (devices
+database) of this repository (target repo/branch are configurable, see [docs/ZIGBEE_LIBRARY.md](docs/ZIGBEE_LIBRARY.md)).
+The branch holds `index.json` -> `m/<manufacturer hash>.json` -> `d/<content hash>.json`, `meta.json`, `coverage.json`,
+`report.md`.
 
 The firmware downloads it on demand (setting `libUrl` / `zbLibUrl`, empty = generic devices only) from
-`https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/zigbee-db` (no trailing slash; the repository must be public) and caches
+`https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/ddb` (no trailing slash; the repository must be public) and caches
 it. For local work: `sh tools/libserver.sh 8099` builds and serves the library, then `libUrl = http://<host>:8099`.
 
-Tools: `dbgen.py`, `dbci.py`, `check_handlers.py`, `libserver.py` / `libserver.sh` / `dbserve.py` (test server), `logrecv.py`
+**Own devices:** a description in the HOMEd format can be added to ddb with a PR to `custom/`, or put on a device as an
+**external converter** (`<fs root>/external/*.json`, e.g. `/fs_data/zb/external/`), which wins over ddb and needs no
+library URL. Same file for both, checked with `python3 tools/dbgen.py --check <file>`: [docs/CUSTOM_DEVICES.md](docs/CUSTOM_DEVICES.md).
+
+Tools: `dbgen.py` (also `--check` validator and `--c-tables` for `library/zb_homed_tab.c`), `dbci.py`, `check_handlers.py`, `libserver.py` / `libserver.sh` / `dbserve.py` (test server), `logrecv.py`
 (+ launchd plist, UDP debug log receiver), `upstream.env` (pin).
 
 ## ⚙️ Configuration

@@ -2,10 +2,10 @@
 """check_handlers.py - which property/action handler names of the device library the firmware lacks.
 
 Reads the handler tables (zb_props_*[] / zb_actions_*[] = { { "name", fn, ... }, ... }) straight from
-handlers/*.c and every <db>/v1/<hash>.json ("p"/"a" lists, docs/ZIGBEE_LIBRARY.md),
-and prints the unsupported names with the number of descriptions that use them (coverage estimate).
+handlers/*.c and every model of <db> (m/<manufacturer>.json -> d/<content>.json, "p"/"a" lists, docs/ZIGBEE_LIBRARY.md),
+and prints the unsupported names with the number of models that use them (coverage estimate).
 
-  check_handlers.py --db <dir with v1/> [--handlers handlers] [--json out.json] [--md]
+  check_handlers.py --db <library dir (index.json, m/, d/)> [--handlers handlers] [--json out.json] [--md]
 Exit code 0 always (coverage is informational); --fail-below N exits 1 if model coverage < N %.
 """
 import argparse, glob, json, os, re, sys
@@ -23,11 +23,14 @@ def firmware_names(hdir):
 
 
 def check(db, names):
-    files = sorted(f for f in glob.glob(os.path.join(db, "v1", "*.json")) if not f.endswith("index.json"))
+    files = []  # one entry per model (as the per-model files of the old layout): its content-addressed description
+    for f in sorted(glob.glob(os.path.join(db, "m", "*.json"))):
+        files += [os.path.join(db, "d", ch + ".json") for _, ch in sorted(json.load(open(f, encoding="utf-8"))["l"].items())]
     miss = {"p": {}, "a": {}}
     full = 0
+    cache = {}
     for f in files:
-        d = json.load(open(f, encoding="utf-8"))
+        d = cache[f] if f in cache else cache.setdefault(f, json.load(open(f, encoding="utf-8")))
         ok = True
         for k in ("p", "a"):
             for n in sorted({n for item in d.get(k, []) for n in item.get("n", [])}):

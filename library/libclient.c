@@ -1,6 +1,6 @@
-// Device library client: zb_lib task, chain <libUrl>/v2/index.json -> v2/m/<manufacturer>.json -> v2/d/<content>.json
-// (docs/ZIGBEE_LIBRARY.md "Format v2"), file cache per level (ETag / content hash), LRU, RAM table, negative cache,
-// retry with backoff. docs/ZIGBEE_INTERFACES.md §3.3.
+// Device library client: zb_lib task, external converters (<ext>/*.json in the HOMEd format, docs/CUSTOM_DEVICES.md)
+// first, then the ddb chain <libUrl>/index.json -> m/<manufacturer>.json -> d/<content>.json (docs/ZIGBEE_LIBRARY.md
+// "Format"), file cache per level (ETag / content hash), LRU, RAM table, negative cache, retry with backoff.
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,7 +34,8 @@ typedef struct { uint32_t hash; uint32_t due; uint32_t fails; char manuf[ZB_LIB_
 static struct {
     bool run;
     char url[ZB_LIB_URL_MAX + 1];
-    char root[64];
+    char root[64], ext[96];
+    uint32_t ext_sig; // names/sizes/mtimes of the external files: a change drops the RAM and negative cache
     zb_lib_cfg_t cfg;
     zb_mutex_t *mtx;
     zb_sem_t *wake;
@@ -44,7 +45,7 @@ static struct {
     zb_neg_t neg;
     uint32_t reqs;
     zb_lib_cond_t cond;
-    uint32_t *mroot; // sorted manufacturer hash prefixes of v2/index.json, NULL = unknown (no filtering)
+    uint32_t *mroot; // sorted manufacturer hash prefixes of index.json, NULL = unknown (no filtering)
     int mroot_n, schema;
     uint32_t index_due, reval_gen, reval_done[64];
     int n_reval_done;
@@ -276,7 +277,7 @@ static void ram_put(uint32_t key, zb_desc_t *d)
     zb_mutex_unlock(L.mtx);
 }
 
-// ------------------------------------------------------------------ ETag side files, v2 root, LRU eviction
+// ------------------------------------------------------------------ ETag side files, root, LRU eviction
 static void side_path(const char *name, const char *ext, char *out, size_t n) { snprintf(out, n, "%s/%s%s", L.root, name, ext); }
 
 static void etag_load(const char *path, char *out)
@@ -308,8 +309,8 @@ static void root_apply(const char *buf, size_t n, bool fresh)
     uint32_t *ix = zb_fmt_root_load(buf, n, &schema, &cnt);
     L.schema = schema;
     if (!ix) {
-        if (schema > ZB_LIB_SCHEMA2)
-            ZB_LOGW(TAG, "library schema %d > %d: incompatible, generic mode", schema, ZB_LIB_SCHEMA2);
+        if (schema > ZB_LIB_SCHEMA)
+            ZB_LOGW(TAG, "library schema %d > %d: incompatible, generic mode", schema, ZB_LIB_SCHEMA);
         return;
     }
     zb_mutex_lock(L.mtx);
@@ -320,13 +321,13 @@ static void root_apply(const char *buf, size_t n, bool fresh)
     ZB_LOGI(TAG, "root: %d manufacturers (%s)", cnt, fresh ? "new" : "unchanged");
 }
 
-// GET v2/index.json (If-None-Match). New content -> each cached manufacturer file is revalidated once on next use.
+// GET index.json (If-None-Match). New content -> each cached manufacturer file is revalidated once on next use.
 static void root_refresh(void)
 {
     char path[80], et[ZB_LIB_ETAG_MAX + 1], et_new[ZB_LIB_ETAG_MAX + 1], url[ZB_LIB_URL_MAX + 32];
     side_path("root", ".json", path, sizeof(path));
     etag_load(path, et);
-    snprintf(url, sizeof(url), "%s/v2/index.json", L.url);
+    snprintf(url, sizeof(url), "%s/index.json", L.url);
     size_t len = 0;
     char *b = NULL;
     int st = http_get(url, et, et_new, ZB_LIB_MAX_ROOT, &b, &len);
@@ -429,7 +430,7 @@ static void touch_file(const char *path)
 }
 
 // ------------------------------------------------------------------ chain: manufacturer file -> description
-// Level 2: v2/m/<fnv(lower(manuf))>.json -> content hash of model, else (any) of "" = any model of manuf;
+// Level 2: m/<fnv(lower(manuf))>.json -> content hash of model, else (any) of "" = any model of manuf;
 // *model is set to the matched one. ESP_OK / NOT_FOUND (not listed, 404, filtered by the root) /
 // INVALID_RESPONSE / ESP_FAIL (transport, retry).
 static esp_err_t manuf_lookup(const char *manuf, const char **model, bool any, uint32_t *ch)
@@ -451,7 +452,7 @@ static esp_err_t manuf_lookup(const char *manuf, const char **model, bool any, u
     if (!b || reval) {
         if (reval)
             etag_load(path, et);
-        snprintf(url, sizeof(url), "%s/v2/m/%s.json", L.url, hs);
+        snprintf(url, sizeof(url), "%s/m/%s.json", L.url, hs);
         char *nb = NULL;
         size_t len = 0;
         int st = http_get(url, et, et_new, ZB_LIB_MAX_MANUF, &nb, &len);
@@ -496,7 +497,7 @@ static esp_err_t manuf_lookup(const char *manuf, const char **model, bool any, u
     return r == ZB_FMT_OK ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
-// Level 3: v2/d/<ch>.json, content-addressed (never changes): cached as <hash of manuf+model>.json, the side
+// Level 3: d/<ch>.json, content-addressed (never changes): cached as <hash of manuf+model>.json, the side
 // file holds "c<ch>"; another ch in the manufacturer file = new content -> download.
 static esp_err_t desc_get(job_t *j, const char *manuf, const char *model, uint32_t ch)
 {
@@ -510,7 +511,7 @@ static esp_err_t desc_get(job_t *j, const char *manuf, const char *model, uint32
     bool cached = b != NULL;
     if (!b) {
         size_t len = 0;
-        snprintf(url, sizeof(url), "%s/v2/d/%s.json", L.url, hs);
+        snprintf(url, sizeof(url), "%s/d/%s.json", L.url, hs);
         int st = http_get(url, NULL, et_new, ZB_LIB_MAX_DESC, &b, &len);
         L.reqs++;
         ZB_LOGI(TAG, "GET %s -> %d (%u B)", url, st, (unsigned)len);
@@ -549,6 +550,92 @@ static esp_err_t desc_get(job_t *j, const char *manuf, const char *model, uint32
     return ESP_OK;
 }
 
+// ------------------------------------------------------------------ external converters
+// homed DeviceList: the external dir is searched before the library; files in name order, first file with a matching
+// record wins. Read on every lookup (no cache: a file put with /fs/put is used by the next interview / lookup).
+static int ext_cmp(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
+
+static int ext_list(char names[][33])
+{
+    DIR *dir = L.ext[0] ? opendir(L.ext) : NULL;
+    int n = 0;
+    struct dirent *de;
+    while (dir && (de = readdir(dir)) && n < ZB_LIB_EXT_FILES) {
+        size_t l = strlen(de->d_name);
+        if (l > 5 && l < 33 && !strcmp(de->d_name + l - 5, ".json"))
+            snprintf(names[n++], 33, "%s", de->d_name);
+    }
+    if (dir)
+        closedir(dir);
+    qsort(names, (size_t)n, 33, ext_cmp);
+    return n;
+}
+
+static uint32_t ext_signature(void)
+{
+    char names[ZB_LIB_EXT_FILES][33], path[136];
+    int n = ext_list(names);
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < n; i++) {
+        struct stat st;
+        snprintf(path, sizeof(path), "%s/%s", L.ext, names[i]);
+        uint32_t v[2] = {0, 0};
+        if (!stat(path, &st)) {
+            v[0] = (uint32_t)st.st_size;
+            v[1] = (uint32_t)st.st_mtime;
+        }
+        h = (h ^ zb_lib_text_hash(names[i], strlen(names[i]))) * 16777619u;
+        h = (h ^ zb_lib_text_hash((const char *)v, sizeof(v))) * 16777619u;
+    }
+    return h;
+}
+
+// a new, changed or removed external file: every description is looked up again (RAM table and "missing" dropped)
+static void ext_check(void)
+{
+    uint32_t sig = ext_signature();
+    if (sig == L.ext_sig)
+        return;
+    L.ext_sig = sig;
+    zb_mutex_lock(L.mtx);
+    zb_neg_clear(&L.neg);
+    for (int i = 0; i < RAM_MAX; i++)
+        if (L.ram[i].d) {
+            unref(L.ram[i].d);
+            L.ram[i].d = NULL;
+        }
+    zb_mutex_unlock(L.mtx);
+    ZB_LOGI(TAG, "external converters changed (%s)", L.ext);
+}
+
+static esp_err_t ext_get(job_t *j)
+{
+    char names[ZB_LIB_EXT_FILES][33], path[136];
+    int n = ext_list(names);
+    for (int i = 0; i < n; i++) {
+        snprintf(path, sizeof(path), "%s/%s", L.ext, names[i]);
+        int len = 0, err = 0;
+        char *b = file_load(path, ZB_LIB_MAX_DESC, &len);
+        if (!b) {
+            ZB_LOGW(TAG, "%s: unreadable or over %d bytes", path, ZB_LIB_MAX_DESC);
+            continue;
+        }
+        names[i][strlen(names[i]) - 5] = 0; // vendor = file name without .json (dbgen)
+        zb_desc_t *d = zb_homed_parse(b, (size_t)len, j->manuf, j->model, names[i], &err);
+        zb_free(b);
+        if (!d) {
+            if (err != ZB_FMT_E_MISMATCH)
+                ZB_LOGW(TAG, "%s: parse error %d", path, err);
+            continue;
+        }
+        d->external = true;
+        ZB_LOGI(TAG, "%08lx: external %s \"%s\"", (unsigned long)j->hash, path, d->text);
+        ram_put(j->hash, d);
+        return ESP_OK;
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+
 // ------------------------------------------------------------------ one job
 // Lookup order as homed: exact (manuf, model), manuf with any model, model with any manufacturer.
 // Returns ESP_OK / NOT_FOUND / INVALID_RESPONSE (final) or ESP_FAIL (transport, retry).
@@ -556,6 +643,12 @@ static esp_err_t fetch(job_t *j)
 {
     if (j->hash != zb_lib_hash(j->manuf, j->model) || (!j->manuf[0] && !j->model[0]))
         return ESP_ERR_NOT_FOUND; // only a hash: the chain needs the names
+    if (ext_get(j) == ESP_OK)
+        return ESP_OK;
+    if (!L.url[0]) // no library URL = external converters only, else generic mode (D5)
+        return ESP_ERR_INVALID_STATE;
+    if (L.schema > ZB_LIB_SCHEMA)
+        return ESP_ERR_NOT_SUPPORTED;
     // one manufacturer file answers (manuf, model) and (manuf, any); then the group "" answers (any, model)
     const char *im[2] = {j->manuf, ""};
     int nc = j->manuf[0] && j->model[0] ? 2 : 1;
@@ -595,6 +688,7 @@ static void lib_task(void *arg)
         zb_sem_take(L.wake, 1000);
         if (L.url[0] && (int32_t)(now_s() - L.index_due) >= 0)
             root_refresh();
+        bool ext_checked = false;
         for (;;) {
             job_t j;
             int idx = -1;
@@ -609,21 +703,22 @@ static void lib_task(void *arg)
             zb_mutex_unlock(L.mtx);
             if (idx < 0)
                 break;
+            if (!ext_checked) { // once per wake-up with work
+                ext_check();
+                ext_checked = true;
+            }
             esp_err_t r;
-            if (!L.url[0]) // no library URL = generic mode only (D5), even when a file is cached
-                r = ESP_ERR_INVALID_STATE;
-            else if (ram_find(j.hash))
+            if (ram_find(j.hash))
                 r = ESP_OK;
             else if (zb_neg_has(&L.neg, j.hash, now))
                 r = ESP_ERR_NOT_FOUND;
             else {
-                if (zb_ms() - last_req < ZB_LIB_REQ_GAP_S * 1000u)
+                uint32_t reqs = L.reqs;
+                if (L.url[0] && zb_ms() - last_req < ZB_LIB_REQ_GAP_S * 1000u)
                     zb_sleep(ZB_LIB_REQ_GAP_S * 1000u);
-                last_req = zb_ms();
-                if (L.schema > ZB_LIB_SCHEMA2)
-                    r = ESP_ERR_NOT_SUPPORTED;
-                else
-                    r = fetch(&j);
+                r = fetch(&j);
+                if (L.reqs != reqs)
+                    last_req = zb_ms();
             }
             zb_mutex_lock(L.mtx);
             if (r == ESP_FAIL || r == ESP_ERR_NO_MEM) {
@@ -653,6 +748,10 @@ esp_err_t zb_lib_init(const zb_lib_cfg_t *cfg)
     while (ul && L.url[ul - 1] == '/')
         L.url[--ul] = 0;
     snprintf(L.root, sizeof(L.root), "%s", cfg->root ? cfg->root : ZB_LIB_CACHE_DIR);
+    snprintf(L.ext, sizeof(L.ext), "%s", cfg->ext ? cfg->ext : "");
+    if (L.ext[0])
+        mkdir(L.ext, 0755);
+    L.ext_sig = ext_signature();
     for (char *p = L.root + 1; *p; p++) // mkdir -p
         if (*p == '/') {
             *p = 0;
@@ -660,7 +759,7 @@ esp_err_t zb_lib_init(const zb_lib_cfg_t *cfg)
             *p = '/';
         }
     mkdir(L.root, 0755);
-    char old[96]; // v1 index of older firmware
+    char old[96]; // index of the dropped per-model layout (its description files fail to parse and are replaced)
     snprintf(old, sizeof(old), "%s/index.json", L.root);
     remove_cached(old);
     zb_neg_init(&L.neg, L.neg_st, NEG_MAX);
@@ -668,7 +767,7 @@ esp_err_t zb_lib_init(const zb_lib_cfg_t *cfg)
     L.wake = zb_sem_new();
     L.cond = L.url[0] ? ZB_LIB_COND_OK : ZB_LIB_COND_OFF;
     L.run = true;
-    ZB_LOGI(TAG, "url \"%s\", cache %s", L.url, L.root);
+    ZB_LOGI(TAG, "url \"%s\", cache %s, external %s", L.url, L.root, L.ext[0] ? L.ext : "-");
     if (!zb_task("zb_lib", lib_task, NULL, 6144, 3)) {
         L.run = false;
         return ESP_ERR_NO_MEM;
@@ -698,7 +797,7 @@ void zb_lib_status(zb_lib_stat_t *st)
 {
     memset(st, 0, sizeof(*st));
     st->cond = L.cond;
-    st->schema = L.schema ? L.schema : ZB_LIB_SCHEMA2;
+    st->schema = L.schema ? L.schema : ZB_LIB_SCHEMA;
     st->reqs = L.reqs;
     st->neg = L.neg.n;
     for (int i = 0; i < RAM_MAX; i++)
