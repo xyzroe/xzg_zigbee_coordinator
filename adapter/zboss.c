@@ -394,7 +394,7 @@ static esp_err_t identify(void)
         return ESP_FAIL;
     const uint8_t *v = z.rsp;
     snprintf(z.info.name, sizeof(z.info.name), "zboss");
-    snprintf(z.info.fw, sizeof(z.info.fw), "ZBOSS %u.%u.%u.%u stack %u.%u", v[3], v[2], v[1], v[0], v[7], v[6]);
+    snprintf(z.info.fw, sizeof(z.info.fw), "ZBOSS %u.%u.%u.%u/%u.%u", v[3], v[2], v[1], v[0], v[7], v[6]);
     ZB_LOGI(TAG, "NCP: %s, protocol %lu", z.info.fw, (unsigned long)mt_le32(v + 8));
     return read_ieee();
 }
