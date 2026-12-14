@@ -62,7 +62,7 @@ static int hex(const char *s, uint8_t *out)
 }
 
 // run property `name` on frame `h` (hex) and return the state as compact JSON (static buffer)
-static char g_js[512];
+static char g_js[2048];
 static const char *prop(zb_device_t *d, const char *name, uint16_t cluster, const char *h)
 {
     uint8_t b[128];
@@ -322,6 +322,104 @@ static void test_props_tuya_lumi(void)
     PROP_EQ(d, "lumiButtonAction", 6, "18 01 0a 00 80 20 02", "{\"action\":\"doubleClick\"}");
     PROP_EQ(d, "lumiSwitchAction", 0x12, "18 01 0a 55 00 21 01 00", "{\"action\":\"singleClick\"}");
     PROP_EQ(d, "lumiSwitchAction", 0x12, "18 01 0a 55 00 21 ff 00", "{\"action\":\"release\"}");
+    freedev(d);
+}
+
+// homed properties/tuya.cpp + actions/tuya.cpp: covers, thermostat programs, LED controller, thresholds, IR blaster
+static const char *txhex(int i)
+{
+    int o = 0;
+    for (int k = 0; k < tx_len[i]; k++) o += snprintf(g_tx + o, sizeof(g_tx) - (size_t)o, k == 1 ? "XX" : "%02x", tx_buf[i][k]);
+    snprintf(g_tx + o, sizeof(g_tx) - (size_t)o, "@%04x", tx_cluster[i]);
+    return g_tx;
+}
+static void test_tuya_ext(void)
+{
+    static const uint16_t cl[] = { 0, 6, 8, 0x102, 0xe001, 0xed00, 0xe004, 0xef00 };
+    zb_device_t *d = mkdev(1, cl, 8);
+    const char *r;
+    d->options = cJSON_Parse("{\"operationMode\":{\"enum\":[\"command\",\"event\"]},\"programDataPoints\":[109,110,111,112,113,114,115]}");
+    // cover motor: dp 2 value 30 -> position 70 (100 = closed), dp 3 value 100 -> closed
+    PROP_EQ(d, "tuyaCoverMotor", 0xef00, "09 33 02 00 10 02 02 00 04 00 00 00 1e", "{\"cover\":\"open\",\"position\":70}");
+    PROP_EQ(d, "tuyaCoverMotor", 0xef00, "09 33 02 00 10 03 02 00 04 00 00 00 64", "{\"cover\":\"closed\",\"position\":0}");
+    PROP_EQ(d, "tuyaOperationMode", 6, "18 01 0a 04 80 30 01", "{\"operationMode\":\"event\"}");
+    PROP_EQ(d, "tuyaCoverSwitch", 0x102, "18 01 0a 00 f0 30 02 01 f0 30 00 02 f0 30 01",
+            "{\"event\":\"close\",\"calibration\":true,\"reverse\":true}");
+    PROP_EQ(d, "tuyaButtonScene", 6, "01 05 fd 00 00 03", "{\"scene\":3}");
+    PROP_EQ(d, "tuyaLevel", 8, "18 01 0a 00 f0 21 f4 01", "{\"level\":128}");
+    PROP_EQ(d, "tuyaThreshold", 0xe001, "09 01 e7 01 01 00 0d 03 00 00 fa",
+            "{\"currentThreshold\":13,\"currentProtection\":true,\"voltageHigh\":250,\"voltageProtectionHigh\":false}");
+    // LED controller dp 0x3D: color H=0 S=1000 -> red; white T=500 -> 327 mired
+    PROP_EQ(d, "tuyaLedController", 0xef00, "09 33 02 00 10 3d 00 00 0b 00 01 00 14 00 00 00 03 e8 03 e8", "{\"color\":[255,0,0],\"colorMode\":true}");
+    PROP_EQ(d, "tuyaLedController", 0xef00, "09 33 02 00 10 3d 00 00 09 00 00 00 14 00 03 e8 01 f4", "{\"colorTemperature\":327,\"colorMode\":false}");
+    // holiday program dp 0x70: 6 x (hour, minute, temperature)
+    r = prop(d, "tuyaHolidayThermostatProgram", 0xef00, "09 33 02 00 10 70 00 00 12 06 00 14 08 1e 12 0b 00 14 0c 00 14 11 00 15 16 00 10");
+    CHECK(strstr(r, "\"weekdayP1Hour\":6,\"weekdayP1Minute\":0,\"weekdayP1Temperature\":20,\"weekdayP2Hour\":8,\"weekdayP2Minute\":30") != NULL);
+    CHECK(strstr(r, "\"weekdayP6Temperature\":16}") != NULL);
+    // daily program, default type (4 transitions): dp 109 = monday
+    r = prop(d, "tuyaDailyThermostatProgram", 0xef00, "09 33 02 00 10 6d 00 00 11 01 06 00 00 c8 08 1e 00 aa 11 00 00 d2 16 00 00 b4");
+    CHECK(!strcmp(r, "{\"mondayP1Hour\":6,\"mondayP1Minute\":0,\"mondayP1Temperature\":20,\"mondayP2Hour\":8,\"mondayP2Minute\":30,"
+                     "\"mondayP2Temperature\":17,\"mondayP3Hour\":17,\"mondayP3Minute\":0,\"mondayP3Temperature\":21,"
+                     "\"mondayP4Hour\":22,\"mondayP4Minute\":0,\"mondayP4Temperature\":18}"));
+    PROP_EQ(d, "tuyaDailyThermostatProgram", 0xef00, "09 33 02 00 10 6c 00 00 01 01", "{}"); // dp not in programDataPoints
+    // moes program dp 0x65: temperature byte / 2
+    r = prop(d, "tuyaMoesThermostatProgram", 0xef00, "09 33 02 00 10 65 00 00 24 06 00 28 08 00 2a 12 00 26 16 00 24"
+                                                      " 07 00 28 09 00 2a 12 00 26 16 00 24 07 00 28 09 00 2a 12 00 26 16 00 24");
+    CHECK(strstr(r, "{\"weekdayP1Hour\":6,\"weekdayP1Minute\":0,\"weekdayP1Temperature\":20,") == r);
+    CHECK(strstr(r, "\"sundayP4Temperature\":18}") != NULL);
+
+    // actions
+    ACT_EQ(d, "tuyaOperationMode", "operationMode", "\"event\"", "00XX0204803001@0006/1");
+    ACT_EQ(d, "tuyaOperationMode", "operationMode", "\"bad\"", "ERR0");
+    r = act(d, "tuyaCoverMotor", "cover", "\"open\"");
+    CHECK(!strncmp(r, "01XX00", 6) && !strcmp(r + 10, "0104000100@ef00/1"));
+    r = act(d, "tuyaCoverMotor", "position", "30");
+    CHECK(!strcmp(r + 10, "0202000400000046@ef00/1"));
+    ACT_EQ(d, "tuyaCoverSwitch", "calibration", "true", "00XX0201f03000@0102/1");
+    ACT_EQ(d, "tuyaCoverSwitch", "reverse", "true", "00XX0202f03001@0102/1");
+    ACT_EQ(d, "tuyaLevel", "level", "128", "01XXf0f6016400@0008/1");
+    ACT_EQ(d, "tuyaThreshold", "currentThreshold", "13", "01XXe70101000d@e001/1");
+    ACT_EQ(d, "tuyaThreshold", "voltageProtectionHigh", "true", "ERR0"); // no voltageHigh known yet
+    cJSON_AddNumberToObject(d->state = d->state ? d->state : cJSON_CreateObject(), "voltageHigh", 250);
+    ACT_EQ(d, "tuyaThreshold", "voltageProtectionHigh", "false", "01XXe7030000fa@e001/1");
+    r = act(d, "tuyaLedController", "color", "[255,0,0]");
+    CHECK(!strcmp(r + 10, "3d00000b0001001400000003e803e8@ef00/1"));
+    r = act(d, "tuyaLedController", "colorTemperature", "327");
+    CHECK(!strcmp(r + 10, "3d000009000000140003e801f3@ef00/1"));
+    // holiday: weekdayP1Hour=6 on an empty program -> defaults (i*4 h, 0 min, 21 C)
+    r = act(d, "tuyaHolidayThermostatProgram", "weekdayP1Hour", "6");
+    CHECK(!strcmp(r + 10, "70000012060015040015080015" "0c0015100015140015@ef00/1"));
+    ACT_EQ(d, "tuyaHolidayThermostatProgram", "fooP1Hour", "6", "ERR-1");
+    ACT_EQ(d, "tuyaHolidayThermostatProgram", "weekdayP1Foo", "6", "ERR0"); // served key prefix, bad suffix
+    // the stored value is the base of the next key
+    r = act(d, "tuyaHolidayThermostatProgram", "weekdayP1Minute", "30");
+    CHECK(!strcmp(r + 10, "70000012061e15040015080015" "0c0015100015140015@ef00/1"));
+    // daily default type: monday is dp 109, empty program -> defaults (i*6 h, 21 C)
+    r = act(d, "tuyaDailyThermostatProgram", "mondayP2Temperature", "19.5");
+    CHECK(!strcmp(r + 10, "6d000011010000" "00d2060000c30c0000d2120000d2@ef00/1"));
+    // moes: weekdayP1Hour/Minute are already in the state (6:30, set above)
+    r = act(d, "tuyaMoesThermostatProgram", "weekdayP1Temperature", "22");
+    CHECK(!strcmp(r + 10, "65000024" "061e2c06002a0c002a12002a" "00002a06002a0c002a12002a" "00002a06002a0c002a12002a@ef00/1"));
+    ACT_EQ(d, "tuyaIRLearn", "learn", "true", "01XX007b227374756479223a307d@e004/1");
+
+    // IR: learning transfer (device -> us)
+    tx_n = 0;
+    prop(d, "tuyaIRCode", 0xed00, "01 07 00 01 00 0a 00 00 00 00 00 00 00 04 e0 01 02 00 00");
+    CHECK(tx_n == 2);
+    CHECK(!strcmp(txhex(0), "01XX01000100" "0a00000000000000" "04e0010200" "00@ed00"));
+    CHECK(!strcmp(txhex(1), "01XX02010000000000" "38@ed00"));
+    tx_n = 0;
+    prop(d, "tuyaIRCode", 0xed00, "01 08 03 00 01 00 00 00 00 00 0a 01 02 03 04 05 06 07 08 09 0a 37");
+    CHECK(tx_n == 1 && !strcmp(txhex(0), "01XX040001000000@ed00"));
+    tx_n = 0;
+    PROP_EQ(d, "tuyaIRCode", 0xed00, "01 09 05 01 00", "{\"irCode\":\"AQIDBAUGBwgJCg==\"}");
+    CHECK(tx_n == 1 && !strcmp(txhex(0), "01XX007b227374756479223a317d@e004"));
+    // IR: sending a code (device fetches our message)
+    r = act(d, "tuyaIRCode", "irCode", "\"AbC\"");
+    CHECK(!strcmp(r, "01XX00" "0000" "51000000" "00000000" "04e001020000@ed00/1"));
+    tx_n = 0;
+    prop(d, "tuyaIRCode", 0xed00, "01 0a 02 01 00 00 00 00 00 38");
+    CHECK(tx_n == 1 && !strncmp(txhex(0), "01XX030001000000000038" "7b2264656c6179223a3330302c", 48));
     freedev(d);
 }
 
@@ -621,6 +719,7 @@ int main(void)
     test_zcl_readrsp();
     test_props_common();
     test_props_tuya_lumi();
+    test_tuya_ext();
     test_actions();
     test_dispatch();
     test_generic_table();
