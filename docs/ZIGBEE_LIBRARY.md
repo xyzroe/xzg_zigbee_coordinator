@@ -28,11 +28,14 @@ options and user options.
 | expose options `unit/type/class/enum/min/max` | partly | passed to the web/discovery from the description; `round`, `icon`, `title`, `diagnostic`, `control`, `state`, `step` are HA-discovery concerns (stage "discovery") |
 | `resetOnPowerOff` | no | homed zeroes listed keys when status turns off; small, next step |
 | `logicalType`, `powerSource` override (device.cpp:330) | no | device record fields are set by interview only; needs a hook in core after options load |
-| `customAttributes` / `customCommands` (device.cpp:558-601: clusterId/attributeId/dataType/divider/offset/reporting) | no | needs dynamic properties/actions + reporting config; biggest missing piece |
-| `pollInterval` / `<…>Poll` | no | no poll scheduler yet |
+| `customAttributes` / `customCommands` (device.cpp:558-601: clusterId/attributeId/dataType/type/divider/offset/manufacturerCode/action/reporting), `_<ep>` variants | yes | `handlers/custom.c` (homed PropertiesCustom/ActionsCustom): bool/value/enum/time/string; command id = index in `option[key].enum`; `reporting` -> configure reporting |
+| `pollInterval` / `<…>Poll` | no | no poll scheduler and no `polls` field in the compiled description yet (homed: 2 Tuya descriptions) |
 | `ikeaBattery`, `ikeaCover`, `ikeaRemote`, `tuyaMagic`, `tuyaDataQuery` | no | vendor init quirks of the interview |
-| `light` capability lists, `programType/programDataPoints/programTransitions/thermostatProgram` | no | thermostat schedules / light capability exposes not ported |
-| `iasAlarm2`, `ptvo*` | no | not ported (no test device) |
+| `light` capability lists | no | light capability exposes not ported |
+| `programType/programDataPoints/programTransitions/thermostatProgram` | yes | thermostat programs (`zbh_prog_*`) |
+| `iasAlarm2`, `ptvo*` | yes | `properties_common.c`, `properties_ptvo.c` / `actions_ptvo.c` |
+| LUMI `lumiData` on an endpoint array (homed `multiple`) | yes | the per-endpoint instance parses data point 0x0200 only, as `switchMode_<ep>` (dual switches) |
+| basic application version (homed `version()`) | yes | read by the interview, kept as `ver` in the device record; LUMI FP1 data point 0x0066 = event below 50, else sensitivity |
 | generic `*Offset` / `*Multiplier` / `*Scale` / `*Min/Max` clamp on any property | n/a | **homed has no such host-side mechanism**: `temperatureOffset`, `humidityOffset`, `pressureOffset` in homed descriptions are device attributes (exposes written to the device), handled as ordinary properties/actions. Host-side scaling in homed = the `*Divider` options above. Not invented here. |
 | LUMI `actionResetTimeout` (ButtonAction → `hold`) | yes | press (`0`) arms the reset timer with the explicit value `hold`; a click within the timeout cancels it, the next report after `hold` becomes `release` (`properties_lumi.c`, `zbh_reset_set`) |
 
