@@ -27,6 +27,9 @@
 #define ZCL_METERING 0x0702
 #define ZCL_ELECTRICAL 0x0B04
 #define ZCL_TUYA 0xEF00
+#define ZCL_TUYA_SWITCH_MODE 0xE001
+#define ZCL_TUYA_IR_CONTROL 0xE004
+#define ZCL_TUYA_IR_DATA 0xED00
 #define ZCL_LUMI 0xFCC0
 
 // Foundation commands

@@ -35,10 +35,16 @@ int zbh_send_write(zb_device_t *d, uint8_t ep, uint16_t cluster, uint16_t manuf,
 int zbh_send_raw(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *zcl, uint16_t len);
 uint8_t zbh_tsn(void);
 
+// Tuya IR blaster: message the device fetches in chunks after the tuyaIRCode action (properties_tuya.c)
+void zb_tuya_ir_message(const zb_device_t *d, const char *msg);
+
 // value helpers for actions
 int zbh_enum_index(const cJSON *v, const char *const *list); // string in list or number; -1
 bool zbh_num(const cJSON *v, double *out);                  // number, numeric string, bool
 double zbh_round(double v, int decimals);
+const cJSON *zbh_enum_label(const zb_device_t *d, const char *name, int index); // option[name].enum[index] (list or map)
+int zbh_enum_opt_index(const zb_device_t *d, const char *name, const cJSON *v);  // index of v in option[name].enum, -1
+const cJSON *zbh_state(const zb_device_t *d, uint8_t ep, const char *key);       // d->state "<key>_<ep>", then "<key>"
 
 // color
 void zbh_xy_to_rgb(double x, double y, uint8_t rgb[3]);

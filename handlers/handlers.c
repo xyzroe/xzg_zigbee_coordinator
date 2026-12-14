@@ -159,6 +159,46 @@ int zbh_enum_index(const cJSON *v, const char *const *list)
     return -1;
 }
 
+// homed PropertyObject::enumValue / ActionObject::enumIndex: option[name]["enum"] is a list or a {"<index>":"label"} map
+const cJSON *zbh_enum_label(const zb_device_t *d, const char *name, int index)
+{
+    const cJSON *en = zbh_opt_sub(d, name, "enum");
+    if (cJSON_IsArray(en)) return cJSON_GetArrayItem(en, index);
+    if (!cJSON_IsObject(en)) return NULL;
+    char k[8];
+    snprintf(k, sizeof(k), "%d", index);
+    return cJSON_GetObjectItemCaseSensitive(en, k);
+}
+int zbh_enum_opt_index(const zb_device_t *d, const char *name, const cJSON *v)
+{
+    const cJSON *en = zbh_opt_sub(d, name, "enum");
+    if (!v) return -1;
+    if (cJSON_IsArray(en))
+    {
+        int i = 0;
+        for (const cJSON *it = en->child; it; it = it->next, i++)
+            if (cJSON_Compare(it, v, true)) return i;
+    }
+    else if (cJSON_IsObject(en))
+        for (const cJSON *it = en->child; it; it = it->next)
+            if (cJSON_Compare(it, v, true)) return atoi(it->string);
+    return -1;
+}
+
+// current state value of `key` for endpoint ep: "<key>_<ep>" first, then "<key>"
+const cJSON *zbh_state(const zb_device_t *d, uint8_t ep, const char *key)
+{
+    if (!d || !d->state) return NULL;
+    if (ep)
+    {
+        char k[64];
+        snprintf(k, sizeof(k), "%s_%u", key, ep);
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(d->state, k);
+        if (v) return v;
+    }
+    return cJSON_GetObjectItemCaseSensitive(d->state, key);
+}
+
 // ---- color (sRGB, D65) ----
 static double gamma_enc(double c) { return c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055; }
 static double gamma_dec(double c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
@@ -456,6 +496,7 @@ static bool keys_have(const char *keys, const char *k)
         const char *bar = strchr(p, '|');
         size_t l = bar ? (size_t)(bar - p) : strlen(p);
         if (l == kl && !strncmp(p, k, l)) return true;
+        if (l > 1 && p[l - 1] == '*' && kl >= l - 1 && !strncmp(p, k, l - 1)) return true; // "mondayP*" = prefix
         p = bar ? bar + 1 : NULL;
     }
     return false;
