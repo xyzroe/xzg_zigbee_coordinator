@@ -403,6 +403,17 @@ int zb_handlers_rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *
     const zb_generic_t *gen = props ? NULL : zb_generic_find(d, cluster);
     const char *const *list = props ? props : gen ? gen->props : NULL;
     s_cur_ep = ep;
+    if (len >= 3 && cJSON_IsTrue(opt_raw(d, "checkTransactionId"))) // homed: a repeated transaction id is not parsed again
+    {
+        static struct { uint64_t ieee; uint16_t cluster; uint8_t ep, tsn; } s_tid[16];
+        static unsigned s_tid_i;
+        uint8_t tsn = zcl[(zcl[0] & 0x04) ? 3 : 1];
+        unsigned i;
+        for (i = 0; i < 16 && !(s_tid[i].ieee == d->ieee && s_tid[i].ep == ep && s_tid[i].cluster == cluster); i++) {}
+        if (i < 16 && s_tid[i].tsn == tsn) { s_cur_ep = 0; return 0; }
+        if (i == 16) { i = s_tid_i++ % 16; s_tid[i].ieee = d->ieee; s_tid[i].ep = ep; s_tid[i].cluster = cluster; }
+        s_tid[i].tsn = tsn;
+    }
     bool custom = zbh_custom_any(d);
     if (!list && !custom) { s_cur_ep = 0; return 0; }
     cJSON *tmp = cJSON_CreateObject();

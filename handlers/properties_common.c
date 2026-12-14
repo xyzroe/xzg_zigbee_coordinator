@@ -84,7 +84,15 @@ NUMCB(cb_illum)
 }
 PROP(p_illuminance) { UNUSED_ARGS; zbh_attrs(d, zcl, len, 0x0000, cb_illum, st); }
 
-NUMCB(cb_status) { (void)attr; (void)a; (void)d; if (!isnan(v)) zbh_set_str(st, "status", v ? "on" : "off"); }
+NUMCB(cb_status)
+{
+    (void)attr; (void)a;
+    if (isnan(v)) return;
+    zbh_set_str(st, "status", v ? "on" : "off");
+    const cJSON *r = v ? NULL : zbh_opt(d, "resetOnPowerOff"); // homed Status: listed properties -> 0 when switched off
+    for (const cJSON *it = cJSON_IsArray(r) ? r->child : NULL; it; it = it->next)
+        if (cJSON_IsString(it)) zbh_set_num(st, it->valuestring, 0);
+}
 PROP(p_status) { UNUSED_ARGS; zbh_attrs(d, zcl, len, 0x0000, cb_status, st); }
 
 NUMCB(cb_occ) { (void)attr; (void)a; (void)d; if (!isnan(v)) zbh_set_bool(st, "occupancy", ((int)v & 1) != 0); }

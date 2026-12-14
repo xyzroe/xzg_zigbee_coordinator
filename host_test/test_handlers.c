@@ -237,6 +237,23 @@ static void test_lumi_motion_golden(void)
     CHECK(cJSON_IsFalse(cJSON_GetObjectItem(d->state, "occupancy")));
     CHECK(!zb_handlers_reset_apply(d, k)); // already false
     CHECK(zb_handlers_rx(d, 1, 0x0406, zcl, sizeof(zcl), props) == 1); // next motion is a change again
+    {   // homed checkTransactionId: the same transaction id is not parsed twice; resetOnPowerOff: listed keys -> 0 on "off"
+        zb_device_t d2 = { .ieee = 0x1122334455667788ULL };
+        const char *sp[] = { "status", "power", NULL };
+        static const uint8_t on1[] = { 0x18, 0x21, 0x0a, 0x00, 0x00, 0x10, 0x01 }, off1[] = { 0x18, 0x22, 0x0a, 0x00, 0x00, 0x10, 0x00 };
+        static const uint8_t pw[] = { 0x18, 0x23, 0x0a, 0x0b, 0x05, 0x29, 0x64, 0x00 };
+        d2.options = cJSON_Parse("{\"checkTransactionId\":true,\"resetOnPowerOff\":[\"power\"]}");
+        CHECK(zb_handlers_rx(&d2, 1, 0x0006, on1, sizeof(on1), sp) == 1);
+        cJSON_ReplaceItemInObject(d2.state, "status", cJSON_CreateString("off"));
+        CHECK(zb_handlers_rx(&d2, 1, 0x0006, on1, sizeof(on1), sp) == 0);           // repeated tsn 0x21: dropped
+        CHECK(!strcmp(cJSON_GetObjectItem(d2.state, "status")->valuestring, "off"));
+        CHECK(zb_handlers_rx(&d2, 1, 0x0B04, pw, sizeof(pw), sp) == 1);
+        CHECK(cJSON_GetObjectItem(d2.state, "power")->valuedouble == 100);
+        CHECK(zb_handlers_rx(&d2, 1, 0x0006, off1, sizeof(off1), sp) >= 1);
+        CHECK(cJSON_GetObjectItem(d2.state, "power")->valuedouble == 0);
+        cJSON_Delete(d2.options);
+        cJSON_Delete(d2.state);
+    }
     // restored from flash: still active -> armed by restore
     zb_handlers_reset_forget(d->ieee);
     zb_handlers_reset_restore(d);
