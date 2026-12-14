@@ -64,6 +64,7 @@ uint32_t zbh_now(void); // ms, core tick time (last zb_handlers_reset_due)
 // From a property: (re)arm the reset timer of state key `base` (ep suffix added like the parsed value) with an explicit
 // timeout (homed property->setTimeout); ms 0 = cancel. On expiry the key gets `val` (static string) or the usual reset value.
 void zbh_reset_set(const char *base, uint32_t ms, const char *val);
+void zbh_reset_arm(const zb_device_t *d, const char *key, uint32_t ms); // from an action: full state key, usual reset value
 uint32_t zbh_reset_ms(const zb_device_t *d, const char *base); // "<base>ResetTimeout" option of the current endpoint, ms
 // thermostat programs, keys "<type>P<n>Hour|Minute|Temperature"
 double zbh_prog_get(zb_device_t *d, uint8_t ep, const char *type, int n, const char *what, double def);

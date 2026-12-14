@@ -486,6 +486,7 @@ void zbh_reset_set(const char *base, uint32_t ms, const char *val)
         if (!strcmp(s_ovr[i].base, base)) { s_ovr[i].ms = ms; s_ovr[i].val = val; return; }
     if (s_novr < 4) { s_ovr[s_novr].base = base; s_ovr[s_novr].ms = ms; s_ovr[s_novr].val = val; s_novr++; }
 }
+void zbh_reset_arm(const zb_device_t *d, const char *key, uint32_t ms) { rst_arm_ms(d, key, ms, NULL); }
 uint32_t zbh_reset_ms(const zb_device_t *d, const char *base) { return rst_timeout(d, base, s_cur_ep); }
 uint32_t zbh_now(void) { return s_now; }
 int zbh_cur_props_on(uint16_t cluster, const char *self)

@@ -881,6 +881,40 @@ static void test_other_vendors(void)
     freedev(d);
 }
 
+static void test_common_ext(void)
+{
+    static const uint16_t cl[] = { 0, 0x0201, 0x0202, 0x0204, 0x0500, 0x0501, 0x0502 };
+    zb_device_t *d = mkdev(1, cl, 7);
+    d->options = cJSON_Parse("{\"fanMode\":{\"enum\":[\"off\",\"low\",\"medium\"]},\"displayMode\":{\"enum\":[\"celsius\",\"fahrenheit\"]},"
+                             "\"sirenMode\":{\"enum\":[\"stop\",\"burglar\",\"fire\"]},\"sirenLevel\":{\"enum\":[\"low\",\"medium\",\"high\"]},"
+                             "\"strobeLevel\":{\"enum\":[\"low\",\"medium\"]},\"programTransitions\":2}");
+    PROP_EQ(d, "fanMode", 0x0202, "18 01 0a 00 00 30 02", "{\"fanMode\":\"medium\"}");
+    ACT_EQ(d, "fanMode", "fanMode", "\"low\"", "00XX0200003001@0202/1");
+    PROP_EQ(d, "displayMode", 0x0204, "18 01 0a 00 00 30 01", "{\"displayMode\":\"fahrenheit\"}");
+    ACT_EQ(d, "displayMode", "displayMode", "\"celsius\"", "00XX0200003000@0204/1");
+    // IAS ACE
+    PROP_EQ(d, "iasContolAction", 0x0501, "01 01 00 03 00 00", "{\"action\":\"armAllZones\"}");
+    PROP_EQ(d, "iasContolAction", 0x0501, "01 01 04", "{\"action\":\"panic\"}");
+    // IAS zone alarm bit: alarm 1, option iasAlarm2 -> alarm 2
+    PROP_EQ(d, "iasContact", 0x0500, "19 01 00 02 00 00 00 00", "{\"contact\":false,\"tamper\":false,\"batteryLow\":false}");
+    cJSON_AddBoolToObject(d->options, "iasAlarm2", true);
+    PROP_EQ(d, "iasContact", 0x0500, "19 01 00 02 00 00 00 00", "{\"contact\":true,\"tamper\":false,\"batteryLow\":false}");
+    // IAS WD warning: fire + strobe, defaults for the rest; sirenMode/strobe reset after duration
+    uint64_t ie; char k[40];
+    while (zb_handlers_reset_due(1000, &ie, k, sizeof(k))) {}
+    ACT_EQ(d, "iasWarning", "sirenMode", "\"fire\"", "01XX0020050032" "00@0502/1");
+    ACT_EQ(d, "iasWarning", "strobe", "true", "01XX0024050032" "00@0502/1");
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "sirenMode")->valuestring, "fire") && cJSON_GetObjectItem(d->state, "duration")->valuedouble == 5);
+    int n = 0;
+    while (zb_handlers_reset_due(1000 + 6000, &ie, k, sizeof(k))) n += zb_handlers_reset_apply(d, k);
+    CHECK(n == 2 && !strcmp(cJSON_GetObjectItem(d->state, "sirenMode")->valuestring, "stop") && cJSON_IsFalse(cJSON_GetObjectItem(d->state, "strobe")));
+    // thermostat weekly schedule
+    PROP_EQ(d, "thermostat", 0x0201, "09 01 00 02 02 01 68 01 d0 07 b0 04 34 08",
+            "{\"mondayP1Hour\":6,\"mondayP1Minute\":0,\"mondayP1Temperature\":20,\"mondayP2Hour\":20,\"mondayP2Minute\":0,\"mondayP2Temperature\":21}");
+    ACT_EQ(d, "thermostatProgram", "mondayP2Temperature", "18.5", "01XX0102020100003408f0003a07@0201/1");
+    freedev(d);
+}
+
 int main(void)
 {
     zb_handlers_set_tx(mock_tx);
@@ -895,6 +929,7 @@ int main(void)
     test_lumi_ext();
     test_ptvo();
     test_other_vendors();
+    test_common_ext();
     test_actions();
     test_dispatch();
     test_generic_table();

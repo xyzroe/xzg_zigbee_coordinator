@@ -182,7 +182,26 @@ NUMCB(cb_thermo)
     default: break;
     }
 }
-PROP(p_thermostat) { UNUSED_ARGS; zbh_attrs(d, zcl, len, 0xFFFF, cb_thermo, st); }
+// weekly schedule (get weekly schedule response 0x00 / set weekly schedule 0x01): count dayMask mode (minutes(2) temp(2))*
+static void thermostat_program(const zb_device_t *d, const zcl_frame_t *f, cJSON *st)
+{
+    const cJSON *o = zbh_opt(d, "thermostatProgram");
+    bool moes = cJSON_IsString(o) && !strcmp(o->valuestring, "moes");
+    const char *const types[] = { "sunday", moes ? "weekday" : "monday", "tuesday", "wednesday", "thursday", "friday", "saturday" };
+    const uint8_t *p = f->payload;
+    if (f->cmd > 0x01 || f->plen < 3 || f->plen < 3 + p[0] * 4) return;
+    int t = 0;
+    while (t < 7 && !(p[1] & 1 << t)) t++;
+    if (t == 7) return;
+    for (int i = 0; i < p[0]; i++) zbh_prog_set(st, types[t], i + 1, zcl_le16(p + 3 + i * 4), zcl_le16(p + 5 + i * 4) / 100.0);
+}
+PROP(p_thermostat)
+{
+    UNUSED_ARGS;
+    zcl_frame_t f;
+    if (zcl_parse(zcl, len, &f) && zcl_is_cluster_cmd(&f)) thermostat_program(d, &f, st);
+    else zbh_attrs(d, zcl, len, 0xFFFF, cb_thermo, st);
+}
 
 // ---- color: report attrs -> RGB list as in homed ----
 typedef struct { double h, s, x, y; bool hh, hs, hx, hy; } color_acc_t;
@@ -352,15 +371,39 @@ static int ias_status(const uint8_t *zcl, uint16_t len)
     zcl_foreach_attr(&f, ias_cb, &r);
     return r;
 }
-static void ias(const uint8_t *zcl, uint16_t len, const char *key, cJSON *st)
+static void ias(const zb_device_t *d, const uint8_t *zcl, uint16_t len, const char *key, cJSON *st)
 {
     int s = ias_status(zcl, len);
     if (s < 0) return;
-    zbh_set_bool(st, key, (s & 0x0003) != 0);
+    zbh_set_bool(st, key, (s & (zbh_opt_bool(d, "iasAlarm2") ? 0x0002 : 0x0001)) != 0); // homed: alarm 1, option iasAlarm2
     zbh_set_bool(st, "tamper", (s & 0x0004) != 0);
     zbh_set_bool(st, "batteryLow", (s & 0x0008) != 0);
 }
-#define IAS(fn, key) PROP(fn) { UNUSED_ARGS; (void)d; ias(zcl, len, key, st); }
+#define IAS(fn, key) PROP(fn) { UNUSED_ARGS; ias(d, zcl, len, key, st); }
+
+// IAS ACE (keypads): arm / emergency / fire / panic commands
+PROP(p_ias_control_action)
+{
+    UNUSED_ARGS; (void)d;
+    static const char *const arm[] = { "disarm", "armDayZones", "armNightZones", "armAllZones", "exitDelay", "entryDelay" };
+    zcl_frame_t f;
+    if (!zbh_cluster_cmd(zcl, len, &f)) return;
+    switch (f.cmd)
+    {
+    case 0x00: if (f.plen && f.payload[0] < 6) zbh_set_str(st, "action", arm[f.payload[0]]); break;
+    case 0x02: zbh_set_str(st, "action", "emergency"); break;
+    case 0x03: zbh_set_str(st, "action", "fire"); break;
+    case 0x04: zbh_set_str(st, "action", "panic"); break;
+    }
+}
+// IAS WD: the state (sirenMode, strobe, ...) is set by the iasWarning action; nothing is reported
+PROP(p_ias_warning) { UNUSED_ARGS; (void)d; (void)zcl; (void)len; (void)st; }
+
+// fan control / thermostat UI configuration attribute 0x0000, labels from option <name>.enum (homed EnumProperty)
+NUMCB(cb_fan_mode) { (void)attr; (void)a; if (!isnan(v)) zbh_set_enum(d, st, "fanMode", "fanMode", (int)v); }
+NUMCB(cb_display_mode) { (void)attr; (void)a; if (!isnan(v)) zbh_set_enum(d, st, "displayMode", "displayMode", (int)v); }
+PROP(p_fan_mode) { UNUSED_ARGS; zbh_attrs(d, zcl, len, 0x0000, cb_fan_mode, st); }
+PROP(p_display_mode) { UNUSED_ARGS; zbh_attrs(d, zcl, len, 0x0000, cb_display_mode, st); }
 IAS(p_ias_contact, "contact")
 IAS(p_ias_gas, "gas")
 IAS(p_ias_occupancy, "occupancy")
@@ -417,5 +460,9 @@ const zb_prop_entry_t zb_props_common[] = {
     { "iasVibration", p_ias_vibration, ZCL_IAS_ZONE },
     { "iasRain", p_ias_rain, ZCL_IAS_ZONE },
     { "iasAlarm", p_ias_alarm, ZCL_IAS_ZONE },
+    { "iasContolAction", p_ias_control_action, 0x0501 }, // sic, homed name
+    { "iasWarning", p_ias_warning, 0x0502 },
+    { "fanMode", p_fan_mode, 0x0202 },
+    { "displayMode", p_display_mode, 0x0204 },
     { NULL, NULL, 0 },
 };

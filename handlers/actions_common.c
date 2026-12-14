@@ -1,5 +1,6 @@
 // Common ZCL actions (homed actions/common.cpp)
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include "handlers_priv.h"
 
@@ -162,6 +163,73 @@ ACT(a_switch_type)
     return zbh_send_write(d, ep, 0x0007, 0, 0x0000, 0x30, &b, 1);
 }
 
+ACT(a_fan_mode) { return zbh_write_enum(d, ep, "fanMode", 0x0202, 0, 0x0000, 0x30, v); }
+ACT(a_display_mode) { return zbh_write_enum(d, ep, "displayMode", 0x0204, 0, 0x0000, 0x30, v); }
+
+// weekly schedule (set weekly schedule 0x01) of one day: transitions (option programTransitions, 4), dayMask, mode 01
+ACT(a_thermostat_program)
+{
+    const cJSON *o = zbh_opt(d, "thermostatProgram");
+    bool moes = cJSON_IsString(o) && !strcmp(o->valuestring, "moes");
+    const char *const types[] = { "sunday", moes ? "weekday" : "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", NULL };
+    int t = zbh_prog_type(zb_handlers_cur_key(), types);
+    int n = (int)zbh_opt_num(d, "programTransitions", 4);
+    if (t < 0 || n < 1 || n > 10 || !zbh_state_store(d, ep, v)) return -1;
+    uint8_t b[3 + 40] = { (uint8_t)n, (uint8_t)(1 << t), 0x01 };
+    for (int i = 0; i < n; i++)
+    {
+        int m = (int)(zbh_prog_get(d, ep, types[t], i + 1, "Hour", i * 4) * 60 + zbh_prog_get(d, ep, types[t], i + 1, "Minute", 0));
+        int te = (int)round(zbh_prog_get(d, ep, types[t], i + 1, "Temperature", 21) * 100);
+        b[3 + i * 4] = (uint8_t)m; b[4 + i * 4] = (uint8_t)(m >> 8);
+        b[5 + i * 4] = (uint8_t)te; b[6 + i * 4] = (uint8_t)(te >> 8);
+    }
+    return zbh_send_cmd(d, ep, ZCL_THERMOSTAT, 0, 0x01, b, (uint16_t)(3 + n * 4));
+}
+
+// IAS WD start warning; the six keys are kept in the state, sirenMode/strobe fall back after `duration` seconds
+static int warn_enum(zb_device_t *d, uint8_t ep, const cJSON *v, const char *key, const char *def)
+{
+    const cJSON *x = !strcmp(zb_handlers_cur_key(), key) ? v : zbh_state(d, ep, key);
+    int i = x ? zbh_enum_opt_index(d, key, x) : -1;
+    if (i < 0) { cJSON *s = cJSON_CreateString(def); i = zbh_enum_opt_index(d, key, s); cJSON_Delete(s); }
+    return i < 0 ? 0 : i;
+}
+static double warn_num(zb_device_t *d, uint8_t ep, const cJSON *v, const char *key, double def)
+{
+    double x;
+    const cJSON *j = !strcmp(zb_handlers_cur_key(), key) ? v : zbh_state(d, ep, key);
+    return zbh_num(j, &x) ? x : def;
+}
+static void warn_store(zb_device_t *d, uint8_t ep, const char *key, cJSON *val, uint32_t reset_ms)
+{
+    char k[48];
+    snprintf(k, sizeof(k), "%s_%u", key, ep);
+    if (!cJSON_GetObjectItemCaseSensitive(d->state, k)) snprintf(k, sizeof(k), "%s", key);
+    cJSON_DeleteItemFromObjectCaseSensitive(d->state, k);
+    cJSON_AddItemToObject(d->state, k, val);
+    if (reset_ms) zbh_reset_arm(d, k, reset_ms);
+}
+ACT(a_ias_warning)
+{
+    static const char *const lvl_def = "low";
+    int mode = warn_enum(d, ep, v, "sirenMode", "stop"), siren = warn_enum(d, ep, v, "sirenLevel", lvl_def),
+        strobe_lvl = warn_enum(d, ep, v, "strobeLevel", lvl_def);
+    bool strobe = warn_num(d, ep, v, "strobe", 0) != 0;
+    int duty = (int)warn_num(d, ep, v, "dutyCycle", 50), dur = (int)warn_num(d, ep, v, "duration", 5);
+    uint8_t b[5] = { (uint8_t)(mode << 4 | (strobe ? 1 : 0) << 2 | siren), (uint8_t)dur, (uint8_t)(dur >> 8), (uint8_t)duty, (uint8_t)strobe_lvl };
+    if (zbh_send_cmd(d, ep, 0x0502, 0, 0x00, b, sizeof(b))) return -1;
+    if (!d->state) d->state = cJSON_CreateObject();
+    uint32_t ms = (mode || strobe) ? (uint32_t)dur * 1000 : 0;
+    const cJSON *l;
+    warn_store(d, ep, "sirenMode", (l = zbh_enum_label(d, "sirenMode", mode)) ? cJSON_Duplicate(l, 1) : cJSON_CreateString("stop"), ms);
+    warn_store(d, ep, "sirenLevel", (l = zbh_enum_label(d, "sirenLevel", siren)) ? cJSON_Duplicate(l, 1) : cJSON_CreateString(lvl_def), 0);
+    warn_store(d, ep, "strobe", cJSON_CreateBool(strobe), ms);
+    warn_store(d, ep, "strobeLevel", (l = zbh_enum_label(d, "strobeLevel", strobe_lvl)) ? cJSON_Duplicate(l, 1) : cJSON_CreateString(lvl_def), 0);
+    warn_store(d, ep, "dutyCycle", cJSON_CreateNumber(duty), 0);
+    warn_store(d, ep, "duration", cJSON_CreateNumber(dur), 0);
+    return 0;
+}
+
 ACT(a_switch_mode) { return zbh_write_enum(d, ep, "switchMode", 0x0007, 0, 0x0010, 0x30, v); } // homed EnumAction
 
 const zb_action_entry_t zb_actions_common[] = {
@@ -178,5 +246,9 @@ const zb_action_entry_t zb_actions_common[] = {
     { "powerOnStatus", a_power_on_status, ZCL_ON_OFF, "powerOnStatus" },
     { "switchType", a_switch_type, 0x0007, "switchType" },
     { "switchMode", a_switch_mode, 0x0007, "switchMode" },
+    { "fanMode", a_fan_mode, 0x0202, "fanMode" },
+    { "displayMode", a_display_mode, 0x0204, "displayMode" },
+    { "thermostatProgram", a_thermostat_program, ZCL_THERMOSTAT, "sundayP*|mondayP*|weekdayP*|tuesdayP*|wednesdayP*|thursdayP*|fridayP*|saturdayP*" },
+    { "iasWarning", a_ias_warning, 0x0502, "sirenMode|sirenLevel|strobe|strobeLevel|dutyCycle|duration" },
     { NULL, NULL, 0, NULL },
 };
