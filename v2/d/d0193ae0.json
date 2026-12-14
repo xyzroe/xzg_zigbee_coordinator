@@ -1,1 +1,0 @@
-{"a":[],"d":"PushOk Hardware Temperature and Humidity/Moisture Sensor POK002","e":[{"ep":1,"x":["battery","temperature","humidity"]}],"o":{"humidity":{"access":"r"},"temperature":{"access":"r"}},"p":[{"ep":1,"n":["batteryPercentage","temperature","humidity"]}],"v":"pushok"}

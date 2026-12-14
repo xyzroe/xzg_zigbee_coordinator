@@ -1,1 +1,0 @@
-{"s":1,"m":"eWeLink","n":"SA-003-Zigbee","d":"TUYA Smart Plug SA-003","v":"other","e":[{"ep":1,"x":["switch"]}],"p":[{"ep":1,"n":["status"]}],"a":[{"ep":1,"n":["status"]}],"b":[{"ep":1,"c":[6]}],"o":{"switch":{"type":"switch","access":"rw"}}}

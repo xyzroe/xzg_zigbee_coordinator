@@ -1,1 +1,0 @@
-{"a":[{"ep":1,"n":["status","powerOnStatus"]}],"d":"Sonoff 1-Channel Relay ZBMINI-L or ZBMINI-L2","e":[{"ep":1,"x":["switch","powerOnStatus"]}],"o":{"powerOnStatus":{"access":"rw"},"switch":{"access":"rw","type":"switch"}},"p":[{"ep":1,"n":["status","powerOnStatus"]}],"v":"sonoff"}

@@ -1,1 +1,0 @@
-{"a":[{"ep":1,"n":["status","powerOnStatus"]}],"b":[{"c":[6],"ep":1}],"d":"Sonoff 1-Channel Relay SWITCH-ZR02","e":[{"ep":1,"x":["switch","powerOnStatus"]}],"o":{"powerOnStatus":{"access":"rw"},"switch":{"access":"rw","type":"switch"}},"p":[{"ep":1,"n":["status","powerOnStatus"]}],"v":"sonoff"}

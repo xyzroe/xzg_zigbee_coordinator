@@ -1,1 +1,0 @@
-{"a":[{"ep":1,"n":["status","powerOnStatus","level","colorTemperature"]}],"d":"Trust Dimmable Bulb with Changable Color Temperature ZLED-TUNE9","e":[{"ep":1,"x":["light","powerOnStatus"]}],"o":{"light":{"access":"rw","type":"light"},"powerOnStatus":{"access":"rw"}},"p":[{"ep":1,"n":["status","powerOnStatus","level","colorTemperature"]}],"v":"other"}

@@ -1,1 +1,0 @@
-{"s":1,"m":"HOBEIAN","n":"ZG-102Z","d":"HOBEIAN Door and Window Sensor","v":"hobeian","e":[{"ep":1,"x":["battery","contact","batteryLow"]}],"p":[{"ep":1,"n":["batteryPercentage","iasContact"]}],"a":[],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":33,"t":32,"min":60,"max":3600,"ch":1}]}

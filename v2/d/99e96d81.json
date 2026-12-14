@@ -1,1 +1,0 @@
-{"a":[],"d":"TUYA TS0601 Gas Sensor (Type A)","e":[{"ep":1,"x":["gas","test","fault"]}],"o":{"test":{"enum":["checking","success","failed","other"]},"tuyaDataPoints":{"1":{"invert":true,"name":"gas","type":"bool"},"11":{"name":"fault","type":"bool"},"9":{"name":"test","type":"enum"}}},"p":[{"ep":1,"n":["tuyaDataPoints"]}],"v":"ts0601"}

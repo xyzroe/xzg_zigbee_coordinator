@@ -1,1 +1,0 @@
-{"s":1,"n":"TS0505B","d":"TUYA TS0505B RGBW Bulb","v":"tuya","e":[{"ep":1,"x":["light"]}],"p":[{"ep":1,"n":["status","level","colorXY","colorTemperature","colorMode"]}],"a":[{"ep":1,"n":["status","level","colorXY","colorTemperature"]}],"o":{"light":{"type":"light","access":"rw"},"colorTemperature":{"min":153,"max":500},"powerSource":1}}

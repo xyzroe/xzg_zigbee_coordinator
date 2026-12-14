@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["tuyaDataPoints"]}],"d":"TUYA TS0601 Garage Door Controller","e":[{"ep":1,"x":["trigger","contact"]}],"o":{"contact":{"class":"door","type":"binary"},"trigger":{"type":"toggle"},"tuyaDataPoints":{"1":{"action":true,"name":"trigger","type":"bool"},"3":{"name":"contact","type":"bool"}}},"p":[{"ep":1,"n":["tuyaDataPoints"]}],"v":"ts0601"}

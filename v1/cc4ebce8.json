@@ -1,1 +1,0 @@
-{"s":1,"m":"_TZE284_6ycgarab","d":"TUYA TS0601 Smoke and Carbon Monoxide Detector","v":"ts0601","e":[{"ep":1,"x":["battery","smoke","carbonMonoxide"]}],"p":[{"ep":1,"n":["tuyaDataPoints"]}],"a":[],"o":{"tuyaDataPoints":{"1":{"name":"smoke","type":"bool","invert":true},"15":{"name":"battery","type":"value"},"18":{"name":"carbonMonoxide","type":"bool","invert":true}}}}

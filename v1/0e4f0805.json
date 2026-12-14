@@ -1,1 +1,0 @@
-{"s":1,"n":"lumi.weather","d":"Aqara Temperature, Humidity and Pressure Sensor WSDCGQ11LM","v":"lumi","e":[{"ep":1,"x":["battery","temperature","humidity","pressure"]}],"p":[{"ep":1,"n":["temperature","humidity","pressure","lumiData"]}],"a":[],"o":{"temperature":{"access":"r"},"humidity":{"access":"r"},"pressure":{"access":"r"}}}

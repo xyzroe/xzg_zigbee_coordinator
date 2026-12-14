@@ -1,1 +1,0 @@
-{"s":1,"n":"lumi.curtain.aq2","d":"Aqara Curtain Motor SRSC-M01 or ZNCLDJ11LM","v":"lumi","e":[{"ep":1,"x":["cover"]}],"p":[{"ep":1,"n":["lumiCover"]}],"a":[{"ep":1,"n":["lumiCoverStatus","lumiCoverStop","lumiCoverPosition"]}],"o":{"cover":{"type":"cover","access":"rw"}}}

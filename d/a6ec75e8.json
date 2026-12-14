@@ -1,0 +1,1 @@
+{"a":[],"d":"GS Gas Detector SGMHM-I1","e":[{"ep":1,"x":["gas","batteryLow","tamper"]}],"o":{"batteryLow":{"class":"battery","type":"binary"},"gas":{"class":"gas","type":"binary"},"iasAlarm2":true,"tamper":{"class":"tamper","type":"binary"}},"p":[{"ep":1,"n":["iasGas"]}],"v":"gs"}

@@ -1,1 +1,0 @@
-{"s":1,"m":"Konke","n":"3AFE090103021000","d":"Konke Temperature, Humidity and Illuminance Sensor KK-ES-J01W","v":"konke","e":[{"ep":1,"x":["battery","illuminance","temperature","humidity"]}],"p":[{"ep":1,"n":["batteryPercentage","illuminance","temperature","humidity"]}],"a":[],"o":{"illuminance":{"access":"r"},"temperature":{"access":"r"},"humidity":{"access":"r"}}}

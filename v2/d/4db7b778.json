@@ -1,1 +1,0 @@
-{"a":[{"ep":1,"n":["switchMode"]}],"b":[{"c":[1],"ep":1}],"d":"TUYA TS0207 Water Leak Sensor with Slacky Firmware","e":[{"ep":1,"x":["battery","waterLeak","switchMode"]}],"o":{"switchMode":{"access":"rw","enum":["off","on"]}},"p":[{"ep":1,"n":["batteryPercentage","switchMode","iasWaterLeak"]}],"r":[{"a":33,"c":1,"ch":1,"ep":1,"max":3600,"min":60,"t":32}],"v":"slacky"}

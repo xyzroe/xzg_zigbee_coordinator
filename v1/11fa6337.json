@@ -1,1 +1,0 @@
-{"s":1,"m":"_TZE284_7gy9mqca","d":"TUYA TS0601 External Temperature Sensor","v":"ts0601","e":[{"ep":1,"x":["temperature"]}],"p":[{"ep":1,"n":["tuyaDataPoints"]}],"a":[],"o":{"tuyaDataPoints":{"1":{"name":"temperature","type":"value","divider":10}}}}

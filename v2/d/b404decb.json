@@ -1,1 +1,0 @@
-{"a":[],"d":"Konke Wireless Button 2AJZ4KPKEY","e":[{"ep":1,"x":["battery","action"]}],"o":{"action":{"enum":{"128":"singleClick","129":"doubleClick","130":"hold"}},"customAttributes":{"action":{"attributeId":0,"clusterId":6,"dataType":32,"type":"enum"}}},"p":[{"ep":1,"n":["batteryPercentage"]}],"v":"konke"}

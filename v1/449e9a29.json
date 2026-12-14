@@ -1,1 +1,0 @@
-{"s":1,"m":"Zbeacon","n":"TH01","d":"TUYA TS0201 Temperature and Humidity Sensor (Type C)","v":"other","e":[{"ep":1,"x":["battery","temperature","humidity"]}],"p":[{"ep":1,"n":["batteryPercentage","temperature","humidity"]}],"a":[],"o":{"temperature":{"access":"r"},"humidity":{"access":"r"}}}

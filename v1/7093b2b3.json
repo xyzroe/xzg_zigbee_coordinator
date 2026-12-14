@@ -1,1 +1,0 @@
-{"s":1,"n":"TS0224","d":"TUYA TS0224 Siren","v":"tuya","e":[{"ep":1,"x":["sirenMode","sirenLevel","strobe","duration"]}],"p":[{"ep":1,"n":["iasWarning"]}],"a":[{"ep":1,"n":["iasWarning"]}],"o":{"sirenMode":{"enum":["stop","alarm"]},"duration":{"min":1,"max":3600}}}

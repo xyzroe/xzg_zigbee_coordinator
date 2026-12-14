@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["status","tuyaPowerOnStatus"]}],"d":"TUYA TS011F Gas/Water Valve Motor","e":[{"ep":1,"x":["lock","powerOnStatus"]}],"o":{"lock":{"access":"rw","type":"lock"},"powerOnStatus":{"enum":["off","on","previous"],"type":"select"},"skipAttributeRead":true},"p":[{"ep":1,"n":["status","tuyaPowerOnStatus"]}],"v":"tuya"}

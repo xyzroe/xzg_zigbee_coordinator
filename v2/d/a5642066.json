@@ -1,1 +1,0 @@
-{"a":[],"b":[{"c":[1],"ep":1}],"d":"TUYA TS0222 Illuminance Sensor","e":[{"ep":1,"x":["battery","illuminance"]}],"o":{"illuminance":{"access":"r"}},"p":[{"ep":1,"n":["batteryPercentage","illuminance"]}],"r":[{"a":33,"c":1,"ch":1,"ep":1,"max":3600,"min":60,"t":32}],"v":"tuya"}

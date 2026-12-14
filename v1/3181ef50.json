@@ -1,1 +1,0 @@
-{"s":1,"n":"lumi.remote.b1acn02","d":"Aqara Wireless Button WXKG13LM","v":"lumi","e":[{"ep":1,"x":["battery","action"]}],"p":[{"ep":1,"n":["lumiData","lumiSwitchAction"]}],"a":[],"o":{"action":{"enum":["singleClick","doubleClick","tripleClick","hold","release"]}}}

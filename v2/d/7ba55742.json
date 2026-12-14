@@ -1,1 +1,0 @@
-{"a":[],"d":"Konke Motion Sensor 2AJZ4KPBS or KK-BS-J01W","e":[{"ep":1,"x":["battery","occupancy","batteryLow","tamper"]}],"o":{"occupancyResetTimeout":120},"p":[{"ep":1,"n":["batteryPercentage","iasOccupancy"]}],"v":"konke"}

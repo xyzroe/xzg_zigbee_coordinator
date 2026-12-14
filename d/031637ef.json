@@ -1,0 +1,1 @@
+{"a":[],"d":"Texas Instruments Router","e":[{"ep":8,"x":["transmitPower"]}],"o":{"customAttributes":{"transmitPower":{"action":true,"attributeId":4919,"clusterId":0,"dataType":40,"type":"value"}},"transmitPower":{"max":20,"min":-20,"type":"number","unit":"dBm"}},"p":[],"v":"other"}

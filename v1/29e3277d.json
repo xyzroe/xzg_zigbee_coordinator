@@ -1,1 +1,0 @@
-{"s":1,"m":"Nexturn","n":"Motion_Sensor","d":"Life Control Motion sensor MCLH-05","v":"lifecontrol","e":[{"ep":1,"x":["battery","occupancy","batteryLow"]}],"p":[{"ep":1,"n":["batteryPercentage","iasOccupancy"]}],"a":[],"o":{"battery":{"undivided":true}}}

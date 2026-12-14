@@ -1,1 +1,0 @@
-{"s":1,"m":"eWeLight","n":"ZB-DL01","d":"YSRSAI 0/1-10V Dimmer S10","v":"other","e":[{"ep":1,"x":["light"]}],"p":[{"ep":1,"n":["status","level"]}],"a":[{"ep":1,"n":["status","level"]}],"o":{"light":{"type":"light","access":"rw"}}}

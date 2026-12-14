@@ -1,1 +1,0 @@
-{"s":1,"m":"HOMEd","n":"CO2 Sensor","d":"PTVO Firmware Based CO2 Sensor","v":"homed","e":[{"ep":1,"x":["temperature","co2","action"]}],"p":[{"ep":1,"n":["ptvoTemperature","ptvoCO2","ptvoSwitchAction"]}],"a":[],"o":{"action":{"enum":["on","off"]}}}

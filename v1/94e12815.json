@@ -1,1 +1,0 @@
-{"s":1,"n":"lumi.sensor_86sw1","d":"Aqara D1 1-Key Wireless Switch WXKG03LM (2016)","v":"lumi","e":[{"ep":1,"x":["battery","action"]}],"p":[{"ep":1,"n":["lumiData","lumiButtonAction"]}],"a":[],"o":{"action":{"enum":["singleClick","doubleClick","hold"]}}}

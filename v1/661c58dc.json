@@ -1,1 +1,0 @@
-{"s":1,"m":"_TZE200_ogkdpgy2","d":"TUYA TS0601 NDIR CO2 Sensor (Type B)","v":"ts0601","e":[{"ep":1,"x":["co2"]}],"p":[{"ep":1,"n":["tuyaDataPoints"]}],"a":[],"o":{"tuyaDataPoints":{"2":{"name":"co2","type":"value"}}}}

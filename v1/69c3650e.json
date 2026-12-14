@@ -1,1 +1,0 @@
-{"s":1,"n":"lumi.sensor_smoke.acn03","d":"Aqara Smoke Detector JY-GZ-01AQ","v":"lumi","e":[{"ep":1,"x":["battery","smoke","smokeConcentration"]}],"p":[{"ep":1,"n":["batteryVoltage","lumiData"]}],"a":[],"o":{"smokeConcentration":{"type":"sensor","unit":"dB/m"}}}

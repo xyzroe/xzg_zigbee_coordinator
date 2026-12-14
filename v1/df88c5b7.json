@@ -1,1 +1,0 @@
-{"s":1,"n":"lumi.light.agl006","d":"Aqara T2 RGBW Bulb","v":"lumi","e":[{"ep":1,"x":["light"]}],"p":[{"ep":1,"n":["status","level","colorXY","colorTemperature"]}],"a":[{"ep":1,"n":["status","level","colorXY","colorTemperature"]}],"o":{"light":{"type":"light","access":"rw"},"colorTemperature":{"min":111,"max":500}}}

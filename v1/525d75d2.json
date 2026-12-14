@@ -1,1 +1,0 @@
-{"s":1,"m":"SONOFF","n":"S26R2ZB","d":"Sonoff 16A Smart Plug S26R2ZB","v":"sonoff","e":[{"ep":1,"x":["switch"]}],"p":[{"ep":1,"n":["status"]}],"a":[{"ep":1,"n":["status"]}],"o":{"switch":{"type":"switch","access":"rw"}}}

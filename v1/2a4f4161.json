@@ -1,1 +1,0 @@
-{"s":1,"m":"_TZ3000_o4cjetlm","d":"TUYA TS0001/TS0011 Gas/Water Valve Motor","v":"tuya","e":[{"ep":1,"x":["lock","powerOnStatus"]}],"p":[{"ep":1,"n":["status","tuyaPowerOnStatus"]}],"a":[{"ep":1,"n":["status","tuyaPowerOnStatus"]}],"o":{"lock":{"type":"lock","access":"rw"},"powerOnStatus":{"enum":["off","on","previous"]}}}

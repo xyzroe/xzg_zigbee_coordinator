@@ -1,1 +1,0 @@
-{"s":1,"m":"eWeLink","n":"SWITCH-ZR03-1","d":"Sonoff 1-Channel Relay SA-030-1, SWITCH-ZR03-1 or ZB-SW01","v":"sonoff","e":[{"ep":1,"x":["switch"]}],"p":[{"ep":1,"n":["status"]}],"a":[{"ep":1,"n":["status"]}],"b":[{"ep":1,"c":[6]}],"o":{"powerSource":1,"switch":{"type":"switch","access":"rw"}}}

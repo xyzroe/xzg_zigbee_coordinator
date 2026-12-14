@@ -1,1 +1,0 @@
-{"a":[],"d":"Aqara D1 1-Key Wireless Switch WXKG03LM or WXKG06LM","e":[{"ep":1,"x":["battery","action"]}],"o":{"action":{"enum":["singleClick","doubleClick","hold"]}},"p":[{"ep":1,"n":["lumiData","lumiSwitchAction"]}],"v":"lumi"}

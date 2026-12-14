@@ -1,1 +1,0 @@
-{"a":[],"d":"Aqara Water Leak Sensor SJCGQ11LM or SJCGQ12LM","e":[{"ep":1,"x":["battery","waterLeak","batteryLow","temperature"]}],"o":{"temperature":{"diagnostic":true}},"p":[{"ep":1,"n":["iasWaterLeak","lumiData"]}],"v":"lumi"}

@@ -1,0 +1,1 @@
+{"a":[],"d":"MIBOXER 8-Group Remote Control FUT089Z","e":[{"ep":1,"x":["battery"]}],"o":{"battery":{"class":"battery","round":1,"state":"measurement","type":"sensor","unit":"%"}},"p":[{"ep":1,"n":["batteryPercentage"]}],"v":"tuya"}

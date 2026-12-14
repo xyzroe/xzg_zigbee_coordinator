@@ -1,1 +1,0 @@
-{"a":[{"ep":1,"n":["status","powerOnStatus","level","colorXY","colorTemperature"]}],"d":"Aqara RGBW Led Controller MZSD11LM","e":[{"ep":1,"x":["light","powerOnStatus"]}],"o":{"light":{"access":"rw","type":"light"},"powerOnStatus":{"access":"rw"}},"p":[{"ep":1,"n":["status","powerOnStatus","level","colorXY","colorTemperature","colorMode"]}],"v":"lumi"}

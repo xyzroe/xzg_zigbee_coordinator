@@ -1,1 +1,0 @@
-{"s":1,"m":"GS","n":"SOHM-I1","d":"GS Door and Window Sensor SOHM-I1","v":"gs","e":[{"ep":1,"x":["battery","contact","batteryLow"]}],"p":[{"ep":1,"n":["batteryVoltage","iasContact"]}],"a":[],"b":[{"ep":1,"c":[1]}],"r":[{"ep":1,"c":1,"a":32,"t":32,"min":60,"max":3600,"ch":1}]}

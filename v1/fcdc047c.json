@@ -1,1 +1,0 @@
-{"s":1,"m":"eWeLink","n":"CK-BL702-MSW-01(7010)","d":"Sonoff 10A Smart Plug CK-BL702-MSW-01(7010)","v":"sonoff","e":[{"ep":1,"x":["switch"]}],"p":[{"ep":1,"n":["status"]}],"a":[{"ep":1,"n":["status"]}],"o":{"switch":{"type":"switch","access":"rw"}}}

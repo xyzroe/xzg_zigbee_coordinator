@@ -1,1 +1,0 @@
-{"s":1,"m":"SONOFF","n":"BASICZBR3","d":"Sonoff 1-Channel Relay BASICZBR3","v":"sonoff","e":[{"ep":1,"x":["switch"]}],"p":[{"ep":1,"n":["status"]}],"a":[{"ep":1,"n":["status"]}],"o":{"switch":{"type":"switch","access":"rw"}}}

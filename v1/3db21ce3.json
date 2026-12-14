@@ -1,1 +1,0 @@
-{"s":1,"n":"RH3040","d":"TUYA RH3040 Motion Sensor","v":"tuya","e":[{"ep":1,"x":["battery","occupancy","batteryLow","tamper"]}],"p":[{"ep":1,"n":["batteryPercentage","iasOccupancy"]}],"a":[]}

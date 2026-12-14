@@ -1,1 +1,0 @@
-{"a":[],"d":"TUYA TS0601 Smoke Detector (Type B)","e":[{"ep":1,"x":["smoke","batteryLow","tamper"]}],"o":{"tuyaDataPoints":{"1":{"invert":true,"name":"smoke","type":"bool"},"14":{"invert":true,"name":"batteryLow","type":"bool"},"4":{"name":"tamper","type":"bool"}}},"p":[{"ep":1,"n":["tuyaDataPoints"]}],"v":"ts0601"}

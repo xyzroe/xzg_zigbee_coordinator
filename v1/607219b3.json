@@ -1,1 +1,0 @@
-{"s":1,"n":"lumi.curtain.acn002","d":"Aqara Roller Blind Motor ZNJLBL01LM","v":"lumi","e":[{"ep":1,"x":["battery","cover","temperature"]}],"p":[{"ep":1,"n":["lumiData","lumiCover"]}],"a":[{"ep":1,"n":["lumiCoverStatus","lumiCoverStop","lumiCoverPosition"]}],"o":{"temperature":{"diagnostic":true},"cover":{"type":"cover","access":"rw"},"powerSource":3}}

@@ -1,0 +1,1 @@
+{"a":[],"d":"Aqara Gas Detector JT-BZ-01AQ/A","e":[{"ep":1,"x":["gas","gasConcentration"]}],"o":{"gas":{"class":"gas","type":"binary"},"gasConcentration":{"type":"sensor","unit":"%"}},"p":[{"ep":1,"n":["lumiData"]}],"v":"lumi"}

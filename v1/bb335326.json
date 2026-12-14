@@ -1,1 +1,0 @@
-{"s":1,"m":"eWeLink","n":"SWITCH-ZR02","d":"Sonoff 1-Channel Relay SWITCH-ZR02","v":"sonoff","e":[{"ep":1,"x":["switch","powerOnStatus"]}],"p":[{"ep":1,"n":["status","powerOnStatus"]}],"a":[{"ep":1,"n":["status","powerOnStatus"]}],"b":[{"ep":1,"c":[6]}],"o":{"switch":{"type":"switch","access":"rw"},"powerOnStatus":{"access":"rw"}}}

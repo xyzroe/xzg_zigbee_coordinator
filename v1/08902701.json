@@ -1,1 +1,0 @@
-{"s":1,"n":"TS0503B","d":"TUYA TS0503B RGB Led Controller","v":"tuya","e":[{"ep":1,"x":["light"]}],"p":[{"ep":1,"n":["status","level","colorXY"]}],"a":[{"ep":1,"n":["status","level","colorXY"]}],"o":{"light":{"type":"light","access":"rw"}}}

@@ -1,1 +1,0 @@
-{"a":[],"d":"Life Control Water Leak Sensor MCLH-07","e":[{"ep":1,"x":["battery","waterLeak","batteryLow"]}],"o":{"battery":{"undivided":true}},"p":[{"ep":1,"n":["batteryPercentage","iasWaterLeak"]}],"v":"lifecontrol"}

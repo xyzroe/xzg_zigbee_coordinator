@@ -1,1 +1,0 @@
-{"s":1,"n":"lumi.sensor_switch.aq2","d":"Aqara Wireless Button WXKG11LM","v":"lumi","e":[{"ep":1,"x":["battery","action","temperature"]}],"p":[{"ep":1,"n":["lumiData","lumiSwitchAction"]}],"a":[],"o":{"action":{"enum":["singleClick","doubleClick","hold","release"]},"temperature":{"diagnostic":true}}}

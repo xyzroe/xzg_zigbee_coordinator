@@ -1,0 +1,1 @@
+{"a":[{"ep":1,"n":["status","tuyaPowerOnStatus"]}],"d":"TUYA TS011F 1-Channel Switch","e":[{"ep":1,"x":["switch","powerOnStatus"]}],"o":{"powerOnStatus":{"enum":["off","on","previous"],"type":"select"},"switch":{"access":"rw","type":"switch"}},"p":[{"ep":1,"n":["status","tuyaPowerOnStatus"]}],"v":"tuya"}

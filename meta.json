@@ -1,9 +1,12 @@
 {
  "bytes": {
-  "avg": 854,
-  "index": 13504,
-  "max": 26232,
-  "total": 1051946
+  "d_max": 28516,
+  "descriptions": 470,
+  "m_avg": 59,
+  "m_max": 6610,
+  "manufacturers": 796,
+  "root": 4896,
+  "total": 616710
  },
  "common": {
   "repo": "u236/homed-common",
@@ -13,22 +16,13 @@
   "descriptions": 1215,
   "fully_supported": 916
  },
+ "custom": 0,
  "generated": "2026-12-12T08:43:47Z",
  "minFw": "20261212",
  "models": 1215,
- "schema": 1,
+ "schema": 2,
  "upstream": {
   "repo": "u236/homed-service-zigbee",
   "sha": "d3a3898fb488f0f8ca70c2610a22c506589db7cd"
- },
- "v2": {
-  "d_max": 26187,
-  "descriptions": 470,
-  "m_avg": 59,
-  "m_max": 6610,
-  "manufacturers": 796,
-  "root": 4896,
-  "schema": 2,
-  "total": 500549
  }
 }

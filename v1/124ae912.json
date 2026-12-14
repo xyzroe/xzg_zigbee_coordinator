@@ -1,1 +1,0 @@
-{"s":1,"n":"lumi.light.acn003","d":"Aqara Smart Celling Light ZNXDD01LM","v":"lumi","e":[{"ep":1,"x":["light","statusMemory"]}],"p":[{"ep":1,"n":["status","level","colorTemperature","lumiData"]}],"a":[{"ep":1,"n":["status","level","colorTemperature","lumiSwitchStatusMemory"]}],"o":{"light":{"type":"light","access":"rw"},"colorTemperature":{"min":153,"max":370}}}

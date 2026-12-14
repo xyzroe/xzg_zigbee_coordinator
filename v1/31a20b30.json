@@ -1,1 +1,0 @@
-{"s":1,"m":"NXP","n":"openlumi.gw_router.jn5169","d":"OpenLumi Router (outdated firmware)","v":"other","e":[{"ep":1,"x":["temperature"]}],"p":[{"ep":1,"n":["deviceTemperature"]}],"a":[],"b":[{"ep":1,"c":[2]}],"r":[{"ep":1,"c":2,"a":0,"t":41,"min":10,"max":3600,"ch":1}],"o":{"temperature":{"diagnostic":true}}}

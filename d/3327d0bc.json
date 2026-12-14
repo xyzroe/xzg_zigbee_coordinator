@@ -1,0 +1,1 @@
+{"a":[],"d":"Xiaomi Gas Detector JTQJ-BF-01LM/BW","e":[{"ep":1,"x":["gas","batteryLow","tamper"]}],"o":{"batteryLow":{"class":"battery","type":"binary"},"gas":{"class":"gas","type":"binary"},"logicalType":2,"powerSource":3,"tamper":{"class":"tamper","type":"binary"}},"p":[{"ep":1,"n":["iasGas"]}],"v":"lumi"}
