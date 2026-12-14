@@ -563,7 +563,7 @@ static int ext_list(char names[][33])
     while (dir && (de = readdir(dir)) && n < ZB_LIB_EXT_FILES) {
         size_t l = strlen(de->d_name);
         if (l > 5 && l < 33 && !strcmp(de->d_name + l - 5, ".json"))
-            snprintf(names[n++], 33, "%s", de->d_name);
+            memcpy(names[n++], de->d_name, l + 1); // l < 33 checked above
     }
     if (dir)
         closedir(dir);
