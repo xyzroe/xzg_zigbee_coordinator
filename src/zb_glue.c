@@ -223,6 +223,53 @@ static void poll_tick(uint32_t now, zb_device_t *d)
     }
 }
 
+// ---------------------------------------------------------------- homed ZigBee::interviewQuirks (after bindings/reportings)
+static bool quirk_opt(const zb_device_t *d, const char *key) { return cJSON_IsTrue(zb_handlers_opt(d, key)); }
+static void quirk_send(zb_device_t *d, uint16_t cluster, const uint8_t *z, size_t n, const char *what)
+{
+    esp_err_t e = zb_core_send_zcl(d, 0x01, cluster, z, n);
+    ZB_LOGI(TAG, "%s %s: %s", d->name, what, esp_err_to_name(e));
+}
+static void interview_quirks(zb_device_t *d, uint64_t coord_ieee)
+{
+    uint8_t z[40], b[32];
+    size_t n;
+    if (quirk_opt(d, "ikeaCover") && zb_fw_version_cmp(d->fw, "24.0.0") >= 0) { // poll control check-in interval 172800 qs (12 h)
+        const uint8_t v[4] = {0x00, 0xA3, 0x02, 0x00};
+        n = zclf_build_write(z, sizeof(z), zb_core_tsn(), 0, 0x0000, 0x23, v, 4);
+        quirk_send(d, 0x0020, z, n, "polling configuration request");
+    }
+    if (quirk_opt(d, "ikeaRemote")) { // old IKEA remotes only work bound to their group 0x0385
+        uint16_t len = zb_fw_version_cmp(d->fw, "2.4.0") < 0 ? zdo_build_bind_group(b, d->ieee, 0x01, 0x0006, 0x0385)
+                                                             : zdo_build_bind(b, d->ieee, 0x01, 0x0006, coord_ieee, 1);
+        esp_err_t e = zb_core_adapter()->send_zdo(d->nwk, 0x0021, b, len);
+        ZB_LOGI(TAG, "%s IKEA remote binding: %s", d->name, esp_err_to_name(e));
+    }
+    if (!strcmp(d->model, "lumi.switch.n3acn3")) {
+        const uint8_t v = 0x01;
+        n = zclf_build_write(z, sizeof(z), zb_core_tsn(), 0x115F, 0x0200, 0x20, &v, 1);
+        quirk_send(d, 0xFCC0, z, n, "magic request");
+    }
+    if (quirk_opt(d, "tuyaMagic")) { // Tuya: read of these Basic attributes in one request unlocks the reports
+        static const uint16_t ids[] = {0x0004, 0x0000, 0x0001, 0x0005, 0x0007, 0xFFFE};
+        n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, ids, 6);
+        quirk_send(d, 0x0000, z, n, "magic request");
+    }
+    if (quirk_opt(d, "tuyaDataQuery")) {
+        const uint8_t q[3] = {0x01, zb_core_tsn(), 0x03}; // cluster specific, Tuya data query
+        quirk_send(d, 0xEF00, q, 3, "data query request");
+    }
+    if (!strcmp(d->manuf, "_TZ3000_xwh1e22x")) { // scene switch: groups 1001..1008 for buttons 1..8
+        uint8_t *p = z;
+        *p++ = 0x11; *p++ = zb_core_tsn(); *p++ = 0xF0; *p++ = 0x08; // cluster specific, no default response
+        for (uint8_t i = 0; i < 8; i++) {
+            uint16_t g = 1001 + i;
+            *p++ = g & 0xFF; *p++ = g >> 8; *p++ = i + 1;
+        }
+        quirk_send(d, 0x0004, z, p - z, "groups setup request");
+    }
+}
+
 // ---------------------------------------------------------------- bind + configure reporting from the description
 void zb_diag_read_attrs(zb_device_t *d, uint8_t only_ep, uint16_t only_cl);
 static void bind_report(zb_device_t *d)
@@ -261,6 +308,7 @@ static void bind_report(zb_device_t *d)
                     ZB_LOGI(TAG, "%s generic report ep %u %04x/%04x: %s", d->name, d->ep[k].ep, c, x->attr, esp_err_to_name(e));
                 }
             }
+        interview_quirks(d, in.ieee); // homed: configureDevice, then interviewQuirks
         return;
     }
     for (uint16_t i = 0; i < ds->n_bind; i++) {
@@ -282,6 +330,7 @@ static void bind_report(zb_device_t *d)
         esp_err_t e = zb_core_send_zcl(d, r->ep, r->c, z, p - z);
         ZB_LOGI(TAG, "%s report ep %u %04x/%04x min %u max %u: %s", d->name, r->ep, r->c, r->a, r->min, r->max, esp_err_to_name(e));
     }
+    interview_quirks(d, in.ieee);
     poll_ep(d, 0);
 }
 

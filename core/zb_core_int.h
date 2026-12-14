@@ -21,6 +21,7 @@ void zb_dev_free_eps(zb_device_t *d);
 uint16_t zdo_build_nwk(uint8_t *out, uint16_t nwk);                // node desc / active ep
 uint16_t zdo_build_simple(uint8_t *out, uint16_t nwk, uint8_t ep); // simple desc
 uint16_t zdo_build_bind(uint8_t *out, uint64_t src_ieee, uint8_t src_ep, uint16_t cluster, uint64_t dst_ieee, uint8_t dst_ep);
+uint16_t zdo_build_bind_group(uint8_t *out, uint64_t src_ieee, uint8_t src_ep, uint16_t cluster, uint16_t group);
 typedef struct { uint8_t status; uint16_t nwk; uint8_t logical_type; uint8_t mac_cap; uint16_t manuf; } zdo_node_desc_t;
 typedef struct { uint8_t status; uint16_t nwk; uint8_t n; uint8_t ep[32]; } zdo_active_ep_t;
 typedef struct { uint8_t status; uint16_t nwk; uint8_t ep; uint16_t profile, dev_id; uint8_t n_in, n_out; uint16_t in[32], out[32]; } zdo_simple_t;
