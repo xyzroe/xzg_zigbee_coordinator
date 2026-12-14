@@ -1,4 +1,5 @@
 // Property/action registry + dispatch. See include/zb_handlers.h
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,16 +11,20 @@ static zb_tx_fn s_tx;
 static zb_desc_opt_fn s_desc_opt;
 static const char *s_cur_key;
 static uint8_t s_tsn = 1;
+static const char *const *s_cur_props; // description properties of the frame being parsed
 static uint8_t s_cur_ep; // endpoint of the frame being parsed: options "<key>_<ep>" win (homed per-endpoint options)
 static void rst_arm(const zb_device_t *d, const char *key, const char *base, uint8_t ep);
+static void rst_arm_ms(const zb_device_t *d, const char *key, uint32_t ms, const char *val);
+static struct { const char *base, *val; uint32_t ms; } s_ovr[4]; // zbh_reset_set() of the frame being parsed
+static int s_novr;
 
 void zb_handlers_set_tx(zb_tx_fn fn) { s_tx = fn; }
 void zb_handlers_set_desc_opt(zb_desc_opt_fn fn) { s_desc_opt = fn; }
 const char *zb_handlers_cur_key(void) { return s_cur_key ? s_cur_key : ""; }
 uint8_t zbh_tsn(void) { return s_tsn++; }
 
-static const zb_prop_entry_t *const s_ptabs[] = { zb_props_common, zb_props_tuya, zb_props_lumi };
-static const zb_action_entry_t *const s_atabs[] = { zb_actions_common, zb_actions_tuya, zb_actions_lumi };
+static const zb_prop_entry_t *const s_ptabs[] = { zb_props_common, zb_props_tuya, zb_props_lumi, zb_props_ptvo };
+static const zb_action_entry_t *const s_atabs[] = { zb_actions_common, zb_actions_tuya, zb_actions_lumi, zb_actions_ptvo };
 
 static const zb_prop_entry_t *prop_entry(const char *name)
 {
@@ -128,7 +133,7 @@ int zbh_send_cmd(zb_device_t *d, uint8_t ep, uint16_t cluster, uint16_t manuf, u
 }
 int zbh_send_write(zb_device_t *d, uint8_t ep, uint16_t cluster, uint16_t manuf, uint16_t attr, uint8_t type, const void *val, uint16_t vlen)
 {
-    uint8_t buf[96];
+    uint8_t buf[160];
     uint16_t n = zcl_build_write(buf, sizeof(buf), manuf, zbh_tsn(), attr, type, val, vlen);
     return n ? zbh_send_raw(d, ep, cluster, buf, n) : -1;
 }
@@ -370,6 +375,8 @@ int zb_handlers_rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *
     if (!list) return 0;
     cJSON *tmp = cJSON_CreateObject();
     s_cur_ep = ep;
+    s_cur_props = list;
+    s_novr = 0;
     for (; *list; list++)
     {
         const zb_prop_entry_t *e = prop_entry(*list);
@@ -378,6 +385,7 @@ int zb_handlers_rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *
         e->fn(d, ep, cluster, zcl, len, tmp);
     }
     s_cur_ep = 0;
+    s_cur_props = NULL;
     if (!d->state) d->state = cJSON_CreateObject();
     bool sfx = multi_ep(d, cluster);
     int changed = 0;
@@ -399,6 +407,14 @@ int zb_handlers_rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *
         if (!ev) rst_arm(d, key, it->string, ep);
         it = next;
     }
+    for (int i = 0; i < s_novr; i++) // explicit property timers (after the option based re-arm above)
+    {
+        char key[48];
+        if (sfx) snprintf(key, sizeof(key), "%s_%u", s_ovr[i].base, ep);
+        else snprintf(key, sizeof(key), "%s", s_ovr[i].base);
+        rst_arm_ms(d, key, s_ovr[i].ms, s_ovr[i].val);
+    }
+    s_novr = 0;
     cJSON_Delete(tmp);
     return changed;
 }
@@ -406,7 +422,8 @@ int zb_handlers_rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *
 // ---- property reset timers: homed option "<property>ResetTimeout" (seconds) for ANY property (device.cpp
 // setTimeout, updateEndpoints -> resetValue). Every report touching the key re-arms it (zigbee.cpp setTime).
 #define RST_SLOTS 32
-static struct { uint64_t ieee; uint32_t due; char key[32]; } s_rst[RST_SLOTS];
+static struct { uint64_t ieee; uint32_t due; char key[32]; const char *val; } s_rst[RST_SLOTS];
+static const char *s_pop_val; // val of the timer popped by zb_handlers_reset_due()
 static uint32_t s_now;
 // homed resetValue() where the property name differs from the state key or the value is not "false"
 typedef struct { const char *prop, *key, *val; } rst_map_t; // val NULL = false
@@ -447,9 +464,8 @@ static int rst_find(uint64_t ieee, const char *key)
         if (s_rst[i].ieee == ieee && !strcmp(s_rst[i].key, key)) return i;
     return -1;
 }
-static void rst_arm(const zb_device_t *d, const char *key, const char *base, uint8_t ep)
+static void rst_arm_ms(const zb_device_t *d, const char *key, uint32_t ms, const char *val)
 {
-    uint32_t ms = rst_timeout(d, base, ep);
     int i = rst_find(d->ieee, key);
     if (!ms) { if (i >= 0) s_rst[i].ieee = 0; return; }
     for (int j = 0; i < 0 && j < RST_SLOTS; j++)
@@ -457,7 +473,30 @@ static void rst_arm(const zb_device_t *d, const char *key, const char *base, uin
     if (i < 0) return;
     s_rst[i].ieee = d->ieee;
     s_rst[i].due = s_now + ms;
+    s_rst[i].val = val;
     snprintf(s_rst[i].key, sizeof(s_rst[i].key), "%s", key);
+}
+static void rst_arm(const zb_device_t *d, const char *key, const char *base, uint8_t ep)
+{
+    rst_arm_ms(d, key, rst_timeout(d, base, ep), NULL);
+}
+void zbh_reset_set(const char *base, uint32_t ms, const char *val)
+{
+    for (int i = 0; i < s_novr; i++)
+        if (!strcmp(s_ovr[i].base, base)) { s_ovr[i].ms = ms; s_ovr[i].val = val; return; }
+    if (s_novr < 4) { s_ovr[s_novr].base = base; s_ovr[s_novr].ms = ms; s_ovr[s_novr].val = val; s_novr++; }
+}
+uint32_t zbh_reset_ms(const zb_device_t *d, const char *base) { return rst_timeout(d, base, s_cur_ep); }
+uint32_t zbh_now(void) { return s_now; }
+int zbh_cur_props_on(uint16_t cluster, const char *self)
+{
+    int n = 0;
+    for (const char *const *p = s_cur_props; p && *p; p++)
+    {
+        const zb_prop_entry_t *e = prop_entry(*p);
+        if (e && e->cluster == cluster && strcmp(*p, self)) n++;
+    }
+    return n;
 }
 uint32_t zb_handlers_reset_timeout_ms(const zb_device_t *d, const char *key)
 {
@@ -484,6 +523,7 @@ int zb_handlers_reset_due(uint32_t now, uint64_t *ieee, char *key, size_t ks)
         if (s_rst[i].ieee && (int32_t)(now - s_rst[i].due) >= 0)
         {
             *ieee = s_rst[i].ieee;
+            s_pop_val = s_rst[i].val;
             snprintf(key, ks, "%s", s_rst[i].key);
             s_rst[i].ieee = 0;
             return 1;
@@ -492,7 +532,16 @@ int zb_handlers_reset_due(uint32_t now, uint64_t *ieee, char *key, size_t ks)
 }
 bool zb_handlers_reset_apply(zb_device_t *d, const char *key)
 {
+    const char *pv = s_pop_val;
+    s_pop_val = NULL;
     cJSON *v = d && d->state ? cJSON_GetObjectItemCaseSensitive(d->state, key) : NULL;
+    if (pv && d) // explicit value from zbh_reset_set() (e.g. LUMI button "hold")
+    {
+        if (!d->state) d->state = cJSON_CreateObject();
+        if (cJSON_IsString(v) && !strcmp(v->valuestring, pv) && !is_event_key(key)) return false;
+        put(d->state, key, cJSON_CreateString(pv));
+        return true;
+    }
     char base[40];
     uint8_t ep = 0;
     split_key(key, base, sizeof(base), &ep);
@@ -570,4 +619,41 @@ int zb_handlers_set(zb_device_t *d, uint8_t ep, const cJSON *values, const char 
         s_cur_ep = 0;
     }
     return tried ? sent : -1;
+}
+
+bool zbh_cluster_cmd(const uint8_t *zcl, uint16_t len, zcl_frame_t *f)
+{
+    return zcl_parse(zcl, len, f) && zcl_is_cluster_cmd(f) && !(f->fc & ZCL_FC_DIR_SRV);
+}
+
+// ---- thermostat programs: keys "<type>P<n>Hour|Minute|Temperature" ----
+// homed keeps the edited program in the action (m_data, reloaded from the property after a device report);
+// here d->state is that store: zbh_state_store() saves the edited key and the frame is built from the state.
+double zbh_prog_get(zb_device_t *d, uint8_t ep, const char *type, int n, const char *what, double def)
+{
+    char k[40];
+    double v;
+    snprintf(k, sizeof(k), "%sP%d%s", type, n, what);
+    return zbh_num(zbh_state(d, ep, k), &v) ? v : def;
+}
+int zbh_prog_type(const char *key, const char *const *types)
+{
+    const char *p = strchr(key, 'P');
+    if (!p || !isdigit((unsigned char)p[1])) return -1;
+    const char *w = p + 1;
+    while (isdigit((unsigned char)*w)) w++;
+    if (strcmp(w, "Hour") && strcmp(w, "Minute") && strcmp(w, "Temperature")) return -1;
+    for (int i = 0; types[i]; i++)
+        if (strlen(types[i]) == (size_t)(p - key) && !strncmp(types[i], key, (size_t)(p - key))) return i;
+    return -1;
+}
+void zbh_prog_set(cJSON *st, const char *type, int n, uint16_t minutes, double temperature)
+{
+    char k[40];
+    snprintf(k, sizeof(k), "%sP%dHour", type, n);
+    zbh_set_num(st, k, minutes / 60);
+    snprintf(k, sizeof(k), "%sP%dMinute", type, n);
+    zbh_set_num(st, k, minutes % 60);
+    snprintf(k, sizeof(k), "%sP%dTemperature", type, n);
+    zbh_set_num(st, k, temperature);
 }

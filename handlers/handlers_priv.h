@@ -10,8 +10,8 @@ typedef struct { const char *name; zb_prop_fn fn; uint16_t cluster; } zb_prop_en
 // keys: '|' separated state keys served by the action (first = primary)
 typedef struct { const char *name; zb_action_fn fn; uint16_t cluster; const char *keys; } zb_action_entry_t;
 
-extern const zb_prop_entry_t zb_props_common[], zb_props_tuya[], zb_props_lumi[];
-extern const zb_action_entry_t zb_actions_common[], zb_actions_tuya[], zb_actions_lumi[];
+extern const zb_prop_entry_t zb_props_common[], zb_props_tuya[], zb_props_lumi[], zb_props_ptvo[];
+extern const zb_action_entry_t zb_actions_common[], zb_actions_tuya[], zb_actions_lumi[], zb_actions_ptvo[];
 
 // options: d->options[key] then description options[key]
 const cJSON *zbh_opt(const zb_device_t *d, const char *key);
@@ -55,3 +55,17 @@ void zbh_xy_to_rgb(double x, double y, uint8_t rgb[3]);
 void zbh_rgb_to_xy(const uint8_t rgb[3], double *x, double *y);
 void zbh_hs_to_rgb(double h /*0..360*/, double s /*0..1*/, uint8_t rgb[3]);
 void zbh_rgb_to_hs(const uint8_t rgb[3], double *h, double *s);
+
+// cluster specific command client -> server (remote buttons); f filled on true
+bool zbh_cluster_cmd(const uint8_t *zcl, uint16_t len, zcl_frame_t *f);
+// other properties of the frame's endpoint (description list) served by `cluster`, excluding `self` (homed multiple())
+int zbh_cur_props_on(uint16_t cluster, const char *self);
+uint32_t zbh_now(void); // ms, core tick time (last zb_handlers_reset_due)
+// From a property: (re)arm the reset timer of state key `base` (ep suffix added like the parsed value) with an explicit
+// timeout (homed property->setTimeout); ms 0 = cancel. On expiry the key gets `val` (static string) or the usual reset value.
+void zbh_reset_set(const char *base, uint32_t ms, const char *val);
+uint32_t zbh_reset_ms(const zb_device_t *d, const char *base); // "<base>ResetTimeout" option of the current endpoint, ms
+// thermostat programs, keys "<type>P<n>Hour|Minute|Temperature"
+double zbh_prog_get(zb_device_t *d, uint8_t ep, const char *type, int n, const char *what, double def);
+int zbh_prog_type(const char *key, const char *const *types); // index in types[] or -1
+void zbh_prog_set(cJSON *st, const char *type, int n, uint16_t minutes, double temperature); // state keys of one transition

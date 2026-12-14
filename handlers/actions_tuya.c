@@ -126,36 +126,17 @@ static int a_tuya_opmode(zb_device_t *d, uint8_t ep, const cJSON *v)
 // homed keeps the edited program in the action (m_data, reloaded from the property after a device report);
 // here the current state is the base and the new value is stored back into it, so several keys in a row
 // build up one program.
-static double prog_get(zb_device_t *d, uint8_t ep, const char *type, int n, const char *what, double def)
-{
-    char k[40];
-    double v;
-    snprintf(k, sizeof(k), "%sP%d%s", type, n, what);
-    return zbh_num(zbh_state(d, ep, k), &v) ? v : def;
-}
-// key -> type index in types[]; false when the key is not "<type>P<n>(Hour|Minute|Temperature)"
-static int prog_type(const char *key, const char *const *types)
-{
-    const char *p = strchr(key, 'P');
-    if (!p || !isdigit((unsigned char)p[1])) return -1;
-    const char *w = p + 1;
-    while (isdigit((unsigned char)*w)) w++;
-    if (strcmp(w, "Hour") && strcmp(w, "Minute") && strcmp(w, "Temperature")) return -1;
-    for (int i = 0; types[i]; i++)
-        if (strlen(types[i]) == (size_t)(p - key) && !strncmp(types[i], key, (size_t)(p - key))) return i;
-    return -1;
-}
 static int a_tuya_holiday(zb_device_t *d, uint8_t ep, const cJSON *v)
 {
     static const char *const types[] = { "weekday", "holiday", NULL };
-    int t = prog_type(zb_handlers_cur_key(), types);
+    int t = zbh_prog_type(zb_handlers_cur_key(), types);
     if (t < 0 || !zbh_state_store(d, ep, v)) return -1;
     uint8_t pl[18];
     for (int i = 0; i < 6; i++)
     {
-        pl[i * 3] = (uint8_t)prog_get(d, ep, types[t], i + 1, "Hour", i * 4);
-        pl[i * 3 + 1] = (uint8_t)prog_get(d, ep, types[t], i + 1, "Minute", 0);
-        pl[i * 3 + 2] = (uint8_t)prog_get(d, ep, types[t], i + 1, "Temperature", 21);
+        pl[i * 3] = (uint8_t)zbh_prog_get(d, ep, types[t], i + 1, "Hour", i * 4);
+        pl[i * 3 + 1] = (uint8_t)zbh_prog_get(d, ep, types[t], i + 1, "Minute", 0);
+        pl[i * 3 + 2] = (uint8_t)zbh_prog_get(d, ep, types[t], i + 1, "Temperature", 21);
     }
     return dp_send(d, ep, 0x00, (uint8_t)(0x70 + t), 0, pl, sizeof(pl));
 }
@@ -163,7 +144,7 @@ static int a_tuya_holiday(zb_device_t *d, uint8_t ep, const cJSON *v)
 static const char *const s_days[] = { "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", NULL };
 static int a_tuya_daily(zb_device_t *d, uint8_t ep, const cJSON *v)
 {
-    int t = prog_type(zb_handlers_cur_key(), s_days);
+    int t = zbh_prog_type(zb_handlers_cur_key(), s_days);
     if (t < 0 || !zbh_state_store(d, ep, v)) return -1;
     const char *day = s_days[t];
     const cJSON *dps = zbh_opt(d, "programDataPoints");
@@ -176,8 +157,8 @@ static int a_tuya_daily(zb_device_t *d, uint8_t ep, const cJSON *v)
         pl[n++] = (uint8_t)(t + 1);
         for (int i = 0; i < 6; i++)
         {
-            uint16_t tm = (uint16_t)(0xA000 | (uint16_t)(prog_get(d, ep, day, i + 1, "Hour", i * 4) * 60 + prog_get(d, ep, day, i + 1, "Minute", 0)));
-            uint16_t te = (uint16_t)(0x4000 | (uint16_t)round(prog_get(d, ep, day, i + 1, "Temperature", 21) * 10));
+            uint16_t tm = (uint16_t)(0xA000 | (uint16_t)(zbh_prog_get(d, ep, day, i + 1, "Hour", i * 4) * 60 + zbh_prog_get(d, ep, day, i + 1, "Minute", 0)));
+            uint16_t te = (uint16_t)(0x4000 | (uint16_t)round(zbh_prog_get(d, ep, day, i + 1, "Temperature", 21) * 10));
             pl[n++] = (uint8_t)(tm >> 8); pl[n++] = (uint8_t)tm;
             pl[n++] = (uint8_t)(te >> 8); pl[n++] = (uint8_t)te;
         }
@@ -192,8 +173,8 @@ static int a_tuya_daily(zb_device_t *d, uint8_t ep, const cJSON *v)
         else pl[n++] = (uint8_t)(1 << t);
         for (int i = 0; i < 10; i++)
         {
-            int h = (int)prog_get(d, ep, day, i + 1, "Hour", 0), mi = (int)prog_get(d, ep, day, i + 1, "Minute", 0);
-            uint16_t te = (uint16_t)round(prog_get(d, ep, day, i + 1, "Temperature", 21) * 10);
+            int h = (int)zbh_prog_get(d, ep, day, i + 1, "Hour", 0), mi = (int)zbh_prog_get(d, ep, day, i + 1, "Minute", 0);
+            uint16_t te = (uint16_t)round(zbh_prog_get(d, ep, day, i + 1, "Temperature", 21) * 10);
             pl[n++] = (uint8_t)(h || mi >= 10 ? (h * 60 + mi) / 10 : 144);
             pl[n++] = (uint8_t)(te >> 8); pl[n++] = (uint8_t)te;
         }
@@ -207,9 +188,9 @@ static int a_tuya_daily(zb_device_t *d, uint8_t ep, const cJSON *v)
         pl[n++] = (uint8_t)(t + 1);
         for (int i = 0; i < tr; i++)
         {
-            uint16_t te = (uint16_t)round(prog_get(d, ep, day, i + 1, "Temperature", 21) * 10);
-            pl[n++] = (uint8_t)prog_get(d, ep, day, i + 1, "Hour", i * (24 / tr));
-            pl[n++] = (uint8_t)prog_get(d, ep, day, i + 1, "Minute", 0);
+            uint16_t te = (uint16_t)round(zbh_prog_get(d, ep, day, i + 1, "Temperature", 21) * 10);
+            pl[n++] = (uint8_t)zbh_prog_get(d, ep, day, i + 1, "Hour", i * (24 / tr));
+            pl[n++] = (uint8_t)zbh_prog_get(d, ep, day, i + 1, "Minute", 0);
             pl[n++] = (uint8_t)(te >> 8); pl[n++] = (uint8_t)te;
         }
     }
@@ -221,14 +202,14 @@ static int a_tuya_daily(zb_device_t *d, uint8_t ep, const cJSON *v)
 static int a_tuya_moes(zb_device_t *d, uint8_t ep, const cJSON *v)
 {
     static const char *const types[] = { "weekday", "saturday", "sunday", NULL };
-    if (prog_type(zb_handlers_cur_key(), types) < 0 || !zbh_state_store(d, ep, v)) return -1;
+    if (zbh_prog_type(zb_handlers_cur_key(), types) < 0 || !zbh_state_store(d, ep, v)) return -1;
     uint8_t pl[36];
     for (int i = 0; i < 12; i++)
     {
         const char *t = types[i / 4];
-        pl[i * 3] = (uint8_t)prog_get(d, ep, t, i % 4 + 1, "Hour", i % 4 * 6);
-        pl[i * 3 + 1] = (uint8_t)prog_get(d, ep, t, i % 4 + 1, "Minute", 0);
-        pl[i * 3 + 2] = (uint8_t)((int)prog_get(d, ep, t, i % 4 + 1, "Temperature", 21) * 2);
+        pl[i * 3] = (uint8_t)zbh_prog_get(d, ep, t, i % 4 + 1, "Hour", i % 4 * 6);
+        pl[i * 3 + 1] = (uint8_t)zbh_prog_get(d, ep, t, i % 4 + 1, "Minute", 0);
+        pl[i * 3 + 2] = (uint8_t)((int)zbh_prog_get(d, ep, t, i % 4 + 1, "Temperature", 21) * 2);
     }
     return dp_send(d, ep, 0x00, 0x65, 0, pl, sizeof(pl));
 }

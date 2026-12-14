@@ -262,15 +262,11 @@ NUMCB(cb_cmode) { (void)attr; (void)a; (void)d; if (!isnan(v)) zbh_set_bool(st, 
 PROP(p_color_mode) { UNUSED_ARGS; zbh_attrs(d, zcl, len, 0x0008, cb_cmode, st); }
 
 // ---- client -> server commands from remotes (actions) ----
-static bool cluster_cmd(const uint8_t *zcl, uint16_t len, zcl_frame_t *f)
-{
-    return zcl_parse(zcl, len, f) && zcl_is_cluster_cmd(f) && !(f->fc & ZCL_FC_DIR_SRV);
-}
 PROP(p_status_action)
 {
     UNUSED_ARGS; (void)d;
     zcl_frame_t f;
-    if (!cluster_cmd(zcl, len, &f)) return;
+    if (!zbh_cluster_cmd(zcl, len, &f)) return;
     const char *s = f.cmd == 0 ? "off" : f.cmd == 1 ? "on" : f.cmd == 2 ? "toggle" : NULL;
     if (s) zbh_set_str(st, "action", s);
 }
@@ -278,7 +274,7 @@ PROP(p_level_action)
 {
     UNUSED_ARGS; (void)d;
     zcl_frame_t f;
-    if (!cluster_cmd(zcl, len, &f)) return;
+    if (!zbh_cluster_cmd(zcl, len, &f)) return;
     const uint8_t *p = f.payload;
     switch (f.cmd)
     {
@@ -306,7 +302,7 @@ PROP(p_cover_action)
 {
     UNUSED_ARGS; (void)d;
     zcl_frame_t f;
-    if (!cluster_cmd(zcl, len, &f)) return;
+    if (!zbh_cluster_cmd(zcl, len, &f)) return;
     const char *s = f.cmd == 0 ? "open" : f.cmd == 1 ? "close" : f.cmd == 2 ? "stop" : NULL;
     if (s) zbh_set_str(st, "action", s);
 }
@@ -314,7 +310,7 @@ PROP(p_color_action)
 {
     UNUSED_ARGS; (void)d;
     zcl_frame_t f;
-    if (!cluster_cmd(zcl, len, &f)) return;
+    if (!zbh_cluster_cmd(zcl, len, &f)) return;
     const uint8_t *p = f.payload;
     switch (f.cmd)
     {
@@ -337,7 +333,7 @@ PROP(p_scene)
 {
     UNUSED_ARGS; (void)d;
     zcl_frame_t f;
-    if (!cluster_cmd(zcl, len, &f) || f.cmd != 0x05 || f.plen < 3) return; // recall scene: group(2) scene(1)
+    if (!zbh_cluster_cmd(zcl, len, &f) || f.cmd != 0x05 || f.plen < 3) return; // recall scene: group(2) scene(1)
     zbh_set_num(st, "scene", f.payload[2]);
 }
 
