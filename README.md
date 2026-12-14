@@ -32,7 +32,7 @@ The component has **no dependency on the application**. The application passes a
 - Radio drivers: **Z-Stack (MT)**, **EZSP v8+ (ASH)** and **ZBOSS NCP (Serial Protocol v1.5)**, selected at run time
 - Transports: **UART** (optionally RTS/CTS) and **TCP** (`tcp://host:port`), with hardware-reset callback
 - Network formation, permit join, device interview, rename / remove / re-interview, groups, binding and reporting setup
-- ZCL codec and property/action handlers (common, Tuya, LUMI) with homed names
+- ZCL codec and all HOMEd property/action handlers (common, Tuya, LUMI, ptvo, other; parity checked in CI) with homed names
 - Device library client with file cache, LRU table and negative cache (library format v2)
 - MQTT state / set / cmd / event / availability topics
 - Home Assistant MQTT discovery and HOMEd custom device definitions
@@ -145,7 +145,7 @@ Tools: `dbgen.py` (also `--check` validator and `--c-tables` for `library/zb_hom
 Host tests need only a C compiler and a cJSON source tree (`managed_components/espressif__cjson` or `CJSON_DIR` / `CJSON`):
 
 ```sh
-sh host_test/run.sh        # codec, EZSP/ASH, ZBOSS, interview, groups, handlers, discovery goldens, library
+sh host_test/run.sh        # codec, EZSP/ASH, ZBOSS, interview, groups, handlers, HOMEd parity, discovery goldens, library
 ```
 
 `run_dbci.sh` and `run_libclient.sh` use the tools in `tools/` and need a clone of

@@ -34,13 +34,31 @@ options and user options.
 | `light` capability lists, `programType/programDataPoints/programTransitions/thermostatProgram` | no | thermostat schedules / light capability exposes not ported |
 | `iasAlarm2`, `ptvo*` | no | not ported (no test device) |
 | generic `*Offset` / `*Multiplier` / `*Scale` / `*Min/Max` clamp on any property | n/a | **homed has no such host-side mechanism**: `temperatureOffset`, `humidityOffset`, `pressureOffset` in homed descriptions are device attributes (exposes written to the device), handled as ordinary properties/actions. Host-side scaling in homed = the `*Divider` options above. Not invented here. |
-| LUMI `actionResetTimeout` (ButtonAction → `hold`) | no | our `action` is an event key (published once, not kept in state); homed's hold emulation is not ported |
+| LUMI `actionResetTimeout` (ButtonAction → `hold`) | yes | press (`0`) arms the reset timer with the explicit value `hold`; a click within the timeout cancels it, the next report after `hold` becomes `release` (`properties_lumi.c`, `zbh_reset_set`) |
 
 ## Tests
 
 `host_test/test_handlers.c`: `test_lumi_motion_golden` (real Aqara RTCGQ01LM frame, occupancy reset via timer),
-`test_generic_options` (vibration reset with per-endpoint timeout, `lumiData`/`warning` mappings, restore,
+`test_lumi_hold`, `test_generic_options` (vibration reset with per-endpoint timeout, `lumiData`/`warning` mappings, restore,
 S60 voltage golden frame with description divider vs user `acVoltageDivider_1`).
+
+## Supported handlers
+
+All 92 property and 58 action handlers of the HOMEd registry (u236/homed-service-zigbee `property.cpp` /
+`action.cpp`), with the same names. `tools/homed_handlers.txt` holds the registry list; `host_test/run_parity.sh` fails
+when a name has no entry in a `zb_props_*[]` / `zb_actions_*[]` table (`--update` regenerates the list after a homed bump).
+
+* `actions_common.c` actions: `status`, `level`, `coverStatus`, `coverPosition`, `thermostat`, `colorHS`, `colorXY`, `colorTemperature`, `occupancyTimeout`, `childLock`, `powerOnStatus`, `switchType`, `switchMode`, `fanMode`, `displayMode`, `thermostatProgram`, `iasWarning`
+* `actions_lumi.c` actions: `lumiSwitchStatusMemory`, `lumiLightStatusMemory`, `lumiCoverPosition`, `lumiCoverStatus`, `lumiCoverStop`, `lumiBasicStatusMemory`, `lumiVibrationSensitivity`, `lumiOperationMode`, `lumiIndicatorMode`, `lumiSwitchMode`, `lumiLanguage`, `lumiPresenceSensor`, `lumiPetFeeder`, `lumiRadiatorThermostat`, `lumiElectricThermostat`, `lumiThermostatProgram`
+* `actions_other.c` actions: `sonoffAlarm`, `sonoffThermostat`, `sonoffThermostatProgram`, `sonoffThreshold`, `yandexCommonSettings`, `yandexSwitchSettings`
+* `actions_ptvo.c` actions: `ptvoChangePattern`, `ptvoCount`, `ptvoPattern`, `ptvoSerialData`
+* `actions_tuya.c` actions: `tuyaDataPoints`, `tuyaPowerOnStatus`, `tuyaIndicatorMode`, `tuyaSwitchType`, `tuyaOperationMode`, `tuyaCoverMotor`, `tuyaDailyThermostatProgram`, `tuyaHolidayThermostatProgram`, `tuyaMoesThermostatProgram`, `tuyaLedController`, `tuyaCoverSwitch`, `tuyaLevel`, `tuyaThreshold`, `tuyaIRCode`, `tuyaIRLearn`
+* `properties_common.c` properties: `batteryVoltage`, `batteryPercentage`, `deviceTemperature`, `status`, `level`, `analogInput`, `coverPosition`, `thermostat`, `colorHS`, `colorXY`, `colorTemperature`, `colorMode`, `illuminance`, `temperature`, `pressure`, `flow`, `humidity`, `occupancy`, `occupancyTimeout`, `moisture`, `co2`, `pm25`, `voc`, `energy`, `voltage`, `current`, `power`, `frequency`, `powerFactor`, `childLock`, `scene`, `statusAction`, `levelAction`, `coverAction`, `colorAction`, `powerOnStatus`, `switchType`, `switchMode`, `iasContact`, `iasGas`, `iasOccupancy`, `iasSmoke`, `iasWaterLeak`, `iasVibration`, `iasRain`, `iasAlarm`, `iasContolAction`, `iasWarning`, `fanMode`, `displayMode`
+* `properties_lumi.c` properties: `lumiData`, `lumiButtonAction`, `lumiSwitchAction`, `lumiCover`, `lumiDimmerAction`, `lumiCubeRotation`, `lumiCubeMovement`, `lumiVibration`
+* `properties_other.c` properties: `byunGasSensor`, `byunSmokeSensor`, `ikeaOccupancy`, `ikeaStatusAction`, `ikeaArrowAction`, `sonoffAlarm`, `sonoffThermostat`, `sonoffThreshold`, `yandexSettings`
+* `properties_ptvo.c` properties: `ptvoChangePattern`, `ptvoWaterLeak`, `ptvoCO2`, `ptvoTemperature`, `ptvoCount`, `ptvoPattern`, `ptvoSwitchAction`, `ptvoButtonAction`, `ptvoSerialData`
+* `properties_tuya.c` properties: `tuyaDataPoints`, `tuyaPowerOnStatus`, `tuyaIndicatorMode`, `tuyaSwitchType`, `tuyaButtonAction`, `tuyaCoverMotor`, `tuyaDailyThermostatProgram`, `tuyaHolidayThermostatProgram`, `tuyaMoesThermostatProgram`, `tuyaLedController`, `tuyaOperationMode`, `tuyaCoverSwitch`, `tuyaButtonScene`, `tuyaLevel`, `tuyaThreshold`, `tuyaIRCode`
+
 
 ## CI and publishing
 
