@@ -433,7 +433,7 @@ static void p_tuya_ir(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_
     {
     case 0x00: // device starts sending a learned code: {seq(2), length LE32, ...}
     {
-        if (n < 16 || n + 1 > sizeof(pl)) return;
+        if (n < 16 || (size_t)n + 1 > sizeof(pl)) return;
         uint32_t total = (uint32_t)p[2] | (uint32_t)p[3] << 8 | (uint32_t)p[4] << 16 | (uint32_t)p[5] << 24;
         free(s_ir.buf);
         s_ir.buf = NULL;
