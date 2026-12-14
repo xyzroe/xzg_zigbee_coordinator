@@ -84,9 +84,10 @@ typedef struct zb_device {
  "a":[{"ep":1,"n":["status","powerOnStatus"]}],
  "b":[{"ep":1,"c":[6,2820]}],
  "r":[{"ep":1,"c":2820,"a":1291,"t":33,"min":10,"max":300,"ch":5}],
+ "q":[{"ep":1,"c":2820,"a":1291}],
  "o":{"power":{"type":"sensor","unit":"W","class":"power"},"powerOnStatus":{"type":"select","enum":["off","on","previous"]}}}
 ```
-Keys (identity = the manufacturer/model matched in `m/<hash>.json`, not in the file): `d` description, `v` vendor, `e` exposes per endpoint, `p` property handler names, `a` action handler names, `b` bindings (cluster ids), `r` reportings (cluster, attr, ZCL type, min/max s, reportable change), `o` options (expose metadata: type/unit/class/min/max/step/enum, as in homed). Unknown handler names are ignored with a log line (`lib_state` stays `ok`, UI shows warning list).
+Keys (identity = the manufacturer/model matched in `m/<hash>.json`, not in the file): `d` description, `v` vendor, `e` exposes per endpoint, `p` property handler names, `a` action handler names, `b` bindings (cluster ids), `r` reportings (cluster, attr, ZCL type, min/max s, reportable change), `q` polls (homed `polls`: cluster + attribute read after setup and every option `pollInterval` s; optional, firmware without poll support ignores the key), `o` options (expose metadata: type/unit/class/min/max/step/enum, as in homed). Unknown handler names are ignored with a log line (`lib_state` stays `ok`, UI shows warning list).
 
 ### 3.2 Root `index.json`, manufacturer files `m/<hash>.json`
 See docs/ZIGBEE_LIBRARY.md "Format". Schema rule: firmware supports root `"s" == ZB_LIB_SCHEMA` (2). Bigger schema -> generic mode + event `libraryIncompatible`. A layout change publishes to a new branch (the old one stays for old firmware, as `zigbee-db` -> `ddb`).

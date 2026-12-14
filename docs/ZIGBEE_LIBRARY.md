@@ -24,14 +24,17 @@ options and user options.
 | `invertCover`, `invertControls`, `softwareToggle`, `transitionTime` | yes | actions/properties |
 | `tuyaDataPoints`, `tuyaCustomCommand`, `<name>.enum/min/max/type` | yes | Tuya DP mapping |
 | `multiEp` (ours) | yes | force `_<ep>` key suffix |
-| `retain`, `availability` (ours: `availTimeout`, s) | yes | MQTT retain / offline timeout; homed name `availability` not aliased yet |
+| `retain`, `availability` (ours: `availTimeout`, s) | yes | MQTT retain / offline timeout; homed name `availability` (`availTimeout` kept as an alias) |
 | expose options `unit/type/class/enum/min/max` | partly | passed to the web/discovery from the description; `round`, `icon`, `title`, `diagnostic`, `control`, `state`, `step` are HA-discovery concerns (stage "discovery") |
-| `resetOnPowerOff` | no | homed zeroes listed keys when status turns off; small, next step |
-| `logicalType`, `powerSource` override (device.cpp:330) | no | device record fields are set by interview only; needs a hook in core after options load |
+| `resetOnPowerOff` (properties/common.cpp Status) | yes | listed state keys are set to 0 when `status` turns `off` |
+| `logicalType`, `powerSource` override (device.cpp:330) | yes | option wins over the node descriptor / Basic 0x0007 in the device JSON, battery checks and generic mode |
 | `customAttributes` / `customCommands` (device.cpp:558-601: clusterId/attributeId/dataType/type/divider/offset/manufacturerCode/action/reporting), `_<ep>` variants | yes | `handlers/custom.c` (homed PropertiesCustom/ActionsCustom): bool/value/enum/time/string; command id = index in `option[key].enum`; `reporting` -> configure reporting |
-| `pollInterval` / `<…>Poll` | no | no poll scheduler and no `polls` field in the compiled description yet (homed: 2 Tuya descriptions) |
-| `ikeaBattery`, `ikeaCover`, `ikeaRemote`, `tuyaMagic`, `tuyaDataQuery` | no | vendor init quirks of the interview |
-| `light` capability lists | no | light capability exposes not ported |
+| `pollInterval`, `pollInterval_<ep>` / `<…>Poll` (poll.h, device.cpp setupEndpoint/pollAttributes) | yes | key `q` of the description (dbgen, external HOMEd files); polls are read once after setup and every `pollInterval` s (fractions allowed) per endpoint, device option wins (`zb_glue.c` poll_tick) |
+| `ikeaBattery`, `ikeaCover`, `ikeaRemote`, `tuyaMagic`, `tuyaDataQuery` (zigbee.cpp interviewQuirks, device.cpp:336) | yes | after bindings/reportings as homed (`interview_quirks`); firmware version = Basic SW build id compared like homed `checkVersion` (`zb_fw_version_cmp`); also the model/manufacturer quirks `lumi.switch.n3acn3` and `_TZ3000_xwh1e22x` |
+| `light` capability lists (zigbee.cpp ColorCapabilities, device.cpp recognizeDevice) | yes | generic mode, mains devices: Color Control 0x400A read once, kept as device option `colorCapabilities_<ep>`; reportings colorXY or colorHS / colorTemperature, `light_<ep>` options `level/color/colorTemperature/colorMode`, HA color temperature only with bit 4 |
+| `checkTransactionId` (zigbee.cpp parseAttribute) | yes | a frame with the same transaction id as the last one of that endpoint/cluster is not parsed again |
+| `utcTime` (zigbee.cpp CMD_READ_ATTRIBUTES) | yes | device read requests are answered like homed: Time cluster 0x0000 UTC (+ zone with `utcTime`), 0x0002 zone, 0x0007 local time; other attributes unsupported |
+| `skipAttributeRead` | no | homed reads the action attributes back after a command; our actions do not read back (the device reports), so the option has nothing to skip |
 | `programType/programDataPoints/programTransitions/thermostatProgram` | yes | thermostat programs (`zbh_prog_*`) |
 | `iasAlarm2`, `ptvo*` | yes | `properties_common.c`, `properties_ptvo.c` / `actions_ptvo.c` |
 | LUMI `lumiData` on an endpoint array (homed `multiple`) | yes | the per-endpoint instance parses data point 0x0200 only, as `switchMode_<ep>` (dual switches) |
