@@ -3,7 +3,7 @@ static void goldens(void)
 {
     G_EXPOSES = "[{\"name\":\"light\",\"ep\":1,\"key\":\"light\",\"type\":\"light\",\"access\":\"rw\"}]";
     G_CLUSTERS = "[4,6,8]";
-    G_GROUP = "{\"id\":1,\"gid\":\"group_1\",\"name\":\"Kitchen\",\"online\":true,\"lqi\":0,\"members\":[{\"ieee\":\"00124b0000000001\",\"ep\":1,\"name\":\"dev124b0000000001\",\"online\":true},{\"ieee\":\"00124b0000000002\",\"ep\":1,\"name\":\"dev124b0000000002\",\"online\":true}],\"exposes\":[{\"name\":\"light\",\"ep\":1,\"key\":\"light\",\"type\":\"light\",\"access\":\"rw\"}]}";
+    G_GROUP = "{\"id\":1,\"gid\":\"group_1\",\"name\":\"Kitchen\",\"online\":true,\"lqi\":60,\"members\":[{\"ieee\":\"00124b0000000001\",\"ep\":1,\"name\":\"dev124b0000000001\",\"online\":true},{\"ieee\":\"00124b0000000002\",\"ep\":1,\"name\":\"dev124b0000000002\",\"online\":true}],\"exposes\":[{\"name\":\"light\",\"ep\":1,\"key\":\"light\",\"type\":\"light\",\"access\":\"rw\"}]}";
     G_STATE_A = "{\"status\":\"on\",\"level\":100}";
     G_MQTT_A = "{\"status\":\"on\",\"level\":100,\"linkQuality\":60}";
     G_MQTT_B = "{\"level\":100,\"status\":\"off\",\"linkQuality\":60}";
