@@ -10,6 +10,8 @@ $(B)/test_codec: test_codec.c $(C)/adapter/mt.c $(C)/core/zclf.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^ -lm
 $(B)/test_ezsp: test_ezsp.c $(C)/adapter/ash.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
+$(B)/test_zboss: test_zboss.c $(C)/adapter/zboss_frame.c | $(B)
+	$(CC) $(CFLAGS) -fsanitize=address,undefined -o $@ $^
 $(B)/test_network: test_network.c $(C)/core/network.c | $(B)
 	$(CC) $(CFLAGS) -Istub -I$(C)/src -o $@ $^
 $(B)/test_trace: test_trace.c $(C)/core/zb_trace.c | $(B)
@@ -28,8 +30,9 @@ $(B)/test_groups: test_groups.c $(C)/core/groups.c $(C)/core/devdb.c $(C)/core/z
 	$(CC) $(HCFLAGS) $(GSAN) -DZB_GROUP_REQ_TIMEOUT_MS=60 -DZB_GROUP_RESTORE_DELAY_MS=40 -DZB_GROUP_TICK_MS=20 -o $@ $^ -lm
 $(B)/test_power: test_power.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
-test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_groups
+test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss $(B)/test_groups
 	$(B)/test_ezsp
+	$(B)/test_zboss
 	$(B)/test_network
 	$(B)/test_codec
 	$(B)/test_trace
