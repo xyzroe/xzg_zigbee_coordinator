@@ -799,6 +799,34 @@ static void test_lumi_ext(void)
     freedev(d);
 }
 
+static void test_ptvo(void)
+{
+    static const uint16_t cl[] = { 0, 6, 0x0C, 0x12, 0x14 };
+    zb_device_t *d = mkdev(1, cl, 5);
+    d->options = cJSON_Parse("{\"action\":{\"enum\":[\"release\",\"single\",\"double\"]},\"countDivider\":10}");
+    PROP_EQ(d, "ptvoChangePattern", 6, "18 01 0a 00 00 10 01", "{\"changePattern\":true}");
+    PROP_EQ(d, "ptvoWaterLeak", 6, "18 01 0a 00 00 10 00", "{\"waterLeak\":false}");
+    PROP_EQ(d, "ptvoSwitchAction", 0x12, "18 01 0a 55 00 21 01 00", "{\"action\":\"on\"}");
+    PROP_EQ(d, "ptvoButtonAction", 0x12, "18 01 0a 55 00 21 02 00", "{\"action\":\"double\"}");
+    PROP_EQ(d, "ptvoCount", 0x0C, "18 01 0a 55 00 39 00 00 c8 42", "{\"count\":10}"); // 100.0 / countDivider
+    PROP_EQ(d, "ptvoTemperature", 0x0C, "18 01 0a 55 00 39 00 00 c8 41", "{\"temperature\":25}"); // alone: no id check
+    PROP_EQ(d, "ptvoSerialData", 0x14, "18 01 0a 0e 00 42 03 01 ab ff", "{\"data\":\"01:ab:ff\"}");
+    // two analog inputs on one endpoint: value buffered until description "C,..." / "ppm,..."
+    const char *props[] = { "ptvoTemperature", "ptvoCO2", NULL };
+    cJSON_Delete(d->state); d->state = NULL;
+    zb_handlers_rx(d, 1, 0x0C, (const uint8_t *)"\x18\x01\x0a\x55\x00\x39\x00\x00\xc8\x41", 10, props);
+    CHECK(!cJSON_GetObjectItem(d->state, "temperature") && !cJSON_GetObjectItem(d->state, "co2"));
+    zb_handlers_rx(d, 1, 0x0C, (const uint8_t *)"\x18\x02\x0a\x1c\x00\x42\x04\x43\x2c\x31\x30", 11, props);
+    CHECK(cJSON_GetObjectItem(d->state, "temperature") && cJSON_GetObjectItem(d->state, "temperature")->valuedouble == 25);
+    CHECK(!cJSON_GetObjectItem(d->state, "co2"));
+    // actions
+    ACT_EQ(d, "ptvoChangePattern", "changePattern", "true", "01XX01@0006/1");
+    ACT_EQ(d, "ptvoCount", "count", "5", "00XX0255003900004842@000c/1"); // 5 * 10 = 50.0f
+    ACT_EQ(d, "ptvoSerialData", "data", "\"01:ab\"", "00XX020e0042030201ab@0014/1");
+    ACT_EQ(d, "ptvoSerialData", "data", "\"\"", "ERR0");
+    freedev(d);
+}
+
 int main(void)
 {
     zb_handlers_set_tx(mock_tx);
@@ -811,6 +839,7 @@ int main(void)
     test_props_tuya_lumi();
     test_tuya_ext();
     test_lumi_ext();
+    test_ptvo();
     test_actions();
     test_dispatch();
     test_generic_table();

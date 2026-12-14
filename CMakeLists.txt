@@ -18,6 +18,7 @@ if(CONFIG_XZG_ZIGBEE)
         # ZCL, property/action handlers, MQTT, discovery (Home Assistant, HOMEd)
         "zcl/zcl.c" "zcl/zcl_names.c" "handlers/handlers.c" "handlers/properties_common.c" "handlers/properties_tuya.c"
         "handlers/properties_lumi.c" "handlers/actions_common.c" "handlers/actions_tuya.c" "handlers/actions_lumi.c"
+        "handlers/properties_ptvo.c" "handlers/actions_ptvo.c"
         "mqtt/zb_mqtt.c" "mqtt/disc_ha.c" "mqtt/disc_homed.c")
 endif()
 idf_component_register(
