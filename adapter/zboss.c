@@ -557,7 +557,7 @@ static void ncp_setup(void)
     if (req_u8(ZBS_SET_RX_ON_WHEN_IDLE, 1) != ESP_OK)
         ZB_LOGW(TAG, "rx on when idle not set");
     if (req_u8(ZBS_SET_ED_TIMEOUT, 0x08) != ESP_OK) // 256 min (homed)
-        ZB_LOGD(TAG, "end device timeout not set");
+        ZB_LOGW(TAG, "end device timeout not set"); // homed: warning only (esp-coordinator answers 0x1f)
     if (req_u8(ZBS_SET_MAX_CHILDREN, 0x64) != ESP_OK)
         ZB_LOGW(TAG, "max children not set");
 }
