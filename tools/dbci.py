@@ -126,6 +126,9 @@ def main():
     common = os.path.abspath(a.common or os.path.join(up, "..", "homed-common"))
     src = os.path.join(up, "deploy", "data", "usr", "share", "homed-zigbee")
     sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=up, capture_output=True, text=True).stdout.strip() or "unknown"
+    # expose.json: repository layout deploy/data/usr/share/homed-common/, or a flat copy
+    expose = next((p for p in (os.path.join(common, "deploy", "data", "usr", "share", "homed-common", "expose.json"),
+                               os.path.join(common, "expose.json")) if os.path.isfile(p)), os.path.join(common, "expose.json"))
     csha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=common, capture_output=True, text=True).stdout.strip() if os.path.isdir(common) else ""
 
     tmp = tempfile.mkdtemp(prefix="dbci-")
@@ -133,7 +136,7 @@ def main():
         stage = os.path.join(tmp, "db")
         rj = os.path.join(tmp, "dbgen.json")
         r = subprocess.run([sys.executable, os.path.join(HERE, "dbgen.py"), "--src", src, "--homed-src", up,
-                            "--expose", os.path.join(common, "expose.json"), "--upstream", sha, "--out", stage,
+                            "--expose", expose, "--upstream", sha, "--out", stage,
                             "--report-json", rj, "--quiet"] + (["--custom", a.custom] if os.path.isdir(a.custom) else []), capture_output=True, text=True)
         sys.stderr.write(r.stderr)
         if r.returncode:
