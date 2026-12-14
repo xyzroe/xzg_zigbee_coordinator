@@ -14,6 +14,7 @@
 #include "zb_zclf.h"
 #include "zb_groups.h"
 #include "zb_power.h"
+#include "zb_avail.h"
 
 static const char *TAG = "zb_glue";
 
@@ -192,6 +193,36 @@ int zb_glue_group_set(uint16_t id, const cJSON *values)
     return n;
 }
 
+// ---------------------------------------------------------------- homed polls: read attributes on setup and every pollInterval
+static void poll_ep(zb_device_t *d, uint8_t ep) // ep 0 = every endpoint (homed setupEndpoint emits pollRequest for all polls)
+{
+    const zb_desc_t *ds = (const zb_desc_t *)d->desc;
+    for (uint16_t i = 0; ds && i < ds->n_poll; i++) {
+        const zb_lib_poll_t *q = &ds->poll[i];
+        if (ep && q->ep != ep)
+            continue;
+        uint8_t z[8];
+        size_t n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, &q->a, 1);
+        esp_err_t e = zb_core_send_zcl(d, q->ep, q->c, z, n);
+        ZB_LOGD(TAG, "%s poll ep %u %04x/%04x: %s", d->name, q->ep, q->c, q->a, esp_err_to_name(e));
+    }
+    for (int k = 0; k < d->n_ep; k++)
+        if (!ep || d->ep[k].ep == ep)
+            d->ep[k].poll_ms = zb_ms();
+}
+
+static void poll_tick(uint32_t now, zb_device_t *d)
+{
+    const zb_desc_t *ds = (const zb_desc_t *)d->desc;
+    if (!ds || !ds->n_poll || !d->bound || !d->active || d->offline)
+        return;
+    for (int k = 0; k < d->n_ep; k++) {
+        uint32_t iv = zb_poll_interval_ms(d->options, ds->options, d->ep[k].ep, ds->multi);
+        if (zb_poll_due(now, d->ep[k].poll_ms, iv))
+            poll_ep(d, d->ep[k].ep);
+    }
+}
+
 // ---------------------------------------------------------------- bind + configure reporting from the description
 void zb_diag_read_attrs(zb_device_t *d, uint8_t only_ep, uint16_t only_cl);
 static void bind_report(zb_device_t *d)
@@ -251,6 +282,7 @@ static void bind_report(zb_device_t *d)
         esp_err_t e = zb_core_send_zcl(d, r->ep, r->c, z, p - z);
         ZB_LOGI(TAG, "%s report ep %u %04x/%04x min %u max %u: %s", d->name, r->ep, r->c, r->a, r->min, r->max, esp_err_to_name(e));
     }
+    poll_ep(d, 0);
 }
 
 // ---------------------------------------------------------------- generic mode: scaling from the device
@@ -467,7 +499,6 @@ static void keep_hashes(void)
     zb_lib_keep(h, n);
 }
 
-#include "zb_avail.h"
 #define STATE_SAVE_MS 60000u
 
 void zb_diag_cmd(const cJSON *j);
@@ -556,6 +587,7 @@ void zb_glue_tick(void) // 100 ms, core task
         zb_device_t *d = zb_dev_at(i);
         if (d->removed)
             continue;
+        poll_tick(now, d);
         zb_handlers_reset_restore(d); // active value restored from flash / library or options loaded later: still falls back
         uint32_t seen = d->seen_ms ? d->seen_ms : s_boot_ms;
         if (!d->offline && zb_avail_expired(now, seen, zb_avail_timeout_ms(d->options, d->rx_on_idle))) {
