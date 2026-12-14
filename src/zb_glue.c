@@ -1,6 +1,7 @@
 // Integration glue: core <-> library <-> handlers <-> MQTT.
 // Everything here runs in the zb_core task except the MQTT set/cmd entry points (they post to the core queue).
 #include <stdio.h>
+#include <time.h>
 #include <string.h>
 #include "xzg_zigbee.h"
 #include "zb_core.h"
@@ -481,6 +482,19 @@ void zb_hook_aps_rx(zb_device_t *d, const zb_evt_t *e)
     if (zb_diag_on_zcl(d, e) || on_scaling(d, e) || on_color_caps(d, e))
         return;
     zcl_hdr_t h;
+    if (zcl_parse_hdr(e->data, e->len, &h) && !(h.fc & (ZCL_FC_CLUSTER | ZCL_FC_DIR_SRV2CLI)) && h.cmd == ZCL_CMD_READ_ATTR) {
+        time_t now = time(NULL); // homed answers read requests of devices (Time cluster: clocks, thermostats)
+        struct tm g;
+        gmtime_r(&now, &g);
+        g.tm_isdst = -1;
+        int32_t tz = (int32_t)(now - mktime(&g));
+        uint8_t z[80];
+        size_t n = zclf_build_time_rsp(z, sizeof(z), h.tsn, h.manuf, e->data + h.hdr_len, e->len - h.hdr_len, (int64_t)now, tz,
+                                       cJSON_IsTrue(zb_handlers_opt(d, "utcTime")));
+        esp_err_t er = zb_core_send_zcl(d, e->src_ep, e->cluster, z, n);
+        ZB_LOGI(TAG, "%s read request %04x answered: %s", d->name, e->cluster, esp_err_to_name(er));
+        return;
+    }
     if (zcl_parse_hdr(e->data, e->len, &h) && !(h.fc & ZCL_FC_CLUSTER) && h.cmd == 0x07)
         ZB_LOGI(TAG, "%s cluster %04x configure reporting rsp: 0x%02x%s", d->name, e->cluster, e->len > h.hdr_len ? e->data[h.hdr_len] : 0,
                 e->len > h.hdr_len + 1 ? " (per attribute)" : "");

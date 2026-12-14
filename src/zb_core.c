@@ -108,7 +108,8 @@ cJSON *zb_dev_json(const zb_device_t *d, bool full)
     cJSON_AddStringToObject(j, "manuf", d->manuf);
     cJSON_AddStringToObject(j, "model", d->model);
     cJSON_AddStringToObject(j, "fw", d->fw);
-    cJSON_AddStringToObject(j, "type", types[d->logical_type < 3 ? d->logical_type : 2]);
+    uint8_t lt = (uint8_t)zbh_opt_num(d, "logicalType", d->logical_type); // homed setupDevice: option overrides the node descriptor
+    cJSON_AddStringToObject(j, "type", types[lt < 3 ? lt : 2]);
     // homed device.cpp: library option "powerSource" overrides the value read from Basic 0x0007
     uint8_t ps = (uint8_t)zbh_opt_num(d, "powerSource", d->power_source);
     cJSON_AddStringToObject(j, "power", zb_ps_name(ps));
