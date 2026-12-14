@@ -21,7 +21,9 @@ NUMCB(cb_batt_p)
 {
     (void)attr; (void)a;
     if (isnan(v) || v == 0xFF) return;
-    zbh_set_num(st, "battery", cJSON_IsTrue(zbh_opt_sub(d, "battery", "undivided")) ? v : v / 2.0);
+    bool undivided = cJSON_IsTrue(zbh_opt_sub(d, "battery", "undivided"))
+                  || (zbh_opt_bool(d, "ikeaBattery") && zb_fw_version_cmp(d->fw, "2.4.0") < 0); // homed setupDevice ikeaBattery
+    zbh_set_num(st, "battery", undivided ? v : v / 2.0);
 }
 PROP(p_battery_percentage) { UNUSED_ARGS; zbh_attrs(d, zcl, len, 0x0021, cb_batt_p, st); }
 

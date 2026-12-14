@@ -58,6 +58,28 @@ static const cJSON *opt_raw(const zb_device_t *d, const char *key)
     }
     return v;
 }
+const cJSON *zb_handlers_opt(const zb_device_t *d, const char *key) { return opt_raw(d, key); }
+
+static long ver_part(const char **s) // QString::toInt of one '.' part: not a number -> 0
+{
+    const char *p = *s, *e = p;
+    long v = 0;
+    bool ok = *e != '.' && *e;
+    while (*e && *e != '.') { if (*e < '0' || *e > '9') ok = false; else if (v < 100000000) v = v * 10 + (*e - '0'); e++; }
+    *s = *e ? e + 1 : e;
+    return ok ? v : 0;
+}
+int zb_fw_version_cmp(const char *fw, const char *version)
+{
+    const char *a = fw ? fw : "", *b = version ? version : "";
+    while (*a || *b)
+    {
+        long x = ver_part(&a), y = ver_part(&b);
+        if (x != y) return x > y ? 1 : -1;
+    }
+    return 0;
+}
+
 const cJSON *zbh_opt(const zb_device_t *d, const char *key)
 {
     if (s_cur_ep)

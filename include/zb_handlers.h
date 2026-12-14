@@ -22,6 +22,9 @@ void zb_handlers_set_tx(zb_tx_fn fn);
 // Description options object ("o" in §3.1) for a device, NULL if none. Device options (d->options) win.
 typedef const cJSON *(*zb_desc_opt_fn)(const zb_device_t *d);
 void zb_handlers_set_desc_opt(zb_desc_opt_fn fn);
+const cJSON *zb_handlers_opt(const zb_device_t *d, const char *key); // device option, else description option, else NULL
+// homed DeviceObject::checkVersion: firmware (Basic SW build id) vs "a.b.c" numerically per dot part -> -1/0/1
+int zb_fw_version_cmp(const char *fw, const char *version);
 
 // Incoming ZCL frame from (d, ep, cluster). `props` = NULL-terminated property names from the description
 // for this endpoint, or NULL = generic mode (handlers chosen by cluster, §3.3). Values are merged into

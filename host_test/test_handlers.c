@@ -193,6 +193,18 @@ static void test_props_common(void)
     PROP_EQ(d, "power", 0xb04, "18 01 0a 0b 05 29 7b 00", "{\"power\":12.3}");
     PROP_EQ(d, "batteryPercentage", 1, "18 01 0a 21 00 20 5a", "{\"battery\":90}");
     PROP_EQ(d, "humidity", 0x405, "18 01 0a 00 00 21 2a 02", "{\"humidity\":55.4}");
+    // homed ikeaBattery: undivided percentage only for firmware older than 2.4.0 (checkVersion)
+    cJSON_Delete(d->options);
+    d->options = cJSON_Parse("{\"ikeaBattery\":true}");
+    snprintf(d->fw, sizeof(d->fw), "2.3.075");
+    PROP_EQ(d, "batteryPercentage", 1, "18 01 0a 21 00 20 5a", "{\"battery\":90}");
+    snprintf(d->fw, sizeof(d->fw), "2.4.5");
+    PROP_EQ(d, "batteryPercentage", 1, "18 01 0a 21 00 20 5a", "{\"battery\":45}");
+    d->fw[0] = 0;
+    CHECK(zb_fw_version_cmp("24.4.5", "24.0.0") == 1 && zb_fw_version_cmp("2.3.075", "2.4.0") == -1 && zb_fw_version_cmp("2.4", "2.4.0") == 0);
+    CHECK(zb_fw_version_cmp("1.0-beta", "1.0") == 0 && zb_fw_version_cmp("", "0.0.1") == -1 && zb_fw_version_cmp(NULL, "") == 0);
+    cJSON_Delete(d->options);
+    d->options = cJSON_Parse("{\"acPowerDivider\":10,\"battery\":{\"undivided\":true},\"humidityDivider\":10}");
     g_desc_opt = cJSON_Parse("{\"energyDivider\":1000}");
     PROP_EQ(d, "energy", 0x702, "18 01 0a 00 00 25 39 30 00 00 00 00", "{\"energy\":12.345}");
     cJSON_Delete(g_desc_opt);
