@@ -23,8 +23,8 @@ void zb_handlers_set_desc_opt(zb_desc_opt_fn fn) { s_desc_opt = fn; }
 const char *zb_handlers_cur_key(void) { return s_cur_key ? s_cur_key : ""; }
 uint8_t zbh_tsn(void) { return s_tsn++; }
 
-static const zb_prop_entry_t *const s_ptabs[] = { zb_props_common, zb_props_tuya, zb_props_lumi, zb_props_ptvo };
-static const zb_action_entry_t *const s_atabs[] = { zb_actions_common, zb_actions_tuya, zb_actions_lumi, zb_actions_ptvo };
+static const zb_prop_entry_t *const s_ptabs[] = { zb_props_common, zb_props_tuya, zb_props_lumi, zb_props_ptvo, zb_props_other };
+static const zb_action_entry_t *const s_atabs[] = { zb_actions_common, zb_actions_tuya, zb_actions_lumi, zb_actions_ptvo, zb_actions_other };
 
 static const zb_prop_entry_t *prop_entry(const char *name)
 {

@@ -827,6 +827,60 @@ static void test_ptvo(void)
     freedev(d);
 }
 
+static void test_other_vendors(void)
+{
+    static const uint16_t cl[] = { 0, 5, 6, 0x0409, 0x040A, 0x0500, 0xFC03, 0xFC11 };
+    zb_device_t *d = mkdev(1, cl, 8);
+    d->options = cJSON_Parse("{\"sensorType\":{\"enum\":[\"internal\",\"external\",\"floor\"]},\"switchMode\":{\"enum\":[\"single\",\"double\"]},"
+                             "\"switchType\":{\"enum\":[\"rocker\",\"button\"]},\"powerMode\":{\"enum\":[\"low\",\"medium\"]}}");
+    // Byun: IAS zone status 0x0021 -> alarm, vendor cluster attribute 0 == 0 -> clear
+    PROP_EQ(d, "byunGasSensor", 0x0500, "19 01 00 21 00 00 00 00", "{\"gas\":true}");
+    PROP_EQ(d, "byunGasSensor", 0x0500, "19 01 00 01 00 00 00 00", "{}");
+    PROP_EQ(d, "byunGasSensor", 0x040A, "18 01 0a 00 00 29 00 00", "{\"gas\":false}");
+    PROP_EQ(d, "byunSmokeSensor", 0x0409, "18 01 0a 00 00 21 05 00", "{}");
+    PROP_EQ(d, "byunSmokeSensor", 0x0409, "18 01 0a 00 00 21 00 00", "{\"smoke\":false}");
+    // IKEA arrows / on-off / motion
+    PROP_EQ(d, "ikeaArrowAction", 5, "05 7c 11 01 07 01 0d 00", "{\"action\":\"leftClick\"}");
+    PROP_EQ(d, "ikeaArrowAction", 5, "05 7c 11 01 07 02 0d 00", "{}");
+    PROP_EQ(d, "ikeaArrowAction", 5, "05 7c 11 01 08 00 0d 00", "{\"action\":\"rightHold\"}");
+    PROP_EQ(d, "ikeaArrowAction", 5, "05 7c 11 01 09 00 00", "{\"action\":\"rightRelease\"}");
+    PROP_EQ(d, "ikeaArrowAction", 5, "05 7c 11 01 09 00 00", "{}");
+    PROP_EQ(d, "ikeaStatusAction", 6, "01 01 01", "{}"); // within 1 s after the arrow release
+    uint64_t ie; char k[40];
+    zb_handlers_reset_due(5000, &ie, k, sizeof(k));
+    PROP_EQ(d, "ikeaStatusAction", 6, "01 01 01", "{\"action\":\"on\"}");
+    const char *occ[] = { "ikeaOccupancy", NULL };
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x01\x01\x42\x00\x32\x00\x00\x00", 8, occ); // on time 5.0 s
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItem(d->state, "occupancy")));
+    CHECK(zb_handlers_reset_due(9999, &ie, k, sizeof(k)) == 0);
+    CHECK(zb_handlers_reset_due(10001, &ie, k, sizeof(k)) == 1 && !strcmp(k, "occupancy"));
+    CHECK(zb_handlers_reset_apply(d, k) && cJSON_IsFalse(cJSON_GetObjectItem(d->state, "occupancy")));
+    // Sonoff
+    PROP_EQ(d, "sonoffAlarm", 0xFC11, "09 01 0f 04 01", "{\"alarm\":true}");
+    ACT_EQ(d, "sonoffAlarm", "alarm", "false", "01XX0f01@fc11/1");
+    PROP_EQ(d, "sonoffThermostat", 0xFC11, "18 01 0a 1e 60 48 20 08 00 01 01 00 01 03 02 d2 04", "{\"sensorType\":\"floor\",\"externalTemperature\":12.34}");
+    PROP_EQ(d, "sonoffThermostat", 0xFC11, "18 01 0a 1f 60 4c 02 00 29 ec ff 29 32 00 31 60 29 c4 09",
+            "{\"hysteresisLow\":-0.2,\"hysteresisHigh\":0.5,\"floorTemperature\":25}");
+    PROP_EQ(d, "sonoffThermostat", 0xFC11, "09 01 13 01 00 00 02 02 01 68 01 d0 07 b0 04 34 08",
+            "{\"mondayP1Hour\":6,\"mondayP1Minute\":0,\"mondayP1Temperature\":20,\"mondayP2Hour\":20,\"mondayP2Minute\":0,\"mondayP2Temperature\":21}");
+    ACT_EQ(d, "sonoffThermostat", "externalTemperature", "21.5", "00XX021e60482008000101000103006608@fc11/1");
+    ACT_EQ(d, "sonoffThermostat", "hysteresisHigh", "1", "00XX021f604c020029ecff296400@fc11/1");
+    ACT_EQ(d, "sonoffThermostatProgram", "sundayP1Temperature", "22", "01XX13010100060101" "00009808" "f0003408e0013408d0023408c0033408b0043408@fc11/1");
+    CHECK(tx_n == 2 && tx_len[1] == 6 && tx_buf[1][2] == 0x13);
+    PROP_EQ(d, "sonoffThreshold", 0xFC11, "18 01 0a 03 70 42 09 04 07 01 00 00 10 27 00 00",
+            "{\"currentHigh\":10,\"currentProtectionLow\":false,\"voltageProtectionHigh\":false,\"voltageProtectionLow\":false,\"powerProtectionLow\":false}");
+    cJSON_Delete(d->state); d->state = cJSON_Parse("{\"voltageHigh\":250,\"voltageProtectionHigh\":true,\"powerHigh\":3500}");
+    ACT_EQ(d, "sonoffThreshold", "currentHigh", "16", "00XX0203704211040f010101803e000090d00300e0673500@fc11/1");
+    // Yandex
+    PROP_EQ(d, "yandexSettings", 0xFC03, "1c 0a 14 01 0a 01 00 30 01 03 00 30 05 05 00 10 00 07 00 10 01",
+            "{\"switchMode\":\"double\",\"powerMode\":\"full\",\"indicator\":true,\"interlock\":true}");
+    ACT_EQ(d, "yandexSwitchSettings", "switchType", "\"button\"", "050a14XX0201@fc03/1");
+    ACT_EQ(d, "yandexCommonSettings", "interlock", "true", "050a14XX0701@fc03/1");
+    ACT_EQ(d, "yandexCommonSettings", "powerMode", "\"medium\"", "050a14XX0301@fc03/1");
+    ACT_EQ(d, "yandexCommonSettings", "indicator", "true", "040a14XX0205001000@fc03/1");
+    freedev(d);
+}
+
 int main(void)
 {
     zb_handlers_set_tx(mock_tx);
@@ -840,6 +894,7 @@ int main(void)
     test_tuya_ext();
     test_lumi_ext();
     test_ptvo();
+    test_other_vendors();
     test_actions();
     test_dispatch();
     test_generic_table();

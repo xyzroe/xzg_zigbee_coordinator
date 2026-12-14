@@ -10,8 +10,8 @@ typedef struct { const char *name; zb_prop_fn fn; uint16_t cluster; } zb_prop_en
 // keys: '|' separated state keys served by the action (first = primary)
 typedef struct { const char *name; zb_action_fn fn; uint16_t cluster; const char *keys; } zb_action_entry_t;
 
-extern const zb_prop_entry_t zb_props_common[], zb_props_tuya[], zb_props_lumi[], zb_props_ptvo[];
-extern const zb_action_entry_t zb_actions_common[], zb_actions_tuya[], zb_actions_lumi[], zb_actions_ptvo[];
+extern const zb_prop_entry_t zb_props_common[], zb_props_tuya[], zb_props_lumi[], zb_props_ptvo[], zb_props_other[];
+extern const zb_action_entry_t zb_actions_common[], zb_actions_tuya[], zb_actions_lumi[], zb_actions_ptvo[], zb_actions_other[];
 
 // options: d->options[key] then description options[key]
 const cJSON *zbh_opt(const zb_device_t *d, const char *key);
