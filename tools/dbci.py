@@ -100,7 +100,7 @@ def check(stage, proot, max_drop):
     return err, st
 
 
-DESC_KEYS = {"d", "v", "e", "p", "a", "b", "r", "o", "multi"}
+DESC_KEYS = {"d", "v", "e", "p", "a", "b", "r", "q", "o", "multi"}
 
 
 def lst(items, limit=200):

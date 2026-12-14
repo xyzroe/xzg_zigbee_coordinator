@@ -5,6 +5,7 @@
 #include <string.h>
 #include "disc_homed.h"
 #include "zb_lib.h"
+#include "zb_handlers.h"
 
 static int fails = 0, checks = 0;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -245,6 +246,26 @@ int main(int argc, char **argv)
     gs = def_str(gen);
     CHECK(strstr(gs, "\"light_1\"") && strstr(gs, "\"light_2\"") && strstr(gs, "/set/status_2\""));
     free(gs);
+    // homed colorCapabilities (0x400A, kept as option colorCapabilities_<ep>): xy + temperature -> color, colorTemperature, colorMode
+    reset();
+    static const uint16_t in3[] = {0x0006, 0x0008, 0x0300};
+    gen = mk("00124b00aabbccde", "bulb", "a", "b", NULL, 3, in3);
+    gs = def_str(gen);
+    CHECK(strstr(gs, "\"light\":[\"level\"]") != NULL);                                         // capabilities not read yet
+    free(gs);
+    gen->options = cJSON_Parse("{\"colorCapabilities_1\":25}");
+    CHECK(zb_generic_color_caps(gen, 1) == 25 && zb_generic_color_caps(gen, 2) == 0);
+    gs = def_str(gen);
+    CHECK(strstr(gs, "\"light\":[\"level\",\"color\",\"colorTemperature\",\"colorMode\"]") != NULL);
+    free(gs);
+    cJSON_Delete(gen->options);
+    gen->options = cJSON_Parse("{\"colorCapabilities_1\":16}");
+    gs = def_str(gen);
+    CHECK(strstr(gs, "\"light\":[\"level\",\"colorTemperature\"]") != NULL);
+    free(gs);
+    cJSON_Delete(gen->options);
+    gen->options = cJSON_Parse("{\"colorCapabilities_1\":255}");                                // invalid: ignored (homed)
+    CHECK(zb_generic_color_caps(gen, 1) == 0);
 
     // ---- 7. device options win over the description; multi-endpoint library description (light on ep 1 + 2)
     reset();
@@ -325,6 +346,36 @@ int main(int argc, char **argv)
     cJSON_AddNumberToObject(plug->state, "energy", 5);
     for (int i = 0; i < 25; i++) { g_ms += 100; zb_disc_homed_tick(); }
     CHECK(g_npub == 2 && !strcmp(g_pub[1].topic, TP)); // new key
+
+    // ---- thermostatProgram (homed special expose: the program keys of the state) and irCode (set by tuyaIRCode)
+    reset();
+    {
+        static const char js[] = "{\"d\":\"t\",\"v\":\"t\",\"e\":[{\"ep\":1,\"x\":[\"thermostat\",\"thermostatProgram\",\"irCode\"]}],"
+            "\"p\":[{\"ep\":1,\"n\":[\"thermostatProgram\",\"tuyaIRCode\"]}],\"a\":[{\"ep\":1,\"n\":[\"thermostatProgram\",\"tuyaIRCode\"]}]}";
+        zb_device_t *t = mk("00124b0000000077", "Thermo", "M", "T", NULL, 0, NULL);
+        int err = 0;
+        t->desc = zb_fmt_desc_parse(js, strlen(js), "M", "T", &err);
+        CHECK(t->desc != NULL);
+        t->lib_state = ZB_LIB_OK;
+        t->state = cJSON_Parse("{\"mondayP1Hour\":6,\"mondayP1Temperature\":21,\"scheduleP2Minute\":0,\"monday\":1,\"irCode\":\"x\"}");
+        cJSON *def = t->desc ? zb_homed_definition(t, "XZG-80") : NULL;
+        const cJSON *bb = cJSON_GetObjectItem(def, "bindings"), *ex = cJSON_GetObjectItem(def, "exposes");
+        bool has_tp = false;
+        for (const cJSON *it = ex ? ex->child : NULL; it; it = it->next) has_tp |= !strcmp(it->valuestring, "thermostatProgram");
+        CHECK(has_tp);
+        CHECK(cJSON_GetObjectItem(bb, "thermostatProgram") == NULL);
+        CHECK(sv2(bb, "mondayP1Hour", "outTopic") && !strcmp(sv2(bb, "mondayP1Hour", "outTopic"), "XZG-80/zigbee/00124b0000000077/set/mondayP1Hour"));
+        CHECK(sv2(bb, "mondayP1Temperature", "outTopic") != NULL);
+        CHECK(sv2(bb, "scheduleP2Minute", "inTopic") && !sv2(bb, "scheduleP2Minute", "outTopic")); // no action of this device sets it
+        CHECK(cJSON_GetObjectItem(bb, "monday") == NULL);
+        CHECK(sv2(bb, "irCode", "outTopic") && !strcmp(sv2(bb, "irCode", "outTopic"), "XZG-80/zigbee/00124b0000000077/set/irCode"));
+        CHECK(sv2(bb, "programType", "outTopic") && sv2(bb, "running", "inTopic") && !sv2(bb, "running", "outTopic"));
+        cJSON_Delete(def);
+        cJSON_Delete(t->state);
+        t->state = NULL;
+        zb_fmt_desc_free(t->desc);
+        t->desc = NULL;
+    }
 
     printf("test_disc_homed: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

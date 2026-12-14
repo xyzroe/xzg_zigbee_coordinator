@@ -60,11 +60,11 @@ static void send_step(iv_ctx_t *c)
         e = a->send_zdo(d->nwk, 0x0004, b, zdo_build_simple(b, d->nwk, c->eps[c->ep_idx]));
         break;
     case ZB_IV_BASIC: {
-        static const uint16_t ids[] = {ZCL_BASIC_MANUF, ZCL_BASIC_MODEL, ZCL_BASIC_POWER, ZCL_BASIC_SW_BUILD};
-        uint8_t z[16];
+        static const uint16_t ids[] = {ZCL_BASIC_MANUF, ZCL_BASIC_MODEL, ZCL_BASIC_POWER, ZCL_BASIC_SW_BUILD, ZCL_BASIC_APP_VER};
+        uint8_t z[24];
         c->basic_tsn = zb_core_tsn();
         // some devices (Xiaomi) reject long reads: after 2 failures ask only for the model
-        size_t n = zclf_build_read(z, sizeof(z), c->basic_tsn, 0, ids, c->retries >= 2 ? 2 : 4);
+        size_t n = zclf_build_read(z, sizeof(z), c->basic_tsn, 0, ids, c->retries >= 2 ? 2 : 5);
         e = zb_core_send_zcl(d, c->basic_ep, ZCL_CLUSTER_BASIC, z, n);
         break;
     }
@@ -221,6 +221,10 @@ static void on_basic_attr(const zcl_attr_t *a, void *arg)
     case ZCL_BASIC_MANUF: zcl_attr_str(a, d->manuf, sizeof(d->manuf)); break;
     case ZCL_BASIC_MODEL: zcl_attr_str(a, d->model, sizeof(d->model)); break;
     case ZCL_BASIC_SW_BUILD: zcl_attr_str(a, d->fw, sizeof(d->fw)); break;
+    case ZCL_BASIC_APP_VER: // homed zigbee.cpp parseAttribute: 8-bit unsigned only (LUMI data point layout, e.g. FP1)
+        if (a->type == 0x20 && zcl_attr_int(a, &v))
+            d->version = (uint8_t)v;
+        break;
     case ZCL_BASIC_POWER:
         // homed zigbee.cpp: 8-bit unsigned/enum value stored raw (bit7 = battery backup)
         if ((a->type == 0x20 || a->type == 0x30) && zcl_attr_int(a, &v))
@@ -230,17 +234,30 @@ static void on_basic_attr(const zcl_attr_t *a, void *arg)
     }
 }
 
+static void on_version_attr(const zcl_attr_t *a, void *arg)
+{
+    if (a->id == ZCL_BASIC_APP_VER)
+        on_basic_attr(a, arg);
+}
+
 bool zb_iv_on_zcl(zb_device_t *d, const zb_evt_t *e)
 {
     // homed parseAttribute: Basic attributes of a not finished device are taken from any read response or report
     // (old LUMI sleepy devices announce modelName on join and do not answer requests afterwards)
-    if (d->interview == ZB_IV_DONE || e->cluster != ZCL_CLUSTER_BASIC)
+    if (e->cluster != ZCL_CLUSTER_BASIC)
         return false;
     zcl_hdr_t h;
     if (!zcl_parse_hdr(e->data, e->len, &h))
         return false;
     if (h.cmd != ZCL_CMD_READ_ATTR_RSP && h.cmd != ZCL_CMD_REPORT_ATTR)
         return false;
+    if (d->interview == ZB_IV_DONE) { // homed takes the application version from any basic report/read response
+        uint8_t ver = d->version;
+        zcl_parse_attrs(h.cmd, e->data + h.hdr_len, e->len - h.hdr_len, on_version_attr, d);
+        if (d->version != ver)
+            zb_core_save(d);
+        return false;
+    }
     zcl_parse_attrs(h.cmd, e->data + h.hdr_len, e->len - h.hdr_len, on_basic_attr, d);
     iv_ctx_t *c = ctx_of(d);
     bool step = c && d->interview == ZB_IV_BASIC;

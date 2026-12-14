@@ -6,6 +6,7 @@
 #include "zb_handlers.h"
 #include "zb_mqtt.h"
 #include "zb_disc.h"
+#include "zb_lib.h"
 #include "../zcl/zb_zcl.h"
 
 static int g_fail, g_pass;
@@ -62,7 +63,7 @@ static int hex(const char *s, uint8_t *out)
 }
 
 // run property `name` on frame `h` (hex) and return the state as compact JSON (static buffer)
-static char g_js[512];
+static char g_js[2048];
 static const char *prop(zb_device_t *d, const char *name, uint16_t cluster, const char *h)
 {
     uint8_t b[128];
@@ -192,6 +193,18 @@ static void test_props_common(void)
     PROP_EQ(d, "power", 0xb04, "18 01 0a 0b 05 29 7b 00", "{\"power\":12.3}");
     PROP_EQ(d, "batteryPercentage", 1, "18 01 0a 21 00 20 5a", "{\"battery\":90}");
     PROP_EQ(d, "humidity", 0x405, "18 01 0a 00 00 21 2a 02", "{\"humidity\":55.4}");
+    // homed ikeaBattery: undivided percentage only for firmware older than 2.4.0 (checkVersion)
+    cJSON_Delete(d->options);
+    d->options = cJSON_Parse("{\"ikeaBattery\":true}");
+    snprintf(d->fw, sizeof(d->fw), "2.3.075");
+    PROP_EQ(d, "batteryPercentage", 1, "18 01 0a 21 00 20 5a", "{\"battery\":90}");
+    snprintf(d->fw, sizeof(d->fw), "2.4.5");
+    PROP_EQ(d, "batteryPercentage", 1, "18 01 0a 21 00 20 5a", "{\"battery\":45}");
+    d->fw[0] = 0;
+    CHECK(zb_fw_version_cmp("24.4.5", "24.0.0") == 1 && zb_fw_version_cmp("2.3.075", "2.4.0") == -1 && zb_fw_version_cmp("2.4", "2.4.0") == 0);
+    CHECK(zb_fw_version_cmp("1.0-beta", "1.0") == 0 && zb_fw_version_cmp("", "0.0.1") == -1 && zb_fw_version_cmp(NULL, "") == 0);
+    cJSON_Delete(d->options);
+    d->options = cJSON_Parse("{\"acPowerDivider\":10,\"battery\":{\"undivided\":true},\"humidityDivider\":10}");
     g_desc_opt = cJSON_Parse("{\"energyDivider\":1000}");
     PROP_EQ(d, "energy", 0x702, "18 01 0a 00 00 25 39 30 00 00 00 00", "{\"energy\":12.345}");
     cJSON_Delete(g_desc_opt);
@@ -224,6 +237,23 @@ static void test_lumi_motion_golden(void)
     CHECK(cJSON_IsFalse(cJSON_GetObjectItem(d->state, "occupancy")));
     CHECK(!zb_handlers_reset_apply(d, k)); // already false
     CHECK(zb_handlers_rx(d, 1, 0x0406, zcl, sizeof(zcl), props) == 1); // next motion is a change again
+    {   // homed checkTransactionId: the same transaction id is not parsed twice; resetOnPowerOff: listed keys -> 0 on "off"
+        zb_device_t d2 = { .ieee = 0x1122334455667788ULL };
+        const char *sp[] = { "status", "power", NULL };
+        static const uint8_t on1[] = { 0x18, 0x21, 0x0a, 0x00, 0x00, 0x10, 0x01 }, off1[] = { 0x18, 0x22, 0x0a, 0x00, 0x00, 0x10, 0x00 };
+        static const uint8_t pw[] = { 0x18, 0x23, 0x0a, 0x0b, 0x05, 0x29, 0x64, 0x00 };
+        d2.options = cJSON_Parse("{\"checkTransactionId\":true,\"resetOnPowerOff\":[\"power\"]}");
+        CHECK(zb_handlers_rx(&d2, 1, 0x0006, on1, sizeof(on1), sp) == 1);
+        cJSON_ReplaceItemInObject(d2.state, "status", cJSON_CreateString("off"));
+        CHECK(zb_handlers_rx(&d2, 1, 0x0006, on1, sizeof(on1), sp) == 0);           // repeated tsn 0x21: dropped
+        CHECK(!strcmp(cJSON_GetObjectItem(d2.state, "status")->valuestring, "off"));
+        CHECK(zb_handlers_rx(&d2, 1, 0x0B04, pw, sizeof(pw), sp) == 1);
+        CHECK(cJSON_GetObjectItem(d2.state, "power")->valuedouble == 100);
+        CHECK(zb_handlers_rx(&d2, 1, 0x0006, off1, sizeof(off1), sp) >= 1);
+        CHECK(cJSON_GetObjectItem(d2.state, "power")->valuedouble == 0);
+        cJSON_Delete(d2.options);
+        cJSON_Delete(d2.state);
+    }
     // restored from flash: still active -> armed by restore
     zb_handlers_reset_forget(d->ieee);
     zb_handlers_reset_restore(d);
@@ -322,6 +352,104 @@ static void test_props_tuya_lumi(void)
     PROP_EQ(d, "lumiButtonAction", 6, "18 01 0a 00 80 20 02", "{\"action\":\"doubleClick\"}");
     PROP_EQ(d, "lumiSwitchAction", 0x12, "18 01 0a 55 00 21 01 00", "{\"action\":\"singleClick\"}");
     PROP_EQ(d, "lumiSwitchAction", 0x12, "18 01 0a 55 00 21 ff 00", "{\"action\":\"release\"}");
+    freedev(d);
+}
+
+// homed properties/tuya.cpp + actions/tuya.cpp: covers, thermostat programs, LED controller, thresholds, IR blaster
+static const char *txhex(int i)
+{
+    int o = 0;
+    for (int k = 0; k < tx_len[i]; k++) o += snprintf(g_tx + o, sizeof(g_tx) - (size_t)o, k == 1 ? "XX" : "%02x", tx_buf[i][k]);
+    snprintf(g_tx + o, sizeof(g_tx) - (size_t)o, "@%04x", tx_cluster[i]);
+    return g_tx;
+}
+static void test_tuya_ext(void)
+{
+    static const uint16_t cl[] = { 0, 6, 8, 0x102, 0xe001, 0xed00, 0xe004, 0xef00 };
+    zb_device_t *d = mkdev(1, cl, 8);
+    const char *r;
+    d->options = cJSON_Parse("{\"operationMode\":{\"enum\":[\"command\",\"event\"]},\"programDataPoints\":[109,110,111,112,113,114,115]}");
+    // cover motor: dp 2 value 30 -> position 70 (100 = closed), dp 3 value 100 -> closed
+    PROP_EQ(d, "tuyaCoverMotor", 0xef00, "09 33 02 00 10 02 02 00 04 00 00 00 1e", "{\"cover\":\"open\",\"position\":70}");
+    PROP_EQ(d, "tuyaCoverMotor", 0xef00, "09 33 02 00 10 03 02 00 04 00 00 00 64", "{\"cover\":\"closed\",\"position\":0}");
+    PROP_EQ(d, "tuyaOperationMode", 6, "18 01 0a 04 80 30 01", "{\"operationMode\":\"event\"}");
+    PROP_EQ(d, "tuyaCoverSwitch", 0x102, "18 01 0a 00 f0 30 02 01 f0 30 00 02 f0 30 01",
+            "{\"event\":\"close\",\"calibration\":true,\"reverse\":true}");
+    PROP_EQ(d, "tuyaButtonScene", 6, "01 05 fd 00 00 03", "{\"scene\":3}");
+    PROP_EQ(d, "tuyaLevel", 8, "18 01 0a 00 f0 21 f4 01", "{\"level\":128}");
+    PROP_EQ(d, "tuyaThreshold", 0xe001, "09 01 e7 01 01 00 0d 03 00 00 fa",
+            "{\"currentThreshold\":13,\"currentProtection\":true,\"voltageHigh\":250,\"voltageProtectionHigh\":false}");
+    // LED controller dp 0x3D: color H=0 S=1000 -> red; white T=500 -> 327 mired
+    PROP_EQ(d, "tuyaLedController", 0xef00, "09 33 02 00 10 3d 00 00 0b 00 01 00 14 00 00 00 03 e8 03 e8", "{\"color\":[255,0,0],\"colorMode\":true}");
+    PROP_EQ(d, "tuyaLedController", 0xef00, "09 33 02 00 10 3d 00 00 09 00 00 00 14 00 03 e8 01 f4", "{\"colorTemperature\":327,\"colorMode\":false}");
+    // holiday program dp 0x70: 6 x (hour, minute, temperature)
+    r = prop(d, "tuyaHolidayThermostatProgram", 0xef00, "09 33 02 00 10 70 00 00 12 06 00 14 08 1e 12 0b 00 14 0c 00 14 11 00 15 16 00 10");
+    CHECK(strstr(r, "\"weekdayP1Hour\":6,\"weekdayP1Minute\":0,\"weekdayP1Temperature\":20,\"weekdayP2Hour\":8,\"weekdayP2Minute\":30") != NULL);
+    CHECK(strstr(r, "\"weekdayP6Temperature\":16}") != NULL);
+    // daily program, default type (4 transitions): dp 109 = monday
+    r = prop(d, "tuyaDailyThermostatProgram", 0xef00, "09 33 02 00 10 6d 00 00 11 01 06 00 00 c8 08 1e 00 aa 11 00 00 d2 16 00 00 b4");
+    CHECK(!strcmp(r, "{\"mondayP1Hour\":6,\"mondayP1Minute\":0,\"mondayP1Temperature\":20,\"mondayP2Hour\":8,\"mondayP2Minute\":30,"
+                     "\"mondayP2Temperature\":17,\"mondayP3Hour\":17,\"mondayP3Minute\":0,\"mondayP3Temperature\":21,"
+                     "\"mondayP4Hour\":22,\"mondayP4Minute\":0,\"mondayP4Temperature\":18}"));
+    PROP_EQ(d, "tuyaDailyThermostatProgram", 0xef00, "09 33 02 00 10 6c 00 00 01 01", "{}"); // dp not in programDataPoints
+    // moes program dp 0x65: temperature byte / 2
+    r = prop(d, "tuyaMoesThermostatProgram", 0xef00, "09 33 02 00 10 65 00 00 24 06 00 28 08 00 2a 12 00 26 16 00 24"
+                                                      " 07 00 28 09 00 2a 12 00 26 16 00 24 07 00 28 09 00 2a 12 00 26 16 00 24");
+    CHECK(strstr(r, "{\"weekdayP1Hour\":6,\"weekdayP1Minute\":0,\"weekdayP1Temperature\":20,") == r);
+    CHECK(strstr(r, "\"sundayP4Temperature\":18}") != NULL);
+
+    // actions
+    ACT_EQ(d, "tuyaOperationMode", "operationMode", "\"event\"", "00XX0204803001@0006/1");
+    ACT_EQ(d, "tuyaOperationMode", "operationMode", "\"bad\"", "ERR0");
+    r = act(d, "tuyaCoverMotor", "cover", "\"open\"");
+    CHECK(!strncmp(r, "01XX00", 6) && !strcmp(r + 10, "0104000100@ef00/1"));
+    r = act(d, "tuyaCoverMotor", "position", "30");
+    CHECK(!strcmp(r + 10, "0202000400000046@ef00/1"));
+    ACT_EQ(d, "tuyaCoverSwitch", "calibration", "true", "00XX0201f03000@0102/1");
+    ACT_EQ(d, "tuyaCoverSwitch", "reverse", "true", "00XX0202f03001@0102/1");
+    ACT_EQ(d, "tuyaLevel", "level", "128", "01XXf0f6016400@0008/1");
+    ACT_EQ(d, "tuyaThreshold", "currentThreshold", "13", "01XXe70101000d@e001/1");
+    ACT_EQ(d, "tuyaThreshold", "voltageProtectionHigh", "true", "ERR0"); // no voltageHigh known yet
+    cJSON_AddNumberToObject(d->state = d->state ? d->state : cJSON_CreateObject(), "voltageHigh", 250);
+    ACT_EQ(d, "tuyaThreshold", "voltageProtectionHigh", "false", "01XXe7030000fa@e001/1");
+    r = act(d, "tuyaLedController", "color", "[255,0,0]");
+    CHECK(!strcmp(r + 10, "3d00000b0001001400000003e803e8@ef00/1"));
+    r = act(d, "tuyaLedController", "colorTemperature", "327");
+    CHECK(!strcmp(r + 10, "3d000009000000140003e801f3@ef00/1"));
+    // holiday: weekdayP1Hour=6 on an empty program -> defaults (i*4 h, 0 min, 21 C)
+    r = act(d, "tuyaHolidayThermostatProgram", "weekdayP1Hour", "6");
+    CHECK(!strcmp(r + 10, "70000012060015040015080015" "0c0015100015140015@ef00/1"));
+    ACT_EQ(d, "tuyaHolidayThermostatProgram", "fooP1Hour", "6", "ERR-1");
+    ACT_EQ(d, "tuyaHolidayThermostatProgram", "weekdayP1Foo", "6", "ERR0"); // served key prefix, bad suffix
+    // the stored value is the base of the next key
+    r = act(d, "tuyaHolidayThermostatProgram", "weekdayP1Minute", "30");
+    CHECK(!strcmp(r + 10, "70000012061e15040015080015" "0c0015100015140015@ef00/1"));
+    // daily default type: monday is dp 109, empty program -> defaults (i*6 h, 21 C)
+    r = act(d, "tuyaDailyThermostatProgram", "mondayP2Temperature", "19.5");
+    CHECK(!strcmp(r + 10, "6d000011010000" "00d2060000c30c0000d2120000d2@ef00/1"));
+    // moes: weekdayP1Hour/Minute are already in the state (6:30, set above)
+    r = act(d, "tuyaMoesThermostatProgram", "weekdayP1Temperature", "22");
+    CHECK(!strcmp(r + 10, "65000024" "061e2c06002a0c002a12002a" "00002a06002a0c002a12002a" "00002a06002a0c002a12002a@ef00/1"));
+    ACT_EQ(d, "tuyaIRLearn", "learn", "true", "01XX007b227374756479223a307d@e004/1");
+
+    // IR: learning transfer (device -> us)
+    tx_n = 0;
+    prop(d, "tuyaIRCode", 0xed00, "01 07 00 01 00 0a 00 00 00 00 00 00 00 04 e0 01 02 00 00");
+    CHECK(tx_n == 2);
+    CHECK(!strcmp(txhex(0), "01XX01000100" "0a00000000000000" "04e0010200" "00@ed00"));
+    CHECK(!strcmp(txhex(1), "01XX02010000000000" "38@ed00"));
+    tx_n = 0;
+    prop(d, "tuyaIRCode", 0xed00, "01 08 03 00 01 00 00 00 00 00 0a 01 02 03 04 05 06 07 08 09 0a 37");
+    CHECK(tx_n == 1 && !strcmp(txhex(0), "01XX040001000000@ed00"));
+    tx_n = 0;
+    PROP_EQ(d, "tuyaIRCode", 0xed00, "01 09 05 01 00", "{\"irCode\":\"AQIDBAUGBwgJCg==\"}");
+    CHECK(tx_n == 1 && !strcmp(txhex(0), "01XX007b227374756479223a317d@e004"));
+    // IR: sending a code (device fetches our message)
+    r = act(d, "tuyaIRCode", "irCode", "\"AbC\"");
+    CHECK(!strcmp(r, "01XX00" "0000" "51000000" "00000000" "04e001020000@ed00/1"));
+    tx_n = 0;
+    prop(d, "tuyaIRCode", 0xed00, "01 0a 02 01 00 00 00 00 00 38");
+    CHECK(tx_n == 1 && !strncmp(txhex(0), "01XX030001000000000038" "7b2264656c6179223a3330302c", 48));
     freedev(d);
 }
 
@@ -611,6 +739,319 @@ static void test_generic_table(void)
     freedev(d);
 }
 
+// stage 3: switchMode and LUMI (homed properties/lumi.cpp, actions/lumi.cpp, common EnumProperty/EnumAction)
+static void test_lumi_ext(void)
+{
+    static const uint16_t cl[] = { 0, 7, 0x0D, 0x0C, 0x12, 0x13, 0x101, 0xFCC0 };
+    zb_device_t *d = mkdev(1, cl, 8);
+    d->options = cJSON_Parse("{\"switchMode\":{\"enum\":[\"control\",\"decoupled\"]},\"operationMode\":{\"enum\":[\"command\",\"event\"]},"
+                             "\"indicatorMode\":{\"enum\":{\"0\":\"normal\",\"1\":\"reverse\"}},\"language\":{\"enum\":[\"chinese\",\"english\"]},"
+                             "\"fanMode\":{\"enum\":[\"low\",\"medium\",\"high\",\"auto\"]},\"systemMode\":{\"enum\":[\"off\",\"heat\",\"cool\",\"fan\"]},"
+                             "\"sensitivityMode\":{\"enum\":[\"low\",\"medium\",\"high\"]},\"event\":{\"enum\":[\"enter\",\"leave\"]}}");
+    // switchMode (switch configuration 0x0010)
+    PROP_EQ(d, "switchMode", 7, "18 01 0a 10 00 30 01", "{\"switchMode\":\"decoupled\"}");
+    ACT_EQ(d, "switchMode", "switchMode", "\"decoupled\"", "00XX02100030" "01@0007/1");
+    ACT_EQ(d, "switchMode", "switchMode", "\"nope\"", "ERR0");
+    // LUMI enum actions: uint8 on 0xFCC0, manufacturer 0x115F
+    ACT_EQ(d, "lumiSwitchMode", "switchMode", "\"control\"", "045f11XX0200022000@fcc0/1");
+    ACT_EQ(d, "lumiOperationMode", "operationMode", "\"event\"", "045f11XX0209002001@fcc0/1");
+    ACT_EQ(d, "lumiIndicatorMode", "indicatorMode", "\"reverse\"", "045f11XX02f0002001@fcc0/1");
+    ACT_EQ(d, "lumiLanguage", "language", "\"english\"", "045f11XX0210022001@fcc0/1");
+    // lumiData: switchMode / indicatorMode / statusMemory as plain attributes of 0xFCC0
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 00 02 20 01 f0 00 20 01 01 02 10 01", "{\"switchMode\":\"decoupled\",\"indicatorMode\":\"reverse\",\"statusMemory\":true}");
+    // cover: analog output float 25.0, inverted -> 75
+    PROP_EQ(d, "lumiCover", 0x0D, "18 01 0a 55 00 39 00 00 c8 41", "{\"cover\":\"open\",\"position\":25}");
+    cJSON_AddBoolToObject(d->options, "invertCover", true);
+    PROP_EQ(d, "lumiCover", 0x0D, "18 01 0a 55 00 39 00 00 c8 41", "{\"cover\":\"open\",\"position\":75}");
+    PROP_EQ(d, "lumiCover", 0x0D, "18 01 0a 55 00 39 00 00 c8 42", "{\"cover\":\"closed\",\"position\":0}"); // 100.0f inverted
+    ACT_EQ(d, "lumiCoverStop", "cover", "\"stop\"", "00XX0255002102" "00@0013/1");
+    ACT_EQ(d, "lumiCoverStop", "cover", "\"open\"", "ERR0");
+    // dimmer / cube
+    PROP_EQ(d, "lumiDimmerAction", 0xFCC0, "1c 5f 11 01 0a 33 02 39 00 00 20 c1", "{\"action\":\"rotateLeft\"}");
+    PROP_EQ(d, "lumiDimmerAction", 0xFCC0, "1c 5f 11 01 0a 3a 02 20 03", "{\"action\":\"stop\"}");
+    PROP_EQ(d, "lumiCubeRotation", 0x0C, "18 01 0a 55 00 39 00 00 b4 42", "{\"action\":\"rotateRight\"}");
+    PROP_EQ(d, "lumiCubeMovement", 0x12, "18 01 0a 55 00 21 00 00", "{\"action\":\"shake\"}");
+    PROP_EQ(d, "lumiCubeMovement", 0x12, "18 01 0a 55 00 21 03 01", "{\"action\":\"slide\"}");
+    PROP_EQ(d, "lumiCubeMovement", 0x12, "18 01 0a 55 00 21 41 00", "{\"action\":\"drop\"}");
+    // vibration: event + accelerometer (x=0, y=0, z=1000 -> 0/0/90)
+    PROP_EQ(d, "lumiVibration", 0x101, "18 01 0a 55 00 21 01 00", "{\"event\":\"vibration\",\"vibration\":true}");
+    PROP_EQ(d, "lumiVibration", 0x101, "18 01 0a 08 05 25 00 00 00 00 e8 03", "{\"xAngle\":0,\"yAngle\":0,\"zAngle\":90}");
+    ACT_EQ(d, "lumiVibrationSensitivity", "sensitivityMode", "\"medium\"", "045f11XX020dff200b@0000/1");
+    // basic status memory: two octet strings to 0xFFF0
+    ACT_EQ(d, "lumiBasicStatusMemory", "statusMemory", "true", "045f11XX02f0ff4109aa8005d14707011001@0000/1");
+    CHECK(tx_n == 2 && tx_len[1] == 5 + 3 + 8 && tx_buf[1][14] == 0x08);
+    strcpy(d->model, "lumi.switch.n1aeu1");
+    PROP_EQ(d, "lumiData", 0, "18 01 0a f0 ff 41 07 aa 80 03 d3 07 0a 01", "{\"statusMemory\":false}");
+
+    // presence sensor FP1 (lumi.motion.ac01)
+    strcpy(d->model, "lumi.motion.ac01");
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 42 01 20 01 43 01 20 01 0c 01 20 02", "{\"occupancy\":false,\"event\":\"leave\",\"sensitivityMode\":\"high\"}");
+    ACT_EQ(d, "lumiPresenceSensor", "sensitivityMode", "\"medium\"", "045f11XX020c012001@fcc0/1");
+    // basic 0xFF02 struct (old LUMI sensors): voltage = 3rd item (2 + type/bool + type -> offset 5), 2925 mV = 50 %
+    PROP_EQ(d, "lumiData", 0x0000, "18 01 0a 02 ff 4c 06 00 10 01 21 6d 0b 21 a8 01 24 00 00 00 00 00 21 3c 00 20 50",
+            "{\"battery\":50}");
+    // 0x0066: event below application version 50, sensitivity from 50 (homed version())
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 66 00 20 01", "{\"event\":\"leave\",\"occupancy\":false}");
+    d->version = 54;
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 66 00 20 01", "{\"sensitivityMode\":\"medium\"}");
+    d->version = 0;
+    ACT_EQ(d, "lumiPresenceSensor", "resetPresence", "true", "045f11XX0257012001@fcc0/1");
+    ACT_EQ(d, "lumiPresenceSensor", "resetPresence", "false", "ERR0");
+
+    // electric thermostat S2 (lumi.airrtc.pcacn2): 0x024F = target 22.00, temp 21.50, fan low, heat
+    strcpy(d->model, "lumi.airrtc.pcacn2");
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 4f 02 27 ff ff 0f 10 66 08 98 08", "{\"targetTemperature\":22,\"temperature\":21.5,\"fanMode\":\"low\",\"operationMode\":\"heat\",\"systemMode\":\"heat\"}");
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 4f 02 27 ff ff ff 00 ff ff ff ff", "{\"systemMode\":\"off\"}");
+    ACT_EQ(d, "lumiElectricThermostat", "targetTemperature", "22", "045f11XX024f0227ffffffffffff9808@fcc0/1");
+    ACT_EQ(d, "lumiElectricThermostat", "systemMode", "\"cool\"", "045f11XX024f0227fffffff1ffffffff@fcc0/1");
+    ACT_EQ(d, "lumiElectricThermostat", "fanMode", "\"high\"", "045f11XX024f0227ffff2fffffffffff@fcc0/1");
+    cJSON_AddBoolToObject(d->state = d->state ? d->state : cJSON_CreateObject(), "floor", true);
+    ACT_EQ(d, "lumiElectricThermostat", "systemMode", "\"off\"", "045f11XX024f0227ffffff08ffffffff@fcc0/1");
+
+    // thermostat program 0x0276: Monday+Sunday, P1 06:30 21.5, others 0
+    uint8_t pr[26] = { 0x04, 0x82, 0x01, 0x86, 0, 0, 0x08, 0x66 };
+    char h[200] = "1c 5f 11 01 0a 76 02 41 1a";
+    for (int i = 0; i < 26; i++) snprintf(h + strlen(h), sizeof(h) - strlen(h), " %02x", pr[i]);
+    const char *r = prop(d, "lumiData", 0xFCC0, h);
+    CHECK(strstr(r, "\"scheduleMonday\":true,\"scheduleTuesday\":false") && strstr(r, "\"scheduleSunday\":true") &&
+          strstr(r, "\"scheduleP1Hour\":6,\"scheduleP1Minute\":30,\"scheduleP1Temperature\":21.5"));
+    cJSON_Delete(d->state);
+    d->state = cJSON_Parse(r);
+    ACT_EQ(d, "lumiThermostatProgram", "scheduleP1Temperature", "22", "045f11XX0276024" "11a0482018600000898000000000000000000000000000000000000@fcc0/1");
+    ACT_EQ(d, "lumiThermostatProgram", "scheduleTuesday", "true", "045f11XX0276024" "11a0486018600000898000000000000000000000000000000000000@fcc0/1");
+
+    // pet feeder
+    strcpy(d->model, "aqara.feeder.acn001");
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a f1 ff 41 0a 00 02 05 0d 68 00 55 02 00 03", "{\"portionsPerDay\":3}");
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a f1 ff 41 09 00 02 05 04 16 00 55 01 01", "{\"childLock\":true}");
+    ACT_EQ(d, "lumiPetFeeder", "feed", "true", "045f11XX02f1ff410900020004150055" "0101@fcc0/1");
+    ACT_EQ(d, "lumiPetFeeder", "servingSize", "2", "045f11XX02f1ff410c0002010e5c00550400000002@fcc0/1");
+
+    // radiator E1: external temperature 21.5 -> float 2150 BE after the sensor id, header checksum 512 - sum
+    strcpy(d->model, "lumi.airrtc.agl001");
+    r = act(d, "lumiRadiatorThermostat", "externalTemperature", "21.5");
+    CHECK(strstr(r, "045f11XX02f2ff4119aa711344127c0541" "10" "00158d000ab7156d" "00010055" "45066000@fcc0/1") != NULL);
+    CHECK(cJSON_GetObjectItem(d->state, "externalTemperature") && cJSON_GetObjectItem(d->state, "externalTemperature")->valuedouble == 21.5);
+    r = act(d, "lumiRadiatorThermostat", "sensorType", "\"internal\"");
+    CHECK(tx_n == 2 && strstr(r, "aa711d44127204411a") && strstr(r, "3d050012" "4b0012345678" "000000000000000000000000@fcc0/1"));
+    freedev(d);
+}
+
+static void test_ptvo(void)
+{
+    static const uint16_t cl[] = { 0, 6, 0x0C, 0x12, 0x14 };
+    zb_device_t *d = mkdev(1, cl, 5);
+    d->options = cJSON_Parse("{\"action\":{\"enum\":[\"release\",\"single\",\"double\"]},\"countDivider\":10}");
+    PROP_EQ(d, "ptvoChangePattern", 6, "18 01 0a 00 00 10 01", "{\"changePattern\":true}");
+    PROP_EQ(d, "ptvoWaterLeak", 6, "18 01 0a 00 00 10 00", "{\"waterLeak\":false}");
+    PROP_EQ(d, "ptvoSwitchAction", 0x12, "18 01 0a 55 00 21 01 00", "{\"action\":\"on\"}");
+    PROP_EQ(d, "ptvoButtonAction", 0x12, "18 01 0a 55 00 21 02 00", "{\"action\":\"double\"}");
+    PROP_EQ(d, "ptvoCount", 0x0C, "18 01 0a 55 00 39 00 00 c8 42", "{\"count\":10}"); // 100.0 / countDivider
+    PROP_EQ(d, "ptvoTemperature", 0x0C, "18 01 0a 55 00 39 00 00 c8 41", "{\"temperature\":25}"); // alone: no id check
+    PROP_EQ(d, "ptvoSerialData", 0x14, "18 01 0a 0e 00 42 03 01 ab ff", "{\"data\":\"01:ab:ff\"}");
+    // two analog inputs on one endpoint: value buffered until description "C,..." / "ppm,..."
+    const char *props[] = { "ptvoTemperature", "ptvoCO2", NULL };
+    cJSON_Delete(d->state); d->state = NULL;
+    zb_handlers_rx(d, 1, 0x0C, (const uint8_t *)"\x18\x01\x0a\x55\x00\x39\x00\x00\xc8\x41", 10, props);
+    CHECK(!cJSON_GetObjectItem(d->state, "temperature") && !cJSON_GetObjectItem(d->state, "co2"));
+    zb_handlers_rx(d, 1, 0x0C, (const uint8_t *)"\x18\x02\x0a\x1c\x00\x42\x04\x43\x2c\x31\x30", 11, props);
+    CHECK(cJSON_GetObjectItem(d->state, "temperature") && cJSON_GetObjectItem(d->state, "temperature")->valuedouble == 25);
+    CHECK(!cJSON_GetObjectItem(d->state, "co2"));
+    // actions
+    ACT_EQ(d, "ptvoChangePattern", "changePattern", "true", "01XX01@0006/1");
+    ACT_EQ(d, "ptvoCount", "count", "5", "00XX0255003900004842@000c/1"); // 5 * 10 = 50.0f
+    ACT_EQ(d, "ptvoSerialData", "data", "\"01:ab\"", "00XX020e0042030201ab@0014/1");
+    ACT_EQ(d, "ptvoSerialData", "data", "\"\"", "ERR0");
+    freedev(d);
+}
+
+static void test_other_vendors(void)
+{
+    static const uint16_t cl[] = { 0, 5, 6, 0x0409, 0x040A, 0x0500, 0xFC03, 0xFC11 };
+    zb_device_t *d = mkdev(1, cl, 8);
+    d->options = cJSON_Parse("{\"sensorType\":{\"enum\":[\"internal\",\"external\",\"floor\"]},\"switchMode\":{\"enum\":[\"single\",\"double\"]},"
+                             "\"switchType\":{\"enum\":[\"rocker\",\"button\"]},\"powerMode\":{\"enum\":[\"low\",\"medium\"]}}");
+    // Byun: IAS zone status 0x0021 -> alarm, vendor cluster attribute 0 == 0 -> clear
+    PROP_EQ(d, "byunGasSensor", 0x0500, "19 01 00 21 00 00 00 00", "{\"gas\":true}");
+    PROP_EQ(d, "byunGasSensor", 0x0500, "19 01 00 01 00 00 00 00", "{}");
+    PROP_EQ(d, "byunGasSensor", 0x040A, "18 01 0a 00 00 29 00 00", "{\"gas\":false}");
+    PROP_EQ(d, "byunSmokeSensor", 0x0409, "18 01 0a 00 00 21 05 00", "{}");
+    PROP_EQ(d, "byunSmokeSensor", 0x0409, "18 01 0a 00 00 21 00 00", "{\"smoke\":false}");
+    // IKEA arrows / on-off / motion
+    PROP_EQ(d, "ikeaArrowAction", 5, "05 7c 11 01 07 01 0d 00", "{\"action\":\"leftClick\"}");
+    PROP_EQ(d, "ikeaArrowAction", 5, "05 7c 11 01 07 02 0d 00", "{}");
+    PROP_EQ(d, "ikeaArrowAction", 5, "05 7c 11 01 08 00 0d 00", "{\"action\":\"rightHold\"}");
+    PROP_EQ(d, "ikeaArrowAction", 5, "05 7c 11 01 09 00 00", "{\"action\":\"rightRelease\"}");
+    PROP_EQ(d, "ikeaArrowAction", 5, "05 7c 11 01 09 00 00", "{}");
+    PROP_EQ(d, "ikeaStatusAction", 6, "01 01 01", "{}"); // within 1 s after the arrow release
+    uint64_t ie; char k[40];
+    zb_handlers_reset_due(5000, &ie, k, sizeof(k));
+    PROP_EQ(d, "ikeaStatusAction", 6, "01 01 01", "{\"action\":\"on\"}");
+    const char *occ[] = { "ikeaOccupancy", NULL };
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x01\x01\x42\x00\x32\x00\x00\x00", 8, occ); // on time 5.0 s
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItem(d->state, "occupancy")));
+    CHECK(zb_handlers_reset_due(9999, &ie, k, sizeof(k)) == 0);
+    CHECK(zb_handlers_reset_due(10001, &ie, k, sizeof(k)) == 1 && !strcmp(k, "occupancy"));
+    CHECK(zb_handlers_reset_apply(d, k) && cJSON_IsFalse(cJSON_GetObjectItem(d->state, "occupancy")));
+    // Sonoff
+    PROP_EQ(d, "sonoffAlarm", 0xFC11, "09 01 0f 04 01", "{\"alarm\":true}");
+    ACT_EQ(d, "sonoffAlarm", "alarm", "false", "01XX0f01@fc11/1");
+    PROP_EQ(d, "sonoffThermostat", 0xFC11, "18 01 0a 1e 60 48 20 08 00 01 01 00 01 03 02 d2 04", "{\"sensorType\":\"floor\",\"externalTemperature\":12.34}");
+    PROP_EQ(d, "sonoffThermostat", 0xFC11, "18 01 0a 1f 60 4c 02 00 29 ec ff 29 32 00 31 60 29 c4 09",
+            "{\"hysteresisLow\":-0.2,\"hysteresisHigh\":0.5,\"floorTemperature\":25}");
+    PROP_EQ(d, "sonoffThermostat", 0xFC11, "09 01 13 01 00 00 02 02 01 68 01 d0 07 b0 04 34 08",
+            "{\"mondayP1Hour\":6,\"mondayP1Minute\":0,\"mondayP1Temperature\":20,\"mondayP2Hour\":20,\"mondayP2Minute\":0,\"mondayP2Temperature\":21}");
+    ACT_EQ(d, "sonoffThermostat", "externalTemperature", "21.5", "00XX021e60482008000101000103006608@fc11/1");
+    ACT_EQ(d, "sonoffThermostat", "hysteresisHigh", "1", "00XX021f604c020029ecff296400@fc11/1");
+    ACT_EQ(d, "sonoffThermostatProgram", "sundayP1Temperature", "22", "01XX13010100060101" "00009808" "f0003408e0013408d0023408c0033408b0043408@fc11/1");
+    CHECK(tx_n == 2 && tx_len[1] == 6 && tx_buf[1][2] == 0x13);
+    PROP_EQ(d, "sonoffThreshold", 0xFC11, "18 01 0a 03 70 42 09 04 07 01 00 00 10 27 00 00",
+            "{\"currentHigh\":10,\"currentProtectionLow\":false,\"voltageProtectionHigh\":false,\"voltageProtectionLow\":false,\"powerProtectionLow\":false}");
+    cJSON_Delete(d->state); d->state = cJSON_Parse("{\"voltageHigh\":250,\"voltageProtectionHigh\":true,\"powerHigh\":3500}");
+    ACT_EQ(d, "sonoffThreshold", "currentHigh", "16", "00XX0203704211040f010101803e000090d00300e0673500@fc11/1");
+    // Yandex
+    PROP_EQ(d, "yandexSettings", 0xFC03, "1c 0a 14 01 0a 01 00 30 01 03 00 30 05 05 00 10 00 07 00 10 01",
+            "{\"switchMode\":\"double\",\"powerMode\":\"full\",\"indicator\":true,\"interlock\":true}");
+    ACT_EQ(d, "yandexSwitchSettings", "switchType", "\"button\"", "050a14XX0201@fc03/1");
+    ACT_EQ(d, "yandexCommonSettings", "interlock", "true", "050a14XX0701@fc03/1");
+    ACT_EQ(d, "yandexCommonSettings", "powerMode", "\"medium\"", "050a14XX0301@fc03/1");
+    ACT_EQ(d, "yandexCommonSettings", "indicator", "true", "040a14XX0205001000@fc03/1");
+    freedev(d);
+}
+
+static void test_common_ext(void)
+{
+    static const uint16_t cl[] = { 0, 0x0201, 0x0202, 0x0204, 0x0500, 0x0501, 0x0502 };
+    zb_device_t *d = mkdev(1, cl, 7);
+    d->options = cJSON_Parse("{\"fanMode\":{\"enum\":[\"off\",\"low\",\"medium\"]},\"displayMode\":{\"enum\":[\"celsius\",\"fahrenheit\"]},"
+                             "\"sirenMode\":{\"enum\":[\"stop\",\"burglar\",\"fire\"]},\"sirenLevel\":{\"enum\":[\"low\",\"medium\",\"high\"]},"
+                             "\"strobeLevel\":{\"enum\":[\"low\",\"medium\"]},\"programTransitions\":2}");
+    PROP_EQ(d, "fanMode", 0x0202, "18 01 0a 00 00 30 02", "{\"fanMode\":\"medium\"}");
+    ACT_EQ(d, "fanMode", "fanMode", "\"low\"", "00XX0200003001@0202/1");
+    PROP_EQ(d, "displayMode", 0x0204, "18 01 0a 00 00 30 01", "{\"displayMode\":\"fahrenheit\"}");
+    ACT_EQ(d, "displayMode", "displayMode", "\"celsius\"", "00XX0200003000@0204/1");
+    // IAS ACE
+    PROP_EQ(d, "iasContolAction", 0x0501, "01 01 00 03 00 00", "{\"action\":\"armAllZones\"}");
+    PROP_EQ(d, "iasContolAction", 0x0501, "01 01 04", "{\"action\":\"panic\"}");
+    // IAS zone alarm bit: alarm 1, option iasAlarm2 -> alarm 2
+    PROP_EQ(d, "iasContact", 0x0500, "19 01 00 02 00 00 00 00", "{\"contact\":false,\"tamper\":false,\"batteryLow\":false}");
+    cJSON_AddBoolToObject(d->options, "iasAlarm2", true);
+    PROP_EQ(d, "iasContact", 0x0500, "19 01 00 02 00 00 00 00", "{\"contact\":true,\"tamper\":false,\"batteryLow\":false}");
+    // IAS WD warning: fire + strobe, defaults for the rest; sirenMode/strobe reset after duration
+    uint64_t ie; char k[40];
+    while (zb_handlers_reset_due(1000, &ie, k, sizeof(k))) {}
+    ACT_EQ(d, "iasWarning", "sirenMode", "\"fire\"", "01XX0020050032" "00@0502/1");
+    ACT_EQ(d, "iasWarning", "strobe", "true", "01XX0024050032" "00@0502/1");
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "sirenMode")->valuestring, "fire") && cJSON_GetObjectItem(d->state, "duration")->valuedouble == 5);
+    int n = 0;
+    while (zb_handlers_reset_due(1000 + 6000, &ie, k, sizeof(k))) n += zb_handlers_reset_apply(d, k);
+    CHECK(n == 2 && !strcmp(cJSON_GetObjectItem(d->state, "sirenMode")->valuestring, "stop") && cJSON_IsFalse(cJSON_GetObjectItem(d->state, "strobe")));
+    // thermostat weekly schedule
+    PROP_EQ(d, "thermostat", 0x0201, "09 01 00 02 02 01 68 01 d0 07 b0 04 34 08",
+            "{\"mondayP1Hour\":6,\"mondayP1Minute\":0,\"mondayP1Temperature\":20,\"mondayP2Hour\":20,\"mondayP2Minute\":0,\"mondayP2Temperature\":21}");
+    ACT_EQ(d, "thermostatProgram", "mondayP2Temperature", "18.5", "01XX0102020100003408f0003a07@0201/1");
+    freedev(d);
+}
+
+static void test_lumi_hold(void)
+{
+    static const uint16_t cl[] = { 0, 6 };
+    zb_device_t *d = mkdev(1, cl, 2);
+    const char *props[] = { "lumiButtonAction", NULL };
+    uint64_t ie; char k[40];
+    while (zb_handlers_reset_due(20000, &ie, k, sizeof(k))) {}
+    // without actionResetTimeout: press does nothing, release (1) = singleClick
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x01\x0a\x00\x00\x10\x00", 7, props);
+    CHECK(!zb_handlers_reset_due(99999, &ie, k, sizeof(k)));
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x02\x0a\x00\x00\x10\x01", 7, props);
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "action")->valuestring, "singleClick"));
+    d->options = cJSON_Parse("{\"actionResetTimeout\":1}");
+    while (zb_handlers_reset_due(20000, &ie, k, sizeof(k))) {}
+    // press, then click within the timeout: no hold
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x03\x0a\x00\x00\x10\x00", 7, props);
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x04\x0a\x00\x80\x20\x02", 7, props);
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "action")->valuestring, "doubleClick"));
+    CHECK(!zb_handlers_reset_due(22000, &ie, k, sizeof(k)));
+    // press and keep: hold after 1 s, then release
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x05\x0a\x00\x00\x10\x00", 7, props);
+    CHECK(!zb_handlers_reset_due(22500, &ie, k, sizeof(k)));
+    CHECK(zb_handlers_reset_due(23100, &ie, k, sizeof(k)) == 1 && !strcmp(k, "action") && zb_handlers_reset_apply(d, k));
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "action")->valuestring, "hold"));
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x06\x0a\x00\x00\x10\x01", 7, props);
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "action")->valuestring, "release"));
+    freedev(d);
+}
+
+// homed PropertiesCustom / ActionsCustom from options customAttributes / customCommands
+static void test_custom(void)
+{
+    static const uint16_t cl[] = { 0x0000, 0xFC00, 0x0201 };
+    zb_device_t *d = mkdev(2, cl, 3);
+    d->options = cJSON_Parse("{\"customAttributes\":{"
+        "\"temp\":{\"clusterId\":64512,\"attributeId\":1,\"dataType\":41,\"type\":\"value\",\"divider\":10,\"offset\":1,\"action\":true},"
+        "\"mode\":{\"clusterId\":64512,\"attributeId\":2,\"dataType\":48,\"type\":\"enum\",\"offset\":1,\"action\":true,\"manufacturerCode\":4447},"
+        "\"lock\":{\"clusterId\":64512,\"attributeId\":3,\"dataType\":16,\"type\":\"bool\",\"action\":true},"
+        "\"start\":{\"clusterId\":64512,\"attributeId\":4,\"dataType\":35,\"type\":\"time\",\"action\":true},"
+        "\"power\":{\"clusterId\":64512,\"attributeId\":5,\"dataType\":57,\"type\":\"value\"},"
+        "\"label\":{\"clusterId\":64512,\"attributeId\":6,\"dataType\":66,\"type\":\"string\"}},"
+        "\"customAttributes_2\":{\"temp\":{\"clusterId\":64512,\"attributeId\":7,\"dataType\":32,\"type\":\"value\"}},"
+        "\"customCommands\":{\"scene\":{\"clusterId\":64512,\"action\":true}},"
+        "\"mode\":{\"enum\":[\"off\",\"auto\",\"heat\"]},\"scene\":{\"enum\":[\"a\",\"b\",\"c\"]},\"multiEp\":false}");
+    uint8_t b[96];
+    // report: temp int16 -25 -> -2.5 + 1, mode 1 + offset 1 -> "heat", lock true, start 3660 s, power 1.5f
+    int n = hex("18 01 0a 0100 29 e7ff 0200 30 01 0300 10 01 0400 23 4c0e0000 0500 39 0000c03f 0600 42 03 6b6974", b);
+    CHECK(zb_handlers_rx(d, 1, 0xFC00, b, (uint16_t)n, NULL) > 0);
+    char *s = cJSON_PrintUnformatted(d->state);
+    CHECK(!strcmp(s, "{\"temp\":-1.5,\"mode\":\"heat\",\"lock\":true,\"start\":\"01:01\",\"power\":1.5,\"label\":\"kit\"}"));
+    if (strcmp(s, "{\"temp\":-1.5,\"mode\":\"heat\",\"lock\":true,\"start\":\"01:01\",\"power\":1.5,\"label\":\"kit\"}")) printf("custom: %s\n", s);
+    free(s);
+    // endpoint 2 has its own definition (customAttributes_2 wins)
+    n = hex("18 02 0a 0700 20 2a", b);
+    cJSON_Delete(d->state);
+    d->state = NULL;
+    CHECK(zb_handlers_rx(d, 2, 0xFC00, b, (uint16_t)n, NULL) == 1 && cJSON_GetObjectItem(d->state, "temp")->valuedouble == 42);
+    // cluster specific command -> enum label of the command id
+    n = hex("11 03 01", b);
+    CHECK(zb_handlers_rx(d, 1, 0xFC00, b, (uint16_t)n, NULL) == 1 && !strcmp(cJSON_GetObjectItem(d->state, "scene")->valuestring, "b"));
+    // actions
+    ACT_EQ(d, "none", "temp", "-1.5", "00XX02010029e7ff@fc00/1");
+    ACT_EQ(d, "none", "mode", "\"heat\"", "045f11XX0202003001@fc00/1");
+    ACT_EQ(d, "none", "lock", "true", "00XX0203001001@fc00/1");
+    ACT_EQ(d, "none", "start", "\"01:01\"", "00XX020400234c0e0000@fc00/1");
+    ACT_EQ(d, "none", "scene", "\"c\"", "01XX02@fc00/1");
+    ACT_EQ(d, "none", "power", "1", "ERR-1"); // no action flag
+    freedev(d);
+}
+
+// homed "multiple" lumiData (endpointId array): per-endpoint instance parses switchMode only, as "switchMode_<ep>"
+static void test_lumi_multiple(void)
+{
+    static const uint16_t cl[] = { 0x0000, 0x0006, 0xFCC0 };
+    zb_device_t *d = mkdev(2, cl, 3);
+    d->ep[1].n_in = 2; // FCC0 on endpoint 1 only
+    snprintf(d->model, sizeof(d->model), "lumi.switch.b2nc01");
+    d->options = cJSON_Parse("{\"switchMode\":{\"enum\":[\"decoupled\",\"relay\"]},\"indicatorMode\":{\"enum\":[\"default\",\"inverted\"]}}");
+    static zb_lib_ref_t p[] = { { 1, "lumiData" }, { 1, "status" }, { 1, "lumiData" }, { 2, "status" }, { 2, "lumiData" } };
+    static zb_desc_t ds;
+    ds.multi = true; ds.n_prop = 5; ds.prop = p;
+    d->desc = &ds;
+    const char *e1[] = { "lumiData", "status", "lumiData", NULL }, *e2[] = { "status", "lumiData", NULL };
+    uint8_t b[64];
+    int n = hex("1c 5f 11 01 0a 00 02 20 01 f0 00 20 01", b);
+    zb_handlers_rx(d, 1, 0xFCC0, b, (uint16_t)n, e1);
+    char *s = cJSON_PrintUnformatted(d->state);
+    CHECK(!strcmp(s, "{\"switchMode_1\":\"relay\",\"indicatorMode\":\"inverted\"}"));
+    if (strcmp(s, "{\"switchMode_1\":\"relay\",\"indicatorMode\":\"inverted\"}")) printf("multiple: %s\n", s);
+    free(s);
+    // endpoint 2: the multiple instance only (indicatorMode ignored)
+    n = hex("1c 5f 11 02 0a 00 02 20 00 f0 00 20 00", b);
+    zb_handlers_rx(d, 2, 0xFCC0, b, (uint16_t)n, e2);
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "switchMode_2")->valuestring, "decoupled"));
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "indicatorMode")->valuestring, "inverted"));
+    d->desc = NULL;
+    freedev(d);
+}
+
 int main(void)
 {
     zb_handlers_set_tx(mock_tx);
@@ -621,6 +1062,14 @@ int main(void)
     test_zcl_readrsp();
     test_props_common();
     test_props_tuya_lumi();
+    test_tuya_ext();
+    test_lumi_ext();
+    test_ptvo();
+    test_other_vendors();
+    test_common_ext();
+    test_lumi_hold();
+    test_custom();
+    test_lumi_multiple();
     test_actions();
     test_dispatch();
     test_generic_table();

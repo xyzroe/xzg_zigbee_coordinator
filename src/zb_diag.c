@@ -376,16 +376,7 @@ void zb_diag_cmd(const cJSON *j)
         uint8_t b[32];
         uint16_t n;
         if (cJSON_IsNumber(grp)) {
-            uint8_t *p = b;
-            for (int k = 0; k < 8; k++)
-                *p++ = d->ieee >> (8 * k);
-            *p++ = ep;
-            *p++ = cl;
-            *p++ = cl >> 8;
-            *p++ = 1;
-            *p++ = grp->valueint;
-            *p++ = grp->valueint >> 8;
-            n = p - b;
+            n = zdo_build_bind_group(b, d->ieee, ep, cl, (uint16_t)grp->valueint);
         } else {
             uint64_t di = 0;
             zb_adapter_info_t in;

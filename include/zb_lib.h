@@ -37,9 +37,11 @@
 #define ZB_LIB_MAX_REF   64  // entries in each of exp/prop/act
 #define ZB_LIB_MAX_BIND  32
 #define ZB_LIB_MAX_REP   48
+#define ZB_LIB_MAX_POLL  16
 
 typedef struct { uint8_t ep; char name[ZB_LIB_NAME_MAX + 1]; } zb_lib_ref_t;       // (ep, name)
 typedef struct { uint8_t ep; uint16_t c; } zb_lib_bind_t;                         // binding
+typedef struct { uint8_t ep; uint16_t c, a; } zb_lib_poll_t;                     // poll: read attribute (homed PollObject)
 typedef struct { uint8_t ep; uint16_t c, a; uint8_t t; uint16_t min, max; int32_t ch; } zb_lib_rep_t; // reporting
 
 // Parsed description of one manufacturer+model pair (shared per hash, refcounted).
@@ -54,9 +56,11 @@ typedef struct zb_desc {
   uint16_t n_bind, n_rep;
   zb_lib_bind_t *bind;            // "b"
   zb_lib_rep_t *rep;              // "r"
+  uint16_t n_poll;
+  zb_lib_poll_t *poll;            // "q" (homed polls, read on setup and every pollInterval)
   cJSON *options;                 // "o" (kept as-is, NULL when absent)
-  uint16_t trunc;                 // bit 0..4: exp/prop/act/bind/rep had more items than the limit
-  uint16_t bad;                   // bit 0..4: an item of that list was dropped (bad shape/long name)
+  uint16_t trunc;                 // bit 0..5: exp/prop/act/bind/rep/poll had more items than the limit
+  uint16_t bad;                   // bit 0..5: an item of that list was dropped (bad shape/long name)
 } zb_desc_t;
 
 enum { ZB_FMT_OK = 0, ZB_FMT_E_ARG, ZB_FMT_E_JSON, ZB_FMT_E_SCHEMA, ZB_FMT_E_MISMATCH, ZB_FMT_E_NOMEM };

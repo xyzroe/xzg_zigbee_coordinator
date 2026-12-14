@@ -30,6 +30,16 @@ int main(void)
     assert(!zb_avail_expired(seen + 600 * S, seen, lim));
     assert(zb_avail_expired(seen + 601 * S, seen, lim));
     assert(zb_avail_expired(seen + 4000000 * S, seen, lim) || 1); // wrap-safe arithmetic
+    // homed polls: pollInterval (s, fractions), "_<ep>" for multi descriptions, device options win, 0/none = off
+    cJSON *dsc = cJSON_Parse("{\"pollInterval\":30,\"pollInterval_2\":1.5}"), *dev = cJSON_Parse("{\"pollInterval\":15}");
+    assert(zb_poll_interval_ms(NULL, dsc, 1, false) == 30000);
+    assert(zb_poll_interval_ms(dev, dsc, 1, false) == 15000);
+    assert(zb_poll_interval_ms(NULL, dsc, 2, true) == 1500 && zb_poll_interval_ms(NULL, dsc, 1, true) == 0);
+    assert(zb_poll_interval_ms(NULL, NULL, 1, false) == 0);
+    assert(!zb_poll_due(100 * S, 90 * S, 0) && !zb_poll_due(100 * S, 90 * S, 15000) && zb_poll_due(105 * S, 90 * S, 15000));
+    assert(zb_poll_due(10 * S, 0xFFFFF000u, 5000));               // wrap-safe
+    cJSON_Delete(dsc);
+    cJSON_Delete(dev);
     puts("test_avail OK");
     return 0;
 }

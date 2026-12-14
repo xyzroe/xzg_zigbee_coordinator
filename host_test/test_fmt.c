@@ -21,6 +21,7 @@ static const char EX[] = "{\"d\":\"Tuya smart plug\",\"v\":\"Tuya\","
     "\"a\":[{\"ep\":1,\"n\":[\"status\",\"powerOnStatus\"]}],"
     "\"b\":[{\"ep\":1,\"c\":[6,2820]},{\"ep\":2,\"c\":6}],"
     "\"r\":[{\"ep\":1,\"c\":2820,\"a\":1291,\"t\":33,\"min\":10,\"max\":300,\"ch\":5},{\"ep\":1,\"c\":6,\"a\":0,\"t\":16}],"
+    "\"q\":[{\"ep\":1,\"c\":2820,\"a\":1291},{\"c\":1794,\"a\":0},{\"ep\":0,\"c\":1,\"a\":1},{\"c\":1}],"
     "\"o\":{\"power\":{\"type\":\"sensor\",\"unit\":\"W\",\"class\":\"power\"},\"powerOnStatus\":{\"type\":\"select\",\"enum\":[\"off\",\"on\",\"previous\"]}}}";
 
 // external converter: a HOMEd library file (docs/custom-device.example.json style) -> the description dbgen would write
@@ -41,7 +42,7 @@ static void test_homed(void)
     CHECK(!strcmp(key, "TUYA") && !strcmp(mdl, "SONOFF"));
 
     const char *f = "{\"MyVendor\":[{\"description\":\"MyVendor 2-gang relay R2\",\"modelNames\":[\"R2\",\"R2-EU\"],"
-                    "\"properties\":[\"status\"],\"actions\":[\"status\"],\"bindings\":[\"status\",1026],\"reportings\":[\"status\"],"
+                    "\"properties\":[\"status\"],\"actions\":[\"status\"],\"bindings\":[\"status\",1026],\"reportings\":[\"status\"],\"polls\":[\"status\",\"power\",\"nope\"],"
                     "\"exposes\":[\"switch\",\"temperature\"],\"options\":{\"switch\":\"relay\",\"customAttributes\":{\"x\":{\"clusterId\":64512,"
                     "\"attributeId\":1,\"dataType\":32,\"reporting\":{\"minInterval\":5}}}},\"endpointId\":[1,2]},"
                     "{\"modelNames\":[\"R2\"],\"properties\":[\"temperature\"]},{\"modelNames\":[\"TH\"],\"exposes\":[\"humidity\"]}],"
@@ -55,6 +56,7 @@ static void test_homed(void)
         CHECK(d->n_prop == 3 && zb_fmt_ref_find(d->prop, d->n_prop, 1, "temperature"));              // second record merged (ep 1)
         CHECK(d->n_bind == 4 && d->bind[0].c == 6 && d->bind[2].c == 1026);                        // "status" -> On/Off from the table
         CHECK(d->n_rep >= 4 && d->rep[0].c == 6 && d->rep[0].a == 0);
+        CHECK(d->n_poll == 4 && d->poll[0].ep == 1 && d->poll[0].c == 6 && d->poll[0].a == 0 && d->poll[3].ep == 2 && d->poll[3].c == 0x0B04 && d->poll[3].a == 0x050B); // homed polls, unknown name dropped
         bool ca = false;
         for (int i = 0; i < d->n_rep; i++)
             ca |= d->rep[i].c == 64512 && d->rep[i].a == 1 && d->rep[i].min == 5 && d->rep[i].max == 3600;
@@ -114,13 +116,14 @@ int main(void)
         CHECK(strcmp(d->manuf, "_TZ3000_abc") == 0 && strcmp(d->model, "TS011F") == 0);
         CHECK(strcmp(d->text, "Tuya smart plug") == 0 && strcmp(d->vendor, "Tuya") == 0);
         CHECK(d->n_exp == 4 && d->exp[0].ep == 1 && strcmp(d->exp[0].name, "switch") == 0 && d->exp[3].ep == 2 && strcmp(d->exp[3].name, "switch") == 0);
-        CHECK(d->n_prop == 6 && d->n_act == 2 && d->trunc == 0 && d->bad == 0);
+        CHECK(d->n_prop == 6 && d->n_act == 2 && d->trunc == 0 && d->bad == 32);
         CHECK(zb_fmt_ref_find(d->prop, d->n_prop, 2, "status") != NULL);
         CHECK(zb_fmt_ref_find(d->prop, d->n_prop, 1, "status") != NULL && zb_fmt_ref_find(d->prop, d->n_prop, 2, "powerOnStatus") == NULL);
         CHECK(zb_fmt_ref_find(d->act, d->n_act, 1, "powerOnStatus") != NULL);
         CHECK(d->n_bind == 3 && d->bind[0].ep == 1 && d->bind[0].c == 6 && d->bind[1].c == 2820 && d->bind[2].ep == 2 && d->bind[2].c == 6);
         CHECK(d->n_rep == 2 && d->rep[0].c == 2820 && d->rep[0].a == 1291 && d->rep[0].t == 33 && d->rep[0].min == 10 && d->rep[0].max == 300 && d->rep[0].ch == 5);
         CHECK(d->rep[1].min == 0 && d->rep[1].max == 0xffff && d->rep[1].ch == 0);
+        CHECK(d->n_poll == 2 && d->poll[0].c == 2820 && d->poll[0].a == 1291 && d->poll[1].ep == 1 && d->poll[1].c == 1794 && (d->bad & 32)); // bad items dropped
         CHECK(d->options != NULL);
         if (d->options)
         {

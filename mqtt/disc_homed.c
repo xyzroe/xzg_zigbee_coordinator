@@ -34,7 +34,7 @@ static const special_t SPECIAL[] = {
     {"switch", "status", ""}, {"lock", "status", ""},
     {"light", "status level color colorTemperature", ""},
     {"cover", "position", ""}, {"media", "status input volume mute pause", ""},
-    {"thermostat", "targetTemperature systemMode operationMode fanMode swingMode heatMode", "temperature runningStatus"},
+    {"thermostat", "targetTemperature systemMode operationMode fanMode swingMode heatMode programType programTransitions", "temperature runningStatus running"},
 };
 
 // Generic mode (no library description): exposes of the shared generic table (zb_generic_find = homed recognizeDevice).
@@ -135,10 +135,37 @@ static bool writable(const bctx_t *c, const zb_desc_t *ds, uint8_t ep, const zb_
     const cJSON *o = opt_of(c, k);
     const cJSON *t = cJSON_GetObjectItemCaseSensitive(o, "type");
     bool ro_type = cJSON_IsString(t) && (!strcmp(t->valuestring, "sensor") || !strcmp(t->valuestring, "binary") || !strcmp(t->valuestring, "binary_sensor"));
-    // an action of the description makes any expose writable, "access":"r" alone makes only that difference
+    // an action of the same name makes any expose writable; an action that sets the key under another handler name
+    // (tuyaIRCode -> irCode, as homed matches action->actions()) does unless the option says read-only
     if (ds && zb_fmt_ref_find(ds->act, ds->n_act, ep, k->base)) return true;
-    if (opt_is(o, "access", "r") || ro_type || !cJSON_IsString(t)) return false;
+    if (opt_is(o, "access", "r") || ro_type) return false;
+    for (uint16_t i = 0; ds && i < ds->n_act; i++)
+        if (ds->act[i].ep == ep && zb_action_serves(ds->act[i].name, k->base)) return true;
+    if (!cJSON_IsString(t)) return false;
     return true;
+}
+
+// homed "thermostatProgram": one expose, state keys "<day|type>P<n>Hour|Minute|Temperature" (zigbee.cpp
+// ^[a-z]+P[0-9]+(Hour|Minute|Temperature)$). Their number depends on the device/options, so bind the keys the state has
+// (the definition signature covers the state key names, so it is republished when the first program report arrives).
+static bool program_key(const char *s)
+{
+    size_t l = strspn(s, "abcdefghijklmnopqrstuvwxyz");
+    if (!l || s[l] != 'P') return false;
+    s += l + 1;
+    l = strspn(s, "0123456789");
+    return l && (!strcmp(s + l, "Hour") || !strcmp(s + l, "Minute") || !strcmp(s + l, "Temperature"));
+}
+static void add_program(bctx_t *c, const zb_desc_t *ds, uint8_t ep)
+{
+    for (const cJSON *it = c->d && c->d->state ? c->d->state->child : NULL; it; it = it->next)
+    {
+        if (!it->string || !program_key(it->string)) continue;
+        bool out = false;
+        for (uint16_t i = 0; ds && i < ds->n_act && !out; i++)
+            out = ds->act[i].ep == ep && zb_action_serves(ds->act[i].name, it->string);
+        add_binding(c, it->string, out, NULL);
+    }
 }
 
 static void add_one(bctx_t *c, const zb_desc_t *ds, const char *name, uint8_t ep)
@@ -151,6 +178,11 @@ static void add_one(bctx_t *c, const zb_desc_t *ds, const char *name, uint8_t ep
     zb_fmt_key(k.key, sizeof(k.key), name, ep, c->multi);
     state_key(c->d, k.key, sizeof(k.key), ep);
     add_expose(c, k.key);
+    if (!strcmp(k.base, "thermostatProgram")) // homed special expose: the program keys of the state (zigbee.cpp regex)
+    {
+        add_program(c, ds, ep);
+        return;
+    }
     const special_t *sp = special_find(k.base);
     if (!sp)
     {
@@ -210,12 +242,20 @@ cJSON *zb_homed_definition(const zb_device_t *d, const char *base)
                 int n = 0; // endpoints with this cluster as in- or out-cluster (the suffix rule of the state handlers)
                 for (int q = 0; q < d->n_ep; q++) n += ep_has(&d->ep[q], cl) != 0;
                 c.multi = n > 1 || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d->options, "multiEp")); // -> keys "_<ep>"
-                if (cl == 0x0006 && light && ep_has(&d->ep[k], 0x0008)) // homed options light_<ep>: ["level"]
+                uint16_t caps = zb_generic_find(d, 0x0300) ? zb_generic_color_caps(d, d->ep[k].ep) : 0;
+                if (cl == 0x0006 && light && (ep_has(&d->ep[k], 0x0008) || caps)) // homed options light_<ep>
                 {
                     char ok[KEY_MAX];
                     snprintf(ok, sizeof(ok), c.multi ? "light_%u" : "light", (unsigned)d->ep[k].ep);
                     cJSON *l = cJSON_CreateArray();
-                    cJSON_AddItemToArray(l, cJSON_CreateString("level"));
+                    if (ep_has(&d->ep[k], 0x0008))
+                        cJSON_AddItemToArray(l, cJSON_CreateString("level"));
+                    if (caps & 0x0009)
+                        cJSON_AddItemToArray(l, cJSON_CreateString("color"));
+                    if (caps & 0x0010)
+                        cJSON_AddItemToArray(l, cJSON_CreateString("colorTemperature"));
+                    if ((caps & 0x0009) && (caps & 0x0010))
+                        cJSON_AddItemToArray(l, cJSON_CreateString("colorMode"));
                     set_key(c.opt, ok, l);
                 }
                 for (const char *const *e = g->exposes; *e; e++)

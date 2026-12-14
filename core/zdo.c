@@ -33,6 +33,20 @@ uint16_t zdo_build_bind(uint8_t *out, uint64_t src_ieee, uint8_t src_ep, uint16_
     return (uint16_t)(p - out);
 }
 
+uint16_t zdo_build_bind_group(uint8_t *out, uint64_t src_ieee, uint8_t src_ep, uint16_t cluster, uint16_t group)
+{
+    uint8_t *p = out;
+    for (int i = 0; i < 8; i++)
+        *p++ = (uint8_t)(src_ieee >> (8 * i));
+    *p++ = src_ep;
+    *p++ = cluster & 0xFF;
+    *p++ = cluster >> 8;
+    *p++ = 0x01; // 16-bit group
+    *p++ = group & 0xFF;
+    *p++ = group >> 8;
+    return (uint16_t)(p - out);
+}
+
 bool zdo_parse_node_desc(const uint8_t *p, uint16_t n, zdo_node_desc_t *o)
 {
     memset(o, 0, sizeof(*o));

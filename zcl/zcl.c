@@ -52,7 +52,32 @@ uint16_t zcl_value_size(uint8_t type, const uint8_t *p, uint16_t avail)
     {
         if (type == 0x41 || type == 0x42) { if (avail < 1) return 0; n = (uint16_t)(1 + (p[0] == 0xFF ? 0 : p[0])); }
         else if (type == 0x43 || type == 0x44) { if (avail < 2) return 0; uint16_t l = zcl_le16(p); n = (uint16_t)(2 + (l == 0xFFFF ? 0 : l)); }
-        else if (type == 0x48 || type == 0x4C || type == 0x50 || type == 0x51) return 0; // arrays/struct/set: unsupported
+        else if (type == 0x48 || type == 0x50 || type == 0x51) // array/set/bag: elemType, count16, elements
+        {
+            if (avail < 3) return 0;
+            uint16_t cnt = zcl_le16(p + 1), o = 3;
+            for (uint16_t i = 0; cnt != 0xFFFF && i < cnt; i++)
+            {
+                uint16_t es = zcl_value_size(p[0], p + o, (uint16_t)(avail - o));
+                if (!es) return 0;
+                o = (uint16_t)(o + es);
+            }
+            n = o;
+        }
+        else if (type == 0x4C) // struct: count16, (type, value)*
+        {
+            if (avail < 2) return 0;
+            uint16_t cnt = zcl_le16(p), o = 2;
+            for (uint16_t i = 0; cnt != 0xFFFF && i < cnt; i++)
+            {
+                if (o >= avail) return 0;
+                uint8_t et = p[o++];
+                uint16_t es = zcl_value_size(et, p + o, (uint16_t)(avail - o));
+                if (!es) return 0;
+                o = (uint16_t)(o + es);
+            }
+            n = o;
+        }
         else return 0;
     }
     return n <= avail ? n : 0;

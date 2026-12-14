@@ -11,6 +11,9 @@ typedef void (*zb_prop_fn)(zb_device_t *d, uint8_t ep, uint16_t cluster, const u
 typedef int (*zb_action_fn)(zb_device_t *d, uint8_t ep, const cJSON *value);
 zb_prop_fn zb_prop_find(const char *name);
 zb_action_fn zb_action_find(const char *name);
+// true when the action handler `name` sets the (unsuffixed) state key (its key list, e.g. tuyaIRCode -> irCode,
+// thermostatProgram -> mondayP1Hour); the catch-all "*" of tuyaDataPoints does not count.
+bool zb_action_serves(const char *name, const char *key);
 
 // ---- extensions (additive; all calls from the zb core task only) ----
 // Core sends a ZCL frame (APS data request, profile 0x0104, src ep 1). Return 0 = queued.
@@ -19,6 +22,9 @@ void zb_handlers_set_tx(zb_tx_fn fn);
 // Description options object ("o" in §3.1) for a device, NULL if none. Device options (d->options) win.
 typedef const cJSON *(*zb_desc_opt_fn)(const zb_device_t *d);
 void zb_handlers_set_desc_opt(zb_desc_opt_fn fn);
+const cJSON *zb_handlers_opt(const zb_device_t *d, const char *key); // device option, else description option, else NULL
+// homed DeviceObject::checkVersion: firmware (Basic SW build id) vs "a.b.c" numerically per dot part -> -1/0/1
+int zb_fw_version_cmp(const char *fw, const char *version);
 
 // Incoming ZCL frame from (d, ep, cluster). `props` = NULL-terminated property names from the description
 // for this endpoint, or NULL = generic mode (handlers chosen by cluster, §3.3). Values are merged into
@@ -54,5 +60,9 @@ typedef struct {
 } zb_generic_t;
 const zb_generic_t *zb_generic_find(const zb_device_t *d, uint16_t cluster); // d NULL = ignore the power condition
 bool zb_generic_light(const zb_device_t *d); // on/off expose is "light" (homed recognizeLight)
+// homed endpoint meta "colorCapabilities" (Color Control 0x400A, read once for mains devices), kept in the device option
+// "colorCapabilities_<ep>" like the generic scaling dividers; 0 = unknown/none/invalid (> 0x1F, homed ignores it too)
+#define ZB_COLOR_CAPS_KEY "colorCapabilities_%u"
+uint16_t zb_generic_color_caps(const zb_device_t *d, uint8_t ep);
 // Generic mode: property names for an in-cluster (NULL-terminated, static), NULL if none.
 const char *const *zb_handlers_generic_props(uint16_t cluster);

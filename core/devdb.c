@@ -247,6 +247,8 @@ cJSON *zb_devdb_to_json(const zb_device_t *d)
     cJSON_AddStringToObject(j, "manuf", d->manuf);
     cJSON_AddStringToObject(j, "model", d->model);
     cJSON_AddStringToObject(j, "fw", d->fw);
+    if (d->version)
+        cJSON_AddNumberToObject(j, "ver", d->version);
     cJSON_AddNumberToObject(j, "mc", d->manuf_code);
     cJSON_AddNumberToObject(j, "type", d->logical_type);
     cJSON_AddNumberToObject(j, "ps", d->power_source);
@@ -308,6 +310,7 @@ bool zb_devdb_from_json(zb_device_t *d, const cJSON *j)
     str(j, "manuf", d->manuf, sizeof(d->manuf));
     str(j, "model", d->model, sizeof(d->model));
     str(j, "fw", d->fw, sizeof(d->fw));
+    d->version = (uint8_t)num(j, "ver", 0);
     d->manuf_code = num(j, "mc", 0);
     d->logical_type = num(j, "type", 2);
     d->power_source = num(j, "ps", 0);

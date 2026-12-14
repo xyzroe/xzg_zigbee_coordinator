@@ -1,6 +1,7 @@
 // Integration glue: core <-> library <-> handlers <-> MQTT.
 // Everything here runs in the zb_core task except the MQTT set/cmd entry points (they post to the core queue).
 #include <stdio.h>
+#include <time.h>
 #include <string.h>
 #include "xzg_zigbee.h"
 #include "zb_core.h"
@@ -14,6 +15,7 @@
 #include "zb_zclf.h"
 #include "zb_groups.h"
 #include "zb_power.h"
+#include "zb_avail.h"
 
 static const char *TAG = "zb_glue";
 
@@ -36,6 +38,7 @@ static void rst_tick(uint32_t now) // homed "<property>ResetTimeout" for any pro
 static uint32_t s_boot_ms;
 static void keep_hashes(void);
 static void read_scaling(zb_device_t *d);
+static void color_caps_read(zb_device_t *d, uint8_t ep);
 
 // ---------------------------------------------------------------- HA discovery
 void zb_disc_publish(const zb_device_t *d) __attribute__((weak));
@@ -192,6 +195,84 @@ int zb_glue_group_set(uint16_t id, const cJSON *values)
     return n;
 }
 
+void zb_hook_device_event(const zb_device_t *cd, const char *event);
+// ---------------------------------------------------------------- homed polls: read attributes on setup and every pollInterval
+static void poll_ep(zb_device_t *d, uint8_t ep) // ep 0 = every endpoint (homed setupEndpoint emits pollRequest for all polls)
+{
+    const zb_desc_t *ds = (const zb_desc_t *)d->desc;
+    for (uint16_t i = 0; ds && i < ds->n_poll; i++) {
+        const zb_lib_poll_t *q = &ds->poll[i];
+        if (ep && q->ep != ep)
+            continue;
+        uint8_t z[8];
+        size_t n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, &q->a, 1);
+        esp_err_t e = zb_core_send_zcl(d, q->ep, q->c, z, n);
+        ZB_LOGD(TAG, "%s poll ep %u %04x/%04x: %s", d->name, q->ep, q->c, q->a, esp_err_to_name(e));
+    }
+    for (int k = 0; k < d->n_ep; k++)
+        if (!ep || d->ep[k].ep == ep)
+            d->ep[k].poll_ms = zb_ms();
+}
+
+static void poll_tick(uint32_t now, zb_device_t *d)
+{
+    const zb_desc_t *ds = (const zb_desc_t *)d->desc;
+    if (!ds || !ds->n_poll || !d->bound || !d->active || d->offline)
+        return;
+    for (int k = 0; k < d->n_ep; k++) {
+        uint32_t iv = zb_poll_interval_ms(d->options, ds->options, d->ep[k].ep, ds->multi);
+        if (zb_poll_due(now, d->ep[k].poll_ms, iv))
+            poll_ep(d, d->ep[k].ep);
+    }
+}
+
+// ---------------------------------------------------------------- homed ZigBee::interviewQuirks (after bindings/reportings)
+static bool quirk_opt(const zb_device_t *d, const char *key) { return cJSON_IsTrue(zb_handlers_opt(d, key)); }
+static void quirk_send(zb_device_t *d, uint16_t cluster, const uint8_t *z, size_t n, const char *what)
+{
+    esp_err_t e = zb_core_send_zcl(d, 0x01, cluster, z, n);
+    ZB_LOGI(TAG, "%s %s: %s", d->name, what, esp_err_to_name(e));
+}
+static void interview_quirks(zb_device_t *d, uint64_t coord_ieee)
+{
+    uint8_t z[40], b[32];
+    size_t n;
+    if (quirk_opt(d, "ikeaCover") && zb_fw_version_cmp(d->fw, "24.0.0") >= 0) { // poll control check-in interval 172800 qs (12 h)
+        const uint8_t v[4] = {0x00, 0xA3, 0x02, 0x00};
+        n = zclf_build_write(z, sizeof(z), zb_core_tsn(), 0, 0x0000, 0x23, v, 4);
+        quirk_send(d, 0x0020, z, n, "polling configuration request");
+    }
+    if (quirk_opt(d, "ikeaRemote")) { // old IKEA remotes only work bound to their group 0x0385
+        uint16_t len = zb_fw_version_cmp(d->fw, "2.4.0") < 0 ? zdo_build_bind_group(b, d->ieee, 0x01, 0x0006, 0x0385)
+                                                             : zdo_build_bind(b, d->ieee, 0x01, 0x0006, coord_ieee, 1);
+        esp_err_t e = zb_core_adapter()->send_zdo(d->nwk, 0x0021, b, len);
+        ZB_LOGI(TAG, "%s IKEA remote binding: %s", d->name, esp_err_to_name(e));
+    }
+    if (!strcmp(d->model, "lumi.switch.n3acn3")) {
+        const uint8_t v = 0x01;
+        n = zclf_build_write(z, sizeof(z), zb_core_tsn(), 0x115F, 0x0200, 0x20, &v, 1);
+        quirk_send(d, 0xFCC0, z, n, "magic request");
+    }
+    if (quirk_opt(d, "tuyaMagic")) { // Tuya: read of these Basic attributes in one request unlocks the reports
+        static const uint16_t ids[] = {0x0004, 0x0000, 0x0001, 0x0005, 0x0007, 0xFFFE};
+        n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, ids, 6);
+        quirk_send(d, 0x0000, z, n, "magic request");
+    }
+    if (quirk_opt(d, "tuyaDataQuery")) {
+        const uint8_t q[3] = {0x01, zb_core_tsn(), 0x03}; // cluster specific, Tuya data query
+        quirk_send(d, 0xEF00, q, 3, "data query request");
+    }
+    if (!strcmp(d->manuf, "_TZ3000_xwh1e22x")) { // scene switch: groups 1001..1008 for buttons 1..8
+        uint8_t *p = z;
+        *p++ = 0x11; *p++ = zb_core_tsn(); *p++ = 0xF0; *p++ = 0x08; // cluster specific, no default response
+        for (uint8_t i = 0; i < 8; i++) {
+            uint16_t g = 1001 + i;
+            *p++ = g & 0xFF; *p++ = g >> 8; *p++ = i + 1;
+        }
+        quirk_send(d, 0x0004, z, p - z, "groups setup request");
+    }
+}
+
 // ---------------------------------------------------------------- bind + configure reporting from the description
 void zb_diag_read_attrs(zb_device_t *d, uint8_t only_ep, uint16_t only_cl);
 static void bind_report(zb_device_t *d)
@@ -230,6 +311,11 @@ static void bind_report(zb_device_t *d)
                     ZB_LOGI(TAG, "%s generic report ep %u %04x/%04x: %s", d->name, d->ep[k].ep, c, x->attr, esp_err_to_name(e));
                 }
             }
+        for (int k = 0; k < d->n_ep; k++)
+            for (int j = 0; d->ep[k].in && j < d->ep[k].n_in; j++)
+                if (d->ep[k].in[j] == 0x0300 && d->ep[k].profile == 0x0104 && zb_generic_find(d, 0x0300))
+                    color_caps_read(d, d->ep[k].ep); // mains only (zb_generic_find), as homed
+        interview_quirks(d, in.ieee); // homed: configureDevice, then interviewQuirks
         return;
     }
     for (uint16_t i = 0; i < ds->n_bind; i++) {
@@ -251,6 +337,8 @@ static void bind_report(zb_device_t *d)
         esp_err_t e = zb_core_send_zcl(d, r->ep, r->c, z, p - z);
         ZB_LOGI(TAG, "%s report ep %u %04x/%04x min %u max %u: %s", d->name, r->ep, r->c, r->a, r->min, r->max, esp_err_to_name(e));
     }
+    interview_quirks(d, in.ieee);
+    poll_ep(d, 0);
 }
 
 // ---------------------------------------------------------------- generic mode: scaling from the device
@@ -293,6 +381,70 @@ static void opt_div(zb_device_t *d, const char *k, scal_t *s, int mul, int div)
     ZB_LOGI(TAG, "%s: generic %s = %g", d->name, k, f);
 }
 
+// generic light (homed InterviewStatus::ColorCapabilities + recognizeDevice CLUSTER_COLOR_CONTROL):
+// capabilities bit 0 hue/saturation, 3 xy, 4 color temperature -> reportings colorHS/colorXY/colorTemperature (0..600 s)
+static void color_report(zb_device_t *d, uint8_t ep, uint16_t caps)
+{
+    static const struct { uint16_t mask, a; uint8_t t; } r[] = {
+        {0x0001, 0x0000, 0x20}, {0x0001, 0x0001, 0x20}, {0x0008, 0x0003, 0x21}, {0x0008, 0x0004, 0x21}, {0x0010, 0x0007, 0x21}};
+    for (size_t i = 0; i < sizeof(r) / sizeof(r[0]); i++) {
+        if (!(caps & r[i].mask) || (r[i].mask == 0x0001 && (caps & 0x0008))) // xy wins over hs (homed)
+            continue;
+        uint8_t z[16], *p = z;
+        *p++ = 0x00; *p++ = zb_core_tsn(); *p++ = 0x06; *p++ = 0x00; *p++ = r[i].a; *p++ = r[i].a >> 8; *p++ = r[i].t;
+        *p++ = 0; *p++ = 0; *p++ = 600 & 0xFF; *p++ = 600 >> 8;
+        int vs = zclf_value_size(r[i].t, NULL, 8);
+        for (int k = 0; k < vs && vs <= 8; k++)
+            *p++ = k ? 0 : 1; // reportable change 1 (homed default)
+        esp_err_t e = zb_core_send_zcl(d, ep, 0x0300, z, p - z);
+        ZB_LOGI(TAG, "%s generic report ep %u 0300/%04x: %s", d->name, ep, r[i].a, esp_err_to_name(e));
+    }
+}
+
+static void color_caps_read(zb_device_t *d, uint8_t ep)
+{
+    char k[32];
+    snprintf(k, sizeof(k), ZB_COLOR_CAPS_KEY, ep);
+    if (d->options && cJSON_GetObjectItemCaseSensitive(d->options, k)) {
+        color_report(d, ep, zb_generic_color_caps(d, ep));
+        return;
+    }
+    uint8_t z[8];
+    uint16_t id = 0x400A;
+    size_t n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, &id, 1);
+    esp_err_t e = zb_core_send_zcl(d, ep, 0x0300, z, n);
+    ZB_LOGI(TAG, "%s: read color capabilities ep %u: %s", d->name, ep, esp_err_to_name(e));
+}
+
+static void color_cb(const zcl_attr_t *a, void *arg)
+{
+    int64_t v;
+    if (a->id == 0x400A && !a->status && zcl_attr_int(a, &v))
+        *(int32_t *)arg = (int32_t)v;
+}
+
+static bool on_color_caps(zb_device_t *d, const zb_evt_t *e)
+{
+    zcl_hdr_t h;
+    if (d->desc || e->cluster != 0x0300 || !zcl_parse_hdr(e->data, e->len, &h) || (h.fc & ZCL_FC_CLUSTER) || h.cmd != ZCL_CMD_READ_ATTR_RSP)
+        return false;
+    int32_t caps = -1;
+    zcl_parse_attrs(h.cmd, e->data + h.hdr_len, e->len - h.hdr_len, color_cb, &caps);
+    if (caps < 0)
+        return false;
+    char k[32];
+    snprintf(k, sizeof(k), ZB_COLOR_CAPS_KEY, e->src_ep);
+    if (!d->options)
+        d->options = cJSON_CreateObject();
+    cJSON_DeleteItemFromObject(d->options, k);
+    cJSON_AddNumberToObject(d->options, k, caps);
+    ZB_LOGI(TAG, "%s: color capabilities ep %u = 0x%04lx", d->name, e->src_ep, (unsigned long)caps);
+    zb_core_save(d);
+    color_report(d, e->src_ep, zb_generic_color_caps(d, e->src_ep));
+    zb_hook_device_event(d, "updated"); // exposes / discovery depend on it
+    return true;
+}
+
 static bool on_scaling(zb_device_t *d, const zb_evt_t *e)
 {
     zcl_hdr_t h;
@@ -327,9 +479,22 @@ void zb_hook_aps_rx(zb_device_t *d, const zb_evt_t *e)
     }
     const char *buf[ZB_LIB_MAX_REF + 1];
     const char *const *props = names_for(d, e->src_ep, false, buf, ZB_LIB_MAX_REF + 1);
-    if (zb_diag_on_zcl(d, e) || on_scaling(d, e))
+    if (zb_diag_on_zcl(d, e) || on_scaling(d, e) || on_color_caps(d, e))
         return;
     zcl_hdr_t h;
+    if (zcl_parse_hdr(e->data, e->len, &h) && !(h.fc & (ZCL_FC_CLUSTER | ZCL_FC_DIR_SRV2CLI)) && h.cmd == ZCL_CMD_READ_ATTR) {
+        time_t now = time(NULL); // homed answers read requests of devices (Time cluster: clocks, thermostats)
+        struct tm g;
+        gmtime_r(&now, &g);
+        g.tm_isdst = -1;
+        int32_t tz = (int32_t)(now - mktime(&g));
+        uint8_t z[80];
+        size_t n = zclf_build_time_rsp(z, sizeof(z), h.tsn, h.manuf, e->data + h.hdr_len, e->len - h.hdr_len, (int64_t)now, tz,
+                                       cJSON_IsTrue(zb_handlers_opt(d, "utcTime")));
+        esp_err_t er = zb_core_send_zcl(d, e->src_ep, e->cluster, z, n);
+        ZB_LOGI(TAG, "%s read request %04x answered: %s", d->name, e->cluster, esp_err_to_name(er));
+        return;
+    }
     if (zcl_parse_hdr(e->data, e->len, &h) && !(h.fc & ZCL_FC_CLUSTER) && h.cmd == 0x07)
         ZB_LOGI(TAG, "%s cluster %04x configure reporting rsp: 0x%02x%s", d->name, e->cluster, e->len > h.hdr_len ? e->data[h.hdr_len] : 0,
                 e->len > h.hdr_len + 1 ? " (per attribute)" : "");
@@ -467,7 +632,6 @@ static void keep_hashes(void)
     zb_lib_keep(h, n);
 }
 
-#include "zb_avail.h"
 #define STATE_SAVE_MS 60000u
 
 void zb_diag_cmd(const cJSON *j);
@@ -556,6 +720,7 @@ void zb_glue_tick(void) // 100 ms, core task
         zb_device_t *d = zb_dev_at(i);
         if (d->removed)
             continue;
+        poll_tick(now, d);
         zb_handlers_reset_restore(d); // active value restored from flash / library or options loaded later: still falls back
         uint32_t seen = d->seen_ms ? d->seen_ms : s_boot_ms;
         if (!d->offline && zb_avail_expired(now, seen, zb_avail_timeout_ms(d->options, d->rx_on_idle))) {

@@ -48,6 +48,11 @@ typedef void (*zcl_attr_cb)(const zcl_attr_t *a, void *arg);
 int zcl_parse_attrs(uint8_t kind, const uint8_t *p, size_t n, zcl_attr_cb cb, void *arg);
 // Build complete frames (header + payload). Return length or 0.
 size_t zclf_build_read(uint8_t *out, size_t sz, uint8_t tsn, uint16_t manuf, const uint16_t *ids, uint8_t n_ids);
+// homed answer to a Read Attributes request (zigbee.cpp CMD_READ_ATTRIBUTES): Time cluster 0x0000 UTC (+zone when
+// utc_local = option "utcTime"), 0x0002 time zone, 0x0007 local time; any other attribute -> unsupported. ids = request payload.
+#define ZCL_TIME_OFFSET 946684800 // 2000-01-01
+size_t zclf_build_time_rsp(uint8_t *out, size_t sz, uint8_t tsn, uint16_t manuf, const uint8_t *ids, size_t ids_len, int64_t now,
+                           int32_t tz_offset, bool utc_local);
 size_t zclf_build_write(uint8_t *out, size_t sz, uint8_t tsn, uint16_t manuf, uint16_t id, uint8_t type, const uint8_t *val, uint16_t len);
 size_t zcl_build_config_report(uint8_t *out, size_t sz, uint8_t tsn, uint16_t manuf, uint16_t id, uint8_t type, uint16_t min_s, uint16_t max_s, uint64_t change);
 size_t zcl_build_default_rsp(uint8_t *out, size_t sz, uint8_t fc_in, uint16_t manuf, uint8_t tsn, uint8_t cmd, uint8_t status);

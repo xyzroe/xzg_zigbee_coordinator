@@ -338,3 +338,27 @@ size_t zcl_attr_str(const zcl_attr_t *a, char *out, size_t sz)
     out[o] = 0;
     return o;
 }
+
+size_t zclf_build_time_rsp(uint8_t *out, size_t sz, uint8_t tsn, uint16_t manuf, const uint8_t *ids, size_t ids_len, int64_t now,
+                           int32_t tz_offset, bool utc_local)
+{
+    size_t o = zcl_put_hdr(out, ZCL_FC_DIR_SRV2CLI | ZCL_FC_DISABLE_DEFRSP, manuf, tsn, ZCL_CMD_READ_ATTR_RSP);
+    for (size_t i = 0; i + 1 < ids_len && o + 8 <= sz; i += 2) {
+        uint16_t id = (uint16_t)(ids[i] | ids[i + 1] << 8);
+        uint32_t v;
+        uint8_t type;
+        out[o++] = ids[i];
+        out[o++] = ids[i + 1];
+        switch (id) {
+        case 0x0000: type = 0xE2; v = (uint32_t)(now + (utc_local ? tz_offset : 0) - ZCL_TIME_OFFSET); break; // UTC (homed option utcTime)
+        case 0x0002: type = 0x2B; v = (uint32_t)tz_offset; break;                                          // time zone
+        case 0x0007: type = 0x23; v = (uint32_t)(now + tz_offset - ZCL_TIME_OFFSET); break;               // local time
+        default: out[o++] = 0x86; continue;                                                                   // unsupported attribute
+        }
+        out[o++] = 0x00;
+        out[o++] = type;
+        for (int k = 0; k < 4; k++)
+            out[o++] = (uint8_t)(v >> (8 * k));
+    }
+    return o;
+}

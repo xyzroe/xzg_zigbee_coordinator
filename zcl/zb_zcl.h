@@ -27,6 +27,9 @@
 #define ZCL_METERING 0x0702
 #define ZCL_ELECTRICAL 0x0B04
 #define ZCL_TUYA 0xEF00
+#define ZCL_TUYA_SWITCH_MODE 0xE001
+#define ZCL_TUYA_IR_CONTROL 0xE004
+#define ZCL_TUYA_IR_DATA 0xED00
 #define ZCL_LUMI 0xFCC0
 
 // Foundation commands
@@ -71,6 +74,11 @@ uint16_t zcl_build_cmd(uint8_t *buf, uint16_t cap, bool cluster_specific, uint16
 uint16_t zcl_build_write(uint8_t *buf, uint16_t cap, uint16_t manuf, uint8_t tsn, uint16_t attr, uint8_t type,
                          const uint8_t *val, uint16_t vlen);
 uint16_t zcl_build_read(uint8_t *buf, uint16_t cap, uint16_t manuf, uint8_t tsn, const uint16_t *attrs, int n);
+
+// Cluster name catalog sorted by id; zcl_cluster_name() returns NULL for unknown ids (callers show hex).
+typedef struct { uint16_t id; const char *name; } zcl_cluster_name_t;
+const zcl_cluster_name_t *zcl_cluster_names(size_t *n);
+const char *zcl_cluster_name(uint16_t id);
 
 static inline uint16_t zcl_le16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 static inline uint32_t zcl_be32(const uint8_t *p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }

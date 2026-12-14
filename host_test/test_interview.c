@@ -65,6 +65,12 @@ int main(void)
     // 3. finished devices are untouched; non-LUMI device still fails after the retries
     zb_device_t g = {.ieee = 2, .nwk = 0x2222, .interview = ZB_IV_DONE};
     CHECK(!basic_rx(&g) && !g.model[0]);
+    // ... except the application version (homed version(), LUMI FP1 data point layout): stored and saved
+    static const uint8_t VER[] = {0x18, 0x12, 0x0a, 0x01, 0x00, 0x20, 0x3c};
+    zb_evt_t ve = {.type = ZB_EVT_APS_RX, .cluster = 0x0000, .profile = 0x0104, .data = (uint8_t *)VER, .len = sizeof(VER)};
+    int sv = saved;
+    CHECK(!zb_iv_on_zcl(&g, &ve) && g.version == 60 && saved == sv + 1 && !g.model[0]);
+    CHECK(!zb_iv_on_zcl(&g, &ve) && saved == sv + 1); // unchanged: not saved again
     zb_device_t h = {.ieee = 3, .nwk = 0x3333};
     zb_iv_start(&h);
     for (int i = 0; i < 6; i++) {
@@ -73,6 +79,19 @@ int main(void)
     }
     CHECK(h.interview == ZB_IV_FAILED && !strcmp(last_event, "interviewFailed"));
 
+    {   // homed Time cluster read answer and IKEA group binding frame
+        uint8_t z[64], b[32];
+        static const uint8_t ids[] = { 0x00, 0x00, 0x02, 0x00, 0x07, 0x00, 0x05, 0x00 };
+        size_t n = zclf_build_time_rsp(z, sizeof(z), 0x42, 0, ids, sizeof(ids), 946684800 + 1000, 3600, false);
+        CHECK(n == 3 + 8 * 3 + 3 && z[0] == 0x18 && z[1] == 0x42 && z[2] == 0x01);
+        CHECK(z[3] == 0x00 && z[5] == 0 && z[6] == 0xE2 && z[7] == 0xE8 && z[8] == 0x03);            // UTC 1000
+        CHECK(z[13] == 0x00 && z[14] == 0x2B && z[15] == 0x10 && z[16] == 0x0E);                       // zone 3600
+        CHECK(z[21] == 0x00 && z[22] == 0x23 && z[23] == 0xF8 && z[24] == 0x11);                       // local 4600
+        CHECK(z[27] == 0x05 && z[29] == 0x86);                                                         // unsupported
+        n = zclf_build_time_rsp(z, sizeof(z), 1, 0, ids, 2, 946684800 + 1000, 3600, true);
+        CHECK(z[7] == 0xF8 && z[8] == 0x11);                                                           // option utcTime
+        CHECK(zdo_build_bind_group(b, 0x0102030405060708ULL, 1, 0x0006, 0x0385) == 14 && b[11] == 0x01 && b[12] == 0x85 && b[13] == 0x03);
+    }
     printf("test_interview: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
