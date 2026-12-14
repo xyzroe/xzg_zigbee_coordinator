@@ -6,6 +6,7 @@
 #include "zb_handlers.h"
 #include "zb_mqtt.h"
 #include "zb_disc.h"
+#include "zb_lib.h"
 #include "../zcl/zb_zcl.h"
 
 static int g_fail, g_pass;
@@ -985,6 +986,35 @@ static void test_custom(void)
     freedev(d);
 }
 
+// homed "multiple" lumiData (endpointId array): per-endpoint instance parses switchMode only, as "switchMode_<ep>"
+static void test_lumi_multiple(void)
+{
+    static const uint16_t cl[] = { 0x0000, 0x0006, 0xFCC0 };
+    zb_device_t *d = mkdev(2, cl, 3);
+    d->ep[1].n_in = 2; // FCC0 on endpoint 1 only
+    snprintf(d->model, sizeof(d->model), "lumi.switch.b2nc01");
+    d->options = cJSON_Parse("{\"switchMode\":{\"enum\":[\"decoupled\",\"relay\"]},\"indicatorMode\":{\"enum\":[\"default\",\"inverted\"]}}");
+    static zb_lib_ref_t p[] = { { 1, "lumiData" }, { 1, "status" }, { 1, "lumiData" }, { 2, "status" }, { 2, "lumiData" } };
+    static zb_desc_t ds;
+    ds.multi = true; ds.n_prop = 5; ds.prop = p;
+    d->desc = &ds;
+    const char *e1[] = { "lumiData", "status", "lumiData", NULL }, *e2[] = { "status", "lumiData", NULL };
+    uint8_t b[64];
+    int n = hex("1c 5f 11 01 0a 00 02 20 01 f0 00 20 01", b);
+    zb_handlers_rx(d, 1, 0xFCC0, b, (uint16_t)n, e1);
+    char *s = cJSON_PrintUnformatted(d->state);
+    CHECK(!strcmp(s, "{\"switchMode_1\":\"relay\",\"indicatorMode\":\"inverted\"}"));
+    if (strcmp(s, "{\"switchMode_1\":\"relay\",\"indicatorMode\":\"inverted\"}")) printf("multiple: %s\n", s);
+    free(s);
+    // endpoint 2: the multiple instance only (indicatorMode ignored)
+    n = hex("1c 5f 11 02 0a 00 02 20 00 f0 00 20 00", b);
+    zb_handlers_rx(d, 2, 0xFCC0, b, (uint16_t)n, e2);
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "switchMode_2")->valuestring, "decoupled"));
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "indicatorMode")->valuestring, "inverted"));
+    d->desc = NULL;
+    freedev(d);
+}
+
 int main(void)
 {
     zb_handlers_set_tx(mock_tx);
@@ -1002,6 +1032,7 @@ int main(void)
     test_common_ext();
     test_lumi_hold();
     test_custom();
+    test_lumi_multiple();
     test_actions();
     test_dispatch();
     test_generic_table();

@@ -14,6 +14,6 @@ OUT=${TMPDIR:-/tmp}/zb_host_tests
 SAN="-g -fsanitize=address,undefined"
 ${CC:-cc} -c -w $SAN "$CJSON_DIR/cJSON.c" -o "$OUT.cjson.o"
 ${CC:-cc} -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Wno-unused-parameter $SAN \
-  -I$C/include -I$C/zcl -I$C/handlers -I"$CJSON_DIR" \
+  -I$C/include -I$C/zcl -I$C/handlers -Ihost_test/stub -I"$CJSON_DIR" \
   host_test/test_handlers.c $C/zcl/zcl.c $C/handlers/*.c $C/mqtt/zb_mqtt.c "$OUT.cjson.o" -lm -o "$OUT"
 "$OUT"

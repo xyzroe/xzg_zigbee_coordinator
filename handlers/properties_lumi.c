@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "handlers_priv.h"
+#include "zb_lib.h"
 
 static bool is_battery(const zb_device_t *d) { return zb_ps_battery((uint8_t)zbh_opt_num(d, "powerSource", d->power_source)); } // homed batteryPowered()
 
@@ -116,6 +117,25 @@ static void lumi_program(const uint8_t *v, uint16_t n, cJSON *st)
     }
 }
 
+// homed creates one lumiData object per description entry; an entry with an endpoint array is "multiple". The compiled
+// description keeps (ep, name) pairs only: lumiData on several endpoints = an endpoint array entry; an endpoint that has
+// it twice also has the plain entry. ep = the frame endpoint when a multiple instance exists, only = no plain instance.
+static struct { uint8_t ep; bool only; } s_multi;
+static void lumi_multi(const zb_device_t *d, uint8_t ep)
+{
+    const zb_desc_t *ds = (const zb_desc_t *)d->desc;
+    int here = 0;
+    bool other = false;
+    for (uint16_t i = 0; ds && i < ds->n_prop; i++)
+    {
+        if (strcmp(ds->prop[i].name, "lumiData")) continue;
+        if (ds->prop[i].ep == ep) here++;
+        else if (ds->prop[i].ep) other = true;
+    }
+    s_multi.ep = other && here ? ep : 0;
+    s_multi.only = s_multi.ep && here == 1;
+}
+
 // homed PropertiesLUMI::Data::parseData; v/n = value bytes (string types without the length byte)
 static void lumi_dp(zb_device_t *d, uint16_t dp, const uint8_t *v, uint16_t n, cJSON *st)
 {
@@ -126,6 +146,7 @@ static void lumi_dp(zb_device_t *d, uint16_t dp, const uint8_t *v, uint16_t n, c
     static const double smoke[] = { 0.085, 0.088, 0.093, 0.095, 0.100, 0.105, 0.110, 0.115, 0.120, 0.125 };
     bool ac01 = !strcmp(d->model, "lumi.motion.ac01"), pcacn2 = !strcmp(d->model, "lumi.airrtc.pcacn2");
     if (!n) return;
+    if (s_multi.only && dp != 0x0200) return; // homed m_multiple: the per-endpoint instance parses switchMode only
     switch (dp)
     {
     case 0x0001:
@@ -191,7 +212,13 @@ static void lumi_dp(zb_device_t *d, uint16_t dp, const uint8_t *v, uint16_t n, c
         }
         break;
     case 0x0200:
-        if (!model_in(d, dual)) zbh_set_enum(d, st, "switchMode", "switchMode", v[0]); // homed: dual switches report it per endpoint (multiple)
+        if (s_multi.ep) // the per-endpoint instance (homed m_multiple): "switchMode_<ep>" even if the cluster is on one endpoint
+        {
+            char k[24];
+            snprintf(k, sizeof(k), "switchMode_%u", s_multi.ep);
+            zbh_set_enum(d, st, k, "switchMode", v[0]);
+        }
+        if (!s_multi.only && !model_in(d, dual)) zbh_set_enum(d, st, "switchMode", "switchMode", v[0]);
         break;
     case 0x0201: case 0xFF19:
         zbh_set_bool(st, "statusMemory", v[0] != 0);
@@ -270,12 +297,14 @@ static void lumi_attr(const zcl_attr_t *a, void *arg)
 }
 static void p_lumi_data(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *zcl, uint16_t len, cJSON *st)
 {
-    (void)ep;
     if (cluster != ZCL_BASIC && cluster != ZCL_LUMI) return;
     zcl_frame_t f;
     if (!zcl_parse(zcl, len, &f)) return;
     lumi_ctx_t c = { d, cluster, st };
+    lumi_multi(d, ep);
     zcl_foreach_attr(&f, lumi_attr, &c);
+    s_multi.ep = 0;
+    s_multi.only = false;
 }
 
 // Old LUMI buttons: on/off attr 0x0000 / 0x8000 = click count (0 = pressed). homed ButtonAction: a press that is not

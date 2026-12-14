@@ -395,8 +395,11 @@ int zb_handlers_rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *
     while (it)
     {
         cJSON *next = it->next;
-        char key[48];
-        if (sfx) snprintf(key, sizeof(key), "%s_%u", it->string, ep);
+        char key[48], tail[8];
+        snprintf(tail, sizeof(tail), "_%u", ep);
+        size_t kl = strlen(it->string), tl = strlen(tail);
+        bool has = kl > tl && !strcmp(it->string + kl - tl, tail); // a "multiple" property set "<key>_<ep>" itself
+        if (sfx && !has) snprintf(key, sizeof(key), "%s_%u", it->string, ep);
         else snprintf(key, sizeof(key), "%s", it->string);
         cJSON *old = cJSON_GetObjectItemCaseSensitive(d->state, key);
         bool ev = is_event_key(it->string);
