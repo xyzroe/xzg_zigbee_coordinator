@@ -915,6 +915,35 @@ static void test_common_ext(void)
     freedev(d);
 }
 
+static void test_lumi_hold(void)
+{
+    static const uint16_t cl[] = { 0, 6 };
+    zb_device_t *d = mkdev(1, cl, 2);
+    const char *props[] = { "lumiButtonAction", NULL };
+    uint64_t ie; char k[40];
+    while (zb_handlers_reset_due(20000, &ie, k, sizeof(k))) {}
+    // without actionResetTimeout: press does nothing, release (1) = singleClick
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x01\x0a\x00\x00\x10\x00", 7, props);
+    CHECK(!zb_handlers_reset_due(99999, &ie, k, sizeof(k)));
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x02\x0a\x00\x00\x10\x01", 7, props);
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "action")->valuestring, "singleClick"));
+    d->options = cJSON_Parse("{\"actionResetTimeout\":1}");
+    while (zb_handlers_reset_due(20000, &ie, k, sizeof(k))) {}
+    // press, then click within the timeout: no hold
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x03\x0a\x00\x00\x10\x00", 7, props);
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x04\x0a\x00\x80\x20\x02", 7, props);
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "action")->valuestring, "doubleClick"));
+    CHECK(!zb_handlers_reset_due(22000, &ie, k, sizeof(k)));
+    // press and keep: hold after 1 s, then release
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x05\x0a\x00\x00\x10\x00", 7, props);
+    CHECK(!zb_handlers_reset_due(22500, &ie, k, sizeof(k)));
+    CHECK(zb_handlers_reset_due(23100, &ie, k, sizeof(k)) == 1 && !strcmp(k, "action") && zb_handlers_reset_apply(d, k));
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "action")->valuestring, "hold"));
+    zb_handlers_rx(d, 1, 6, (const uint8_t *)"\x18\x06\x0a\x00\x00\x10\x01", 7, props);
+    CHECK(!strcmp(cJSON_GetObjectItem(d->state, "action")->valuestring, "release"));
+    freedev(d);
+}
+
 int main(void)
 {
     zb_handlers_set_tx(mock_tx);
@@ -930,6 +959,7 @@ int main(void)
     test_ptvo();
     test_other_vendors();
     test_common_ext();
+    test_lumi_hold();
     test_actions();
     test_dispatch();
     test_generic_table();

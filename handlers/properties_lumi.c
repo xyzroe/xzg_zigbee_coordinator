@@ -278,24 +278,39 @@ static void p_lumi_data(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint
     zcl_foreach_attr(&f, lumi_attr, &c);
 }
 
-// Old LUMI buttons: on/off attr 0x0000 (0 = press, 1 = release) and 0x8000 (click count)
+// Old LUMI buttons: on/off attr 0x0000 / 0x8000 = click count (0 = pressed). homed ButtonAction: a press that is not
+// followed by a click within "actionResetTimeout" becomes "hold" (resetValue), the next report then "release".
+static bool s_btn_hold;
 static void cb_btn(zb_device_t *d, uint16_t attr, double v, const zcl_attr_t *a, cJSON *st)
 {
-    (void)d; (void)a;
-    if (isnan(v)) return;
-    int i = (int)v;
-    if (attr == 0x8000)
+    (void)a;
+    if (isnan(v) || (attr != 0x0000 && attr != 0x8000)) return;
+    if (s_btn_hold)
     {
-        const char *s = i == 1 ? "singleClick" : i == 2 ? "doubleClick" : i == 3 ? "tripleClick" : i == 4 ? "quadrupleClick" : "multipleClick";
-        zbh_set_str(st, "action", s);
-    }
-    else if (attr == 0x0000 && i == 1)
+        s_btn_hold = false;
         zbh_set_str(st, "action", "release");
+        zbh_reset_set("action", 0, NULL);
+        return;
+    }
+    const char *s = NULL;
+    switch ((int)v)
+    {
+    case 0x01: s = "singleClick"; break;
+    case 0x02: s = "doubleClick"; break;
+    case 0x03: s = "tripleClick"; break;
+    case 0x04: s = "quadrupleClick"; break;
+    case 0x80: s = "multipleClick"; break;
+    }
+    if (s) zbh_set_str(st, "action", s);
+    zbh_reset_set("action", v ? 0 : zbh_reset_ms(d, "action"), "hold"); // pressed: hold unless a click follows
 }
 static void p_lumi_button(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *zcl, uint16_t len, cJSON *st)
 {
-    (void)ep; (void)cluster;
+    (void)cluster;
+    const cJSON *cur = zbh_state(d, ep, "action");
+    s_btn_hold = cJSON_IsString(cur) && !strcmp(cur->valuestring, "hold");
     zbh_attrs(d, zcl, len, 0xFFFF, cb_btn, st);
+    s_btn_hold = false;
 }
 
 // Multistate input present value 0x0055
