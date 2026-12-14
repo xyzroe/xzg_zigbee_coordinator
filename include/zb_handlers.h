@@ -11,6 +11,9 @@ typedef void (*zb_prop_fn)(zb_device_t *d, uint8_t ep, uint16_t cluster, const u
 typedef int (*zb_action_fn)(zb_device_t *d, uint8_t ep, const cJSON *value);
 zb_prop_fn zb_prop_find(const char *name);
 zb_action_fn zb_action_find(const char *name);
+// true when the action handler `name` sets the (unsuffixed) state key (its key list, e.g. tuyaIRCode -> irCode,
+// thermostatProgram -> mondayP1Hour); the catch-all "*" of tuyaDataPoints does not count.
+bool zb_action_serves(const char *name, const char *key);
 
 // ---- extensions (additive; all calls from the zb core task only) ----
 // Core sends a ZCL frame (APS data request, profile 0x0104, src ep 1). Return 0 = queued.

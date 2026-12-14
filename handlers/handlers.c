@@ -582,6 +582,11 @@ static bool keys_have(const char *keys, const char *k)
     }
     return false;
 }
+bool zb_action_serves(const char *name, const char *key)
+{
+    const zb_action_entry_t *e = action_entry(name);
+    return e && key && strcmp(e->keys, "*") && keys_have(e->keys, key);
+}
 // generic: key -> action name
 static const char *const s_generic_actions[] = { "status", "level", "colorXY", "colorTemperature", "coverStatus", "coverPosition",
                                                  "thermostat", "occupancyTimeout", "childLock", "powerOnStatus", "switchType", NULL };
