@@ -1,5 +1,6 @@
 #include "sdkconfig.h"
 #if CONFIG_XZG_ZIGBEE
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -8,6 +9,7 @@
 #include "xzg_zigbee.h"
 #include "esp_log.h"
 #include "../core/zb_trace.h"
+#include "../zcl/zb_zcl.h"
 
 // REST /api/zigbee/* over the core API (docs/ZIGBEE_INTERFACES.md §4). One wildcard URI per method; the path
 // after "/api/zigbee/" selects the endpoint. Errors: HTTP 4xx/5xx + {"error":"text"}.
@@ -299,10 +301,24 @@ static void url_decode(char *s)
 
 // GET /api/zigbee/lib?manuf=<manufacturerName>&model=<modelId>: library lookup without a device (debug, also
 // without radio): first call starts the chain, repeat until "state" != "pending".
+// Cluster name catalog {"clusters":{"<id decimal>":"name",...}}; unknown ids are absent (UI shows hex).
+static cJSON *clusters_json(void)
+{
+    size_t n;
+    const zcl_cluster_name_t *t = zcl_cluster_names(&n);
+    cJSON *j = cJSON_CreateObject(), *c = cJSON_AddObjectToObject(j, "clusters");
+    char k[8];
+    for (size_t i = 0; i < n; i++) {
+        snprintf(k, sizeof(k), "%u", (unsigned)t[i].id);
+        cJSON_AddStringToObject(c, k, t[i].name);
+    }
+    return j;
+}
+
 static esp_err_t get_lib(httpd_req_t *req)
 {
     char q[200], m[100] = "", n[100] = "";
-    if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK) return fail(req, 400, "badRequest");
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK) return reply(req, 200, clusters_json()); // no query: catalog
     httpd_query_key_value(q, "manuf", m, sizeof(m));
     httpd_query_key_value(q, "model", n, sizeof(n));
     url_decode(m);

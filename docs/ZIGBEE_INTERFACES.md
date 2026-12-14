@@ -112,6 +112,7 @@ All JSON, auth = same as other `/api` handlers. Errors: HTTP 4xx/5xx + `{"error"
 | POST `/api/zigbee/device/remove` | `{"ieee":"..","force":false}` (force = drop from DB without leave) | `{"ok":true}` |
 | POST `/api/zigbee/device/reinterview` | `{"ieee":".."}` | `{"ok":true}` |
 | POST `/api/zigbee/device/set` | `{"ieee":"..","ep":1,"values":{"status":"on"}}` | `{"ok":true}` |
+| GET `/api/zigbee/lib` | `?manuf=..&model=..` | library lookup for one model; without a query: cluster name catalog `{"clusters":{"0":"Basic","6":"On/Off","64704":"Lumi",...}}` (keys = cluster id in decimal; single list in `zcl/zcl_names.c`, standard ZCL names after homed `zcl.h` plus vendor clusters; ids not in the catalog are shown as hex) |
 | GET `/api/zigbee/settings` | - | ZCFG (saving: the common `POST /saveParams` with `pageId=13`, form fields = ZCFG keys, answer `ok`/`restart`, errors 400 text `badRequest`/`uartBusy`) |
 | GET `/api/zigbee/map` | - | `{"ts":unix,"busy":false,"nodes":[{"ieee","nwk","type","name","online"}],"links":[{"from":"<nwk>","to":"<nwk>","toIeee","toType","lqi","rel","kind":"lqi"}, {"from","to","cluster","kind":"bind"}]}` (cached Mgmt_Lqi_req tables) |
 | POST `/api/zigbee/map` | `{}` | `{"ok":true}`, starts a scan of the coordinator + all routers (sequential, 4 s timeout each) |
