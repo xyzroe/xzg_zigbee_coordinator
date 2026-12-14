@@ -106,7 +106,7 @@ static zb_evt_t *wait_ev(zb_evt_type_t t, int from)
 
 // ---------------------------------------------------------------- NCP simulator
 static struct {
-    uint8_t seq, role, joined;
+    uint8_t seq, role, joined, channel; // channel: current (GET_ZIGBEE_CHANNEL), mask: formation input only
     uint16_t pan;
     uint32_t mask;
     uint64_t ext, ieee;
@@ -163,6 +163,7 @@ static void boot(void)
     pipe_put(&to_host, ready, sizeof(ready));
     ncp.seq = 1;
     ncp.resets++;
+    ncp.mask = 0x07FFF800; // as the ESP32-H2 NCP: the channel mask is not kept over a reboot
 }
 
 static void hw_reset(void) { boot(); }
@@ -180,6 +181,7 @@ static void on_req(const zbs_hl_t *h)
             ncp.joined = 0;
             ncp.pan = 0xFFFF;
             ncp.ext = 0;
+            ncp.channel = 0;
         }
         boot();
         return;
@@ -206,6 +208,11 @@ static void on_req(const zbs_hl_t *h)
         mt_put32(d + 2, ncp.mask);
         rsp(h->cmd, h->tsn, 0, d, 6);
         return;
+    case ZBS_GET_ZIGBEE_CHANNEL:
+        d[0] = 0;
+        d[1] = ncp.channel;
+        rsp(h->cmd, h->tsn, 0, d, 2);
+        return;
     case ZBS_SET_ZIGBEE_CHANNEL_MASK:
         ncp.mask = mt_le32(h->data + 1);
         break;
@@ -217,7 +224,8 @@ static void on_req(const zbs_hl_t *h)
         ncp.pan = mt_le16(h->data);
         break;
     case ZBS_GET_EXTENDED_PAN_ID:
-        mt_put64(d, ncp.ext);
+        for (int i = 0; i < 8; i++) // MSB first, as the ESP32-H2 NCP (NWK_FORMATION takes it LSB first)
+            d[i] = (uint8_t)(ncp.ext >> (56 - 8 * i));
         rsp(h->cmd, h->tsn, 0, d, 8);
         return;
     case ZBS_GET_JOINED:
@@ -231,6 +239,9 @@ static void on_req(const zbs_hl_t *h)
     case ZBS_NWK_FORMATION:
         ncp.forms++;
         ncp.ext = mt_le64(h->data + 10);
+        for (int c = 11; c <= 26; c++)
+            if (mt_le32(h->data + 2) & (1UL << c))
+                ncp.channel = (uint8_t)c;
         ncp.joined = 1;
         d[0] = 0, d[1] = 0;
         mt_put16(d + 2, ncp.pan);
@@ -341,20 +352,22 @@ int main(void)
         n.net_key[i] = (uint8_t)(i + 1);
     int e0 = n_evs;
     CHECK(a->start(&n) == ESP_OK);
-    CHECK(ncp.factory == 1 && ncp.forms == 1 && ncp.pan == 0x1a62 && ncp.mask == (1UL << 20) && ncp.ext == n.ext_pan_id);
+    CHECK(ncp.factory == 1 && ncp.forms == 1 && ncp.pan == 0x1a62 && ncp.channel == 20 && ncp.ext == n.ext_pan_id);
     a->get_info(&info);
     CHECK(info.up && info.channel == 20 && info.pan_id == 0x1a62 && info.ext_pan_id == n.ext_pan_id &&
           info.net_key[0] == 1 && info.net_key[15] == 16);
     zb_evt_t *ev = wait_ev(ZB_EVT_NET_UP, e0);
     CHECK(ev && ev->status == 1 && ev->nwk == 0x1a62);
 
-    // same configuration again: resume, no formation
+    // same configuration again (reboot: all-channel mask, ext PAN read MSB first): resume, no formation
     a->deinit();
     CHECK(a->init(&t) == ESP_OK);
     e0 = n_evs;
     CHECK(a->start(&n) == ESP_OK && ncp.forms == 1 && ncp.factory == 1);
     ev = wait_ev(ZB_EVT_NET_UP, e0);
     CHECK(ev && ev->status == 0);
+    a->get_info(&info);
+    CHECK(info.channel == 20 && info.ext_pan_id == n.ext_pan_id);
 
     // adopt the stored network
     CHECK(a->start(&adopt) == ESP_OK && ncp.forms == 1);

@@ -467,15 +467,22 @@ static void read_net(ncp_net_t *n)
         n->mask = mt_le32(z.rsp + 2);
     if (req(ZBS_GET_PAN_ID, NULL, 0) == ESP_OK && z.rsp_len >= 2)
         n->pan = mt_le16(z.rsp);
+    // the NCP answers the extended PAN ID most significant byte first (NWK_FORMATION takes it LSB first): checked
+    // on the ESP32-H2 NCP 1.5.0.83, formation with LE bytes eb1c..eefa read back as fa ee .. 1c eb
     if (req(ZBS_GET_EXTENDED_PAN_ID, NULL, 0) == ESP_OK && z.rsp_len >= 8)
-        n->ext = mt_le64(z.rsp);
+        for (int i = 0; i < 8; i++)
+            n->ext = (n->ext << 8) | z.rsp[i];
     if (req(ZBS_GET_JOINED, NULL, 0) == ESP_OK && z.rsp_len >= 1)
         n->joined = z.rsp[0] != 0;
-    for (int c = 11; c <= 26; c++)
-        if (n->mask & (1UL << c)) {
-            n->channel = (uint8_t)c;
-            break;
-        }
+    // current channel (page, channel): the channel mask is only the formation input; the ESP32-H2 NCP answers
+    // the default all-channel mask (0x07FFF800) after a reboot, which read as "channel 11" and re-formed the
+    // network on every start. The mask is the fallback only when it holds exactly one channel.
+    if (req(ZBS_GET_ZIGBEE_CHANNEL, NULL, 0) == ESP_OK && z.rsp_len >= 2 && z.rsp[1] >= 11 && z.rsp[1] <= 26)
+        n->channel = z.rsp[1];
+    else if (n->mask && !(n->mask & (n->mask - 1)))
+        for (int c = 11; c <= 26; c++)
+            if (n->mask == (1UL << c))
+                n->channel = (uint8_t)c;
 }
 
 static void read_key(uint8_t *key)
@@ -575,8 +582,9 @@ static esp_err_t zbs_start(const zb_network_cfg_t *n)
     read_net(&cur);
     bool adopt = !n->pan_id && !n->ext_pan_id && !n->reset_nwk;
     bool have = cur.role == ROLE_COORDINATOR && cur.pan && cur.pan != 0xFFFF;
+    // homed startCoordinator compares role, channel and PAN ID only (the extended PAN ID is not checked)
     bool match = have && !adopt && !n->reset_nwk && (!n->channel || cur.channel == n->channel) &&
-                 (!n->pan_id || cur.pan == n->pan_id) && (!n->ext_pan_id || cur.ext == n->ext_pan_id);
+                 (!n->pan_id || cur.pan == n->pan_id);
     ZB_LOGI(TAG, "NCP network: role %u channel %u pan %04x ext %016llx joined %u -> %s", cur.role, cur.channel, cur.pan,
             (unsigned long long)cur.ext, cur.joined, adopt ? "adopt" : match ? "resume" : "re-form");
     bool formed = false;
