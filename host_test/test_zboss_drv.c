@@ -132,7 +132,8 @@ static void ncp_send(uint8_t type, uint16_t cmd, int tsn, const uint8_t *cat_st,
         body[k++] = cat_st[0];
         body[k++] = cat_st[1];
     }
-    memcpy(body + k, d, n);
+    if (n)
+        memcpy(body + k, d, n);
     k += n;
     w[0] = 0xDE;
     w[1] = 0xAD;
