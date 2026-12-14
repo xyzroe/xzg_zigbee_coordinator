@@ -5,6 +5,19 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+- **Handler parity with homed-service-zigbee** (`d3a3898`): all 92 properties and 58 actions are in place (parity check `tools/homed_handlers.txt` + `host_test/run_parity.sh`, part of `run.sh`/CI); 1215/1215 library models resolve fully.
+- Tuya: cover motor/switch, daily/holiday/Moes thermostat programs, operation mode, thresholds, level, LED controller, IR blaster (send and learn), button scene; one shared data point parser.
+- `switchMode` and LUMI: full `lumiData` table (FP1 presence, S2 electric thermostat, pet feeder, cube, vibration, dimmer, cover), LUMI mode actions, button hold/release, per-endpoint `switchMode_<ep>` on dual switches, FP1 data point 0x0066 by application version (read by the interview).
+- ptvo, IKEA, Sonoff, Yandex, Byun, IAS warning/control, `fanMode`, `displayMode`, `thermostatProgram`. The IAS zone alarm bit now follows homed (bit 1, or bit 2 with `iasAlarm2`).
+- Custom attributes and commands from device options (`customAttributes`, `customCommands`, per-endpoint `_<ep>`), as homed PropertiesCustom/ActionsCustom.
+- Polls (`status`, `energy`, `voltage`, `current`, `power`, `pollInterval`): key `"q"` in the library format (backwards compatible) and a poll scheduler.
+- Interview quirks: `ikeaCover`, `ikeaRemote`, `ikeaBattery`, `tuyaMagic`, `tuyaDataQuery`, `lumi.switch.n3acn3`, `_TZ3000_xwh1e22x`; light colour capabilities for devices without a library file; options `resetOnPowerOff`, `checkTransactionId`, `utcTime`, `logicalType`; answers to device Time cluster reads.
+- Cluster name catalog (60 names, `zcl/zcl_names.c`); `GET /api/zigbee/lib` without a query returns it.
+- HOMEd discovery binds `thermostatProgram` keys and `irCode`; a key is writable when any action serves it.
+- Not ported: `skipAttributeRead`, HA hs/xy colour for generic lights, radio adapters other than the existing ones.
+
 ## [0.2.0] - 2026-12-14
 
 - Devices database renamed `zigbee-db` -> **`ddb`**: branch `ddb`, workflow `.github/workflows/ddb.yml`, repository variables `DDB_REPO` / `DDB_BRANCH` / `DDB_TRACK`, secret `DDB_TOKEN`. The old branch `zigbee-db` is left as it was for already flashed devices.

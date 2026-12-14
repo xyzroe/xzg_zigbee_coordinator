@@ -1,5 +1,5 @@
 name: "xzg_zigbee_coordinator"
-version: "0.2.0"
+version: "0.3.0"
 maintainers: ["xyzroe <i@xyzroe.cc>"]
 description: "Local Zigbee coordinator for ESP32 / ESP32-S3: Z-Stack and EZSP radios over UART or TCP, device interview, ZCL handlers, MQTT with Home Assistant and HOMEd discovery, REST API"
 url: "https://github.com/xyzroe/xzg_zigbee_coordinator"
