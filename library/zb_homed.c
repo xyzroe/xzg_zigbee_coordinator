@@ -182,6 +182,17 @@ static void convert(cJSON *out, const cJSON *rec, const char *vendor)
                     rep_add(out, eps[e], r->c, r->a, r->t, r->min, r->max, (int)r->ch);
                 }
     }
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(rec, "polls")) { // homed "<name>Poll" -> "q"
+        for (int e = 0; cJSON_IsString(it) && e < neps; e++)
+            for (unsigned i = 0; i < zb_homed_poll_n; i++)
+                if (!strcmp(zb_homed_poll[i].name, it->valuestring)) {
+                    cJSON *q = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(q, "ep", eps[e]);
+                    cJSON_AddNumberToObject(q, "c", zb_homed_poll[i].c);
+                    cJSON_AddNumberToObject(q, "a", zb_homed_poll[i].a);
+                    cJSON_AddItemToArray(arr_of(out, "q"), q);
+                }
+    }
     // options verbatim ("_<ep>" suffix for endpoint arrays, as homed) + expose metadata
     const cJSON *opts = cJSON_GetObjectItemCaseSensitive(rec, "options");
     cJSON *o = cJSON_GetObjectItemCaseSensitive(out, "o");

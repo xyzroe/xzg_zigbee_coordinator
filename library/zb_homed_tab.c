@@ -76,6 +76,15 @@ const zb_homed_rep_t zb_homed_rep[] = {
 };
 const unsigned zb_homed_rep_n = sizeof(zb_homed_rep) / sizeof(zb_homed_rep[0]);
 
+const zb_homed_poll_t zb_homed_poll[] = {
+    {"current", 0x0b04, 0x0508},
+    {"energy", 0x0702, 0x0000},
+    {"power", 0x0b04, 0x050b},
+    {"status", 0x0006, 0x0000},
+    {"voltage", 0x0b04, 0x0505},
+};
+const unsigned zb_homed_poll_n = sizeof(zb_homed_poll) / sizeof(zb_homed_poll[0]);
+
 // expose name -> JSON of its type/unit/class/enum/round/state (expose.json), sorted by name
 const zb_homed_expose_t zb_homed_expose[] = {
     {"action", "{\"type\":\"sensor\"}"},

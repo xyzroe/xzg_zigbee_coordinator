@@ -309,6 +309,35 @@ static int parse_reps(const cJSON *arr, uint8_t def_ep, zb_lib_rep_t *out, uint1
     return total > ZB_LIB_MAX_REP ? ZB_LIB_MAX_REP : total;
 }
 
+// "q": [{"ep":1,"c":6,"a":0}, ...] (homed polls)
+static int parse_polls(const cJSON *arr, uint8_t def_ep, zb_lib_poll_t *out, uint16_t *bad, bool *trunc)
+{
+    int total = 0, skipped = 0;
+    for (const cJSON *it = arr ? arr->child : NULL; it; it = it->next)
+    {
+        const cJSON *c = cJSON_GetObjectItemCaseSensitive(it, "c"), *a = cJSON_GetObjectItemCaseSensitive(it, "a");
+        const cJSON *e = cJSON_GetObjectItemCaseSensitive(it, "ep");
+        uint8_t ep = def_ep;
+        if (cJSON_IsNumber(e) && e->valuedouble >= 1 && e->valuedouble <= 254) ep = (uint8_t)e->valueint;
+        else if (e && !cJSON_IsNull(e)) { if (bad) *bad |= 32; continue; }
+        if (!cJSON_IsNumber(c) || !cJSON_IsNumber(a) || c->valuedouble < 0 || c->valuedouble > 0xffff || a->valuedouble < 0 || a->valuedouble > 0xffff)
+        {
+            if (bad) *bad |= 32;
+            continue;
+        }
+        if (total + skipped >= ZB_LIB_MAX_POLL) { if (trunc) *trunc = true; skipped++; continue; }
+        if (out)
+        {
+            zb_lib_poll_t *q = &out[total];
+            q->ep = ep;
+            q->c = (uint16_t)c->valuedouble;
+            q->a = (uint16_t)a->valuedouble;
+        }
+        total++;
+    }
+    return total > ZB_LIB_MAX_POLL ? ZB_LIB_MAX_POLL : total;
+}
+
 zb_desc_t *zb_fmt_desc_parse(const char *json, size_t len, const char *manuf, const char *model, int *err_)
 {
     if (err_) *err_ = ZB_FMT_E_JSON;
@@ -325,11 +354,11 @@ zb_desc_t *zb_fmt_desc_parse(const char *json, size_t len, const char *manuf, co
     if (!em[0] && !en[0]) { cJSON_Delete(root); if (err_) *err_ = ZB_FMT_E_ARG; return NULL; } // matches everything: not allowed
     const cJSON *e = cJSON_GetObjectItemCaseSensitive(root, "e"), *p = cJSON_GetObjectItemCaseSensitive(root, "p");
     const cJSON *a = cJSON_GetObjectItemCaseSensitive(root, "a"), *b = cJSON_GetObjectItemCaseSensitive(root, "b");
-    const cJSON *r = cJSON_GetObjectItemCaseSensitive(root, "r");
+    const cJSON *r = cJSON_GetObjectItemCaseSensitive(root, "r"), *q = cJSON_GetObjectItemCaseSensitive(root, "q");
     int ne = parse_refs(e, 1, NULL, NULL, NULL), np = parse_refs(p, 1, NULL, NULL, NULL), na = parse_refs(a, 1, NULL, NULL, NULL);
-    int nb = parse_binds(b, 1, NULL, NULL, NULL), nr = parse_reps(r, 1, NULL, NULL, NULL);
+    int nb = parse_binds(b, 1, NULL, NULL, NULL), nr = parse_reps(r, 1, NULL, NULL, NULL), nq = parse_polls(q, 1, NULL, NULL, NULL);
     size_t size = sizeof(zb_desc_t) + (size_t)(ne + np + na) * sizeof(zb_lib_ref_t) + (size_t)nb * sizeof(zb_lib_bind_t)
-                + (size_t)nr * sizeof(zb_lib_rep_t);
+                + (size_t)nr * sizeof(zb_lib_rep_t) + (size_t)nq * sizeof(zb_lib_poll_t);
     zb_desc_t *d = zb_fmt_alloc(size);
     if (!d) { cJSON_Delete(root); if (err_) *err_ = ZB_FMT_E_NOMEM; return NULL; }
     memset(d, 0, size);
@@ -347,7 +376,8 @@ zb_desc_t *zb_fmt_desc_parse(const char *json, size_t len, const char *manuf, co
     d->prop = (zb_lib_ref_t *)ptr; ptr += (size_t)np * sizeof(zb_lib_ref_t);
     d->act = (zb_lib_ref_t *)ptr; ptr += (size_t)na * sizeof(zb_lib_ref_t);
     d->bind = (zb_lib_bind_t *)ptr; ptr += (size_t)nb * sizeof(zb_lib_bind_t);
-    d->rep = (zb_lib_rep_t *)ptr;
+    d->rep = (zb_lib_rep_t *)ptr; ptr += (size_t)nr * sizeof(zb_lib_rep_t);
+    d->poll = (zb_lib_poll_t *)ptr;
     bool t1 = false;
     uint16_t bad = 0;
     d->n_exp = (uint16_t)parse_refs(e, 1, d->exp, &bad, &t1);  d->trunc |= t1 ? 1 : 0;
@@ -355,6 +385,7 @@ zb_desc_t *zb_fmt_desc_parse(const char *json, size_t len, const char *manuf, co
     t1 = false; d->n_act = (uint16_t)parse_refs(a, 1, d->act, &bad, &t1);  d->trunc |= t1 ? 4 : 0;
     t1 = false; d->n_bind = (uint16_t)parse_binds(b, 1, d->bind, &bad, &t1); d->trunc |= t1 ? 8 : 0;
     t1 = false; d->n_rep = (uint16_t)parse_reps(r, 1, d->rep, &bad, &t1);  d->trunc |= t1 ? 16 : 0;
+    t1 = false; d->n_poll = (uint16_t)parse_polls(q, 1, d->poll, &bad, &t1); d->trunc |= t1 ? 32 : 0;
     d->bad = bad;
     const cJSON *o = cJSON_GetObjectItemCaseSensitive(root, "o");
     if (cJSON_IsObject(o)) d->options = cJSON_DetachItemFromObjectCaseSensitive(root, "o");
