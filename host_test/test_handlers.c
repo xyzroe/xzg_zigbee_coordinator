@@ -758,6 +758,9 @@ static void test_lumi_ext(void)
     strcpy(d->model, "lumi.motion.ac01");
     PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 42 01 20 01 43 01 20 01 0c 01 20 02", "{\"occupancy\":false,\"event\":\"leave\",\"sensitivityMode\":\"high\"}");
     ACT_EQ(d, "lumiPresenceSensor", "sensitivityMode", "\"medium\"", "045f11XX020c012001@fcc0/1");
+    // basic 0xFF02 struct (old LUMI sensors): voltage = 3rd item (2 + type/bool + type -> offset 5), 2925 mV = 50 %
+    PROP_EQ(d, "lumiData", 0x0000, "18 01 0a 02 ff 4c 06 00 10 01 21 6d 0b 21 a8 01 24 00 00 00 00 00 21 3c 00 20 50",
+            "{\"battery\":50}");
     // 0x0066: event below application version 50, sensitivity from 50 (homed version())
     PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 66 00 20 01", "{\"event\":\"leave\",\"occupancy\":false}");
     d->version = 54;
