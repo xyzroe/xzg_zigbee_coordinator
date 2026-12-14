@@ -5,10 +5,12 @@ Input:  HOMEd ZigBee "database" (deploy/data/usr/share/homed-zigbee/*.json):
         { "<manufacturerName>": [ {"modelNames": [...], "description": ..., "properties": [...],
           "actions": [...], "bindings": [...], "reportings": [...], "polls": [...], "exposes": [...],
           "options": {...}, "endpointId": 1 | [1, 2]} ] }
-Output: <out>/v1/<hash>.json  - one description per manufacturer+model (docs/ZIGBEE_INTERFACES.md 3.1)
-        <out>/v1/index.json   - {"schema":1,"upstream":..,"generated":..,"minFw":..,"count":N,"h":[...]}
-        <out>/v2/...          - manufacturer chain (root -> manufacturer -> description), see write_v2()
+Output: <out>/index.json, <out>/m/, <out>/d/ - manufacturer chain (root -> manufacturer -> description), see write_db()
         report on stdout (markdown; --report-json for the machine readable form)
+Custom descriptions (--custom DIR, repository custom/): the same HOMEd JSON, applied after the HOMEd import;
+a custom model replaces the imported description of the same identity (exact manufacturer + model).
+--check FILE...: validate HOMEd-format files (custom devices / device external converters), exit 1 on errors.
+--c-tables FILE: write the binding/reporting/expose tables the firmware needs to convert external HOMEd files.
 
 Hash = FNV-1a 32 over lower(manufacturer) + 0x1f + model (D4).  An empty part is a wildcard:
 HOMEd renames some manufacturers before the lookup (DeviceList::identityHandler), so the real
@@ -28,9 +30,8 @@ import os
 import re
 import sys
 
-SCHEMA = 1                      # v1: index.json + <hash>.json (kept for firmware before the v2 client)
-SCHEMA2 = 2                     # v2: manufacturer chain, see write_v2()
-ROOT_HEX = 6                    # v2 root: 24-bit manufacturer hash prefixes (a filter; false positive = one 404)
+SCHEMA = 2                      # manufacturer chain, see write_db() (1 was the dropped per-model index layout)
+ROOT_HEX = 6                    # root: 24-bit manufacturer hash prefixes (a filter; false positive = one 404)
 MANUF_MAX = MODEL_MAX = 32      # zb_types.h manuf[33]/model[33]
 NAME_MAX = 30                   # ZB_LIB_NAME_MAX
 DESC_MAX = 16 * 1024            # ZB_LIB_MAX_DESC
@@ -59,15 +60,15 @@ def manuf_hash(manuf):
     return fnv(manuf.lower())
 
 
-def write_v2(base, entries, head):
-    """v2 = three small levels instead of one index of every model (docs/ZIGBEE_LIBRARY.md "Format v2"):
-    v2/index.json        {"s":2,"u":upstream,"g":generated,"f":minFw,"c":<descriptions>,"n":<manufacturers>,
+def write_db(base, entries, head):
+    """three small levels (docs/ZIGBEE_LIBRARY.md "Format"):
+    index.json           {"s":2,"u":upstream,"g":generated,"f":minFw,"c":<descriptions>,"n":<manufacturers>,
                           "m":"<hex6><hex6>..."}  sorted 24-bit prefixes of fnv(lower(manufacturer)); "" = wildcard group
-    v2/m/<hex8>.json     {"n":"<manufacturer>","l":{"<model>":"<content hash>",...}}  "" model = any model of it;
+    m/<hex8>.json        {"n":"<manufacturer>","l":{"<model>":"<content hash>",...}}  "" model = any model of it;
                          the wildcard group (manufacturer "") lists models valid for any manufacturer
-    v2/d/<hex8>.json     description without s/m/n (identity comes from the chain), named by fnv(text):
+    d/<hex8>.json        description without s/m/n (identity comes from the chain), named by fnv(text):
                          content-addressed, shared by every model with the same description, never changes."""
-    out = os.path.join(base, "v2")
+    out = base
     for sub in ("m", "d"):
         os.makedirs(os.path.join(out, sub), exist_ok=True)
         for old in glob.glob(os.path.join(out, sub, "*.json")):
@@ -79,10 +80,10 @@ def write_v2(base, entries, head):
         text = json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
         ch = fnv(text)
         if texts.setdefault(ch, text) != text:
-            sys.exit("v2: content hash collision %08x" % ch)
+            sys.exit("content hash collision %08x" % ch)
         mh = manuf_hash(manuf or "")
         if names.setdefault(mh, (manuf or "").lower()) != (manuf or "").lower():
-            sys.exit("v2: manufacturer hash collision %08x %s / %s" % (mh, names[mh], manuf))
+            sys.exit("manufacturer hash collision %08x %s / %s" % (mh, names[mh], manuf))
         g = groups.setdefault(mh, {"n": manuf or "", "l": {}})
         g["l"][model or ""] = "%08x" % ch
     sizes = {"m": [], "d": []}
@@ -97,7 +98,7 @@ def write_v2(base, entries, head):
         with open(os.path.join(out, "m", "%08x.json" % mh), "wb") as f:
             f.write(raw)
     pre = sorted(set(("%08x" % mh)[:ROOT_HEX] for mh in groups))
-    root = {"s": SCHEMA2, "u": head["upstream"], "g": head["generated"], "f": head["minFw"], "c": len(entries),
+    root = {"s": SCHEMA, "u": head["upstream"], "g": head["generated"], "f": head["minFw"], "c": len(entries),
             "n": len(groups), "m": "".join(pre)}
     rtext = json.dumps(root, separators=(",", ":"))
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
@@ -187,7 +188,7 @@ def refs(eps, names, key):
 
 def convert(rec, key, manuf, model, vendor, eps, multi, expose_meta, homed, warn):
     """-> (description dict or None, notes)"""
-    out = {"s": SCHEMA}
+    out = {}
     if manuf is not None:
         out["m"] = manuf
     if model is not None:
@@ -286,12 +287,89 @@ def convert(rec, key, manuf, model, vendor, eps, multi, expose_meta, homed, warn
     return out
 
 
+REC_KEYS = ("modelNames", "description", "properties", "actions", "bindings", "reportings", "polls", "exposes", "options",
+            "endpointId", "note")
+
+
+def validate(data, homed):
+    """-> list of errors of one HOMEd-format library file (custom/ or a device external converter)"""
+    err = []
+    if not isinstance(data, dict) or not data:
+        return ["top level must be a non-empty object {\"<manufacturerName>\": [records]}"]
+    for key, recs in data.items():
+        if not key or len(key) > MANUF_MAX:
+            err.append("manufacturer %r: empty or longer than %d" % (key, MANUF_MAX))
+        if not isinstance(recs, list) or not recs:
+            err.append("%s: value must be a non-empty list of records" % key)
+            continue
+        for i, rec in enumerate(recs):
+            where = "%s[%d]" % (key, i)
+            if not isinstance(rec, dict):
+                err.append("%s: record must be an object" % where)
+                continue
+            err += ["%s: unknown key %r (HOMEd keys: %s)" % (where, k, ", ".join(REC_KEYS)) for k in rec if k not in REC_KEYS]
+            models = rec.get("modelNames")
+            if not isinstance(models, list) or not models or not all(isinstance(m, str) and 0 < len(m) <= MODEL_MAX for m in models):
+                err.append("%s: modelNames must be a non-empty list of strings (max %d chars)" % (where, MODEL_MAX))
+            ep = rec.get("endpointId", 1)
+            eps = ep if isinstance(ep, list) else [ep]
+            if not eps or not all(isinstance(e, int) and not isinstance(e, bool) and 1 <= e <= 254 for e in eps):
+                err.append("%s: endpointId must be 1..254 or a list of them" % where)
+            if "description" in rec and not isinstance(rec["description"], str):
+                err.append("%s: description must be a string" % where)
+            if "options" in rec and not isinstance(rec["options"], dict):
+                err.append("%s: options must be an object" % where)
+            for list_name, _, short in KINDS + (("exposes", "Expose", "exp"),):
+                items = rec.get(list_name, [])
+                if not isinstance(items, list):
+                    err.append("%s: %s must be a list" % (where, list_name))
+                    continue
+                for n in items:
+                    if short == "bind" and isinstance(n, int) and 0 <= n <= 0xFFFF:
+                        continue
+                    if not isinstance(n, str) or not 0 < len(n) <= NAME_MAX:
+                        err.append("%s: %s item %r must be a name of max %d chars" % (where, list_name, n, NAME_MAX))
+                    elif short != "exp" and homed.ok and n not in homed.registry[short]:
+                        err.append("%s: %s %r is not a HOMEd handler name" % (where, list_name, n))
+                    elif short == "bind" and homed.ok and n not in homed.bind:
+                        err.append("%s: binding %r has no cluster table" % (where, n))
+                    elif short == "rep" and homed.ok and n not in homed.rep:
+                        err.append("%s: reporting %r has no table" % (where, n))
+    return err
+
+
+def c_tables(path, homed, expose_meta):
+    """library/zb_homed_tab.c: what the firmware needs to convert a HOMEd file itself (external converter):
+    named bindings -> cluster, named reportings -> table, expose name -> type/unit/class (generated, do not edit)."""
+    q = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":"))
+    lines = ["// Generated by tools/dbgen.py --c-tables from HOMEd (u236/homed-service-zigbee + homed-common/expose.json). Do not edit.",
+             '#include "zb_homed_tab.h"', "", "const zb_homed_bind_t zb_homed_bind[] = {"]
+    lines += ['    {"%s", 0x%04x},' % (n, homed.bind[n]) for n in sorted(homed.bind) if homed.bind[n] >= 0]
+    lines += ["};", "const unsigned zb_homed_bind_n = sizeof(zb_homed_bind) / sizeof(zb_homed_bind[0]);", "",
+              "const zb_homed_rep_t zb_homed_rep[] = {"]
+    for n in sorted(homed.rep):
+        t = homed.rep[n]
+        if t["c"] < 0 or t["t"] < 0:
+            continue
+        for x in t["a"]:
+            lines.append('    {"%s", 0x%04x, 0x%04x, 0x%02x, %d, %d, %d},' % (n, t["c"], x, t["t"], t["min"], t["max"], t["ch"]))
+    lines += ["};", "const unsigned zb_homed_rep_n = sizeof(zb_homed_rep) / sizeof(zb_homed_rep[0]);", "",
+              "// expose name -> JSON of its type/unit/class/enum/round/state (expose.json), sorted by name", "const zb_homed_expose_t zb_homed_expose[] = {"]
+    for n in sorted(expose_meta):
+        meta = {k: v for k, v in expose_meta[n].items() if k in META_KEYS} if isinstance(expose_meta[n], dict) else {}
+        if meta and n not in SPECIAL:
+            lines.append("    {%s, %s}," % (q(n), q(q(meta))))
+    lines += ["};", "const unsigned zb_homed_expose_n = sizeof(zb_homed_expose) / sizeof(zb_homed_expose[0]);", ""]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
 def merge(parts):
     """HOMEd applies every record of one model that matches, each on its own endpoints: same here."""
     out = {}
     for d in parts:
         for k, v in d.items():
-            if k in ("s", "m", "n", "multi"):
+            if k in ("m", "n", "multi"):
                 out[k] = v if k not in out or k == "multi" else out[k]
             elif k in ("v", "d"):
                 out.setdefault(k, v)
@@ -305,7 +383,10 @@ def merge(parts):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--src", default=os.path.expanduser("~/scratch/homed-zigbee-src/deploy/data/usr/share/homed-zigbee"), help="directory with the HOMEd ZigBee *.json")
-    ap.add_argument("--out", required=True, help="output directory (index.json + /v1/<hash>.json are written below it)")
+    ap.add_argument("--out", help="output directory (index.json, m/, d/ are written below it)")
+    ap.add_argument("--custom", help="directory with own descriptions in HOMEd format (repository custom/): added after the import, custom wins")
+    ap.add_argument("--check", nargs="+", metavar="FILE", help="only validate HOMEd-format files (custom/ or device external converters); exit 1 on errors")
+    ap.add_argument("--c-tables", metavar="FILE", help="write the firmware conversion tables (library/zb_homed_tab.c) and exit")
     ap.add_argument("--homed-src", help="HOMEd ZigBee sources (registry of handlers, binding/reporting tables); default: search upwards from --src")
     ap.add_argument("--expose", default=os.path.expanduser("~/scratch/homed-common/expose.json"), help="homed-common expose.json (type/unit/class/enum of exposes)")
     ap.add_argument("--upstream", help="library version string for index.json (default: git HEAD of --homed-src)")
@@ -328,6 +409,27 @@ def main():
     except (OSError, ValueError):
         expose_meta = {}
         print("warning: expose.json not readable (%s), exposes get no type/unit/class" % a.expose, file=sys.stderr)
+    if a.check:
+        bad = 0
+        for path in a.check:
+            try:
+                errs = validate(json.load(open(path, encoding="utf-8")), homed)
+            except (OSError, ValueError) as e:
+                errs = [str(e)]
+            if not homed.ok:
+                print("%s: warning: HOMEd sources not found, handler names not checked" % path, file=sys.stderr)
+            for e in errs:
+                print("%s: %s" % (path, e))
+            print("%s: %s" % (path, "ok" if not errs else "%d errors" % len(errs)))
+            bad += bool(errs)
+        return 1 if bad else 0
+    if a.c_tables:
+        if not homed.ok or not expose_meta:
+            sys.exit("--c-tables needs the HOMEd sources and expose.json")
+        c_tables(a.c_tables, homed, expose_meta)
+        return 0
+    if not a.out:
+        sys.exit("--out is required")
     implemented = set()
     if a.implemented:
         implemented = set(x.strip() for x in open(a.implemented) if x.strip() and not x.startswith("#"))
@@ -335,19 +437,30 @@ def main():
     files = sorted(glob.glob(os.path.join(a.src, "*.json")))
     if not files:
         sys.exit("no *.json in %s" % a.src)
+    custom = sorted(glob.glob(os.path.join(a.custom, "*.json"))) if a.custom else []
 
     st = dict(files=len(files), records=0, models=0, merged_models=0, descriptions=0, wildcard={}, exact=0, skipped=[],
               handlers={k: {} for _, _, k in KINDS}, exposes={}, no_props=0, polls=0, size_max=0, size_total=0, oversize=[],
-              longest_name=[0, 0, 0], over_limit=[])
-    entries = {}       # hash -> [identity, description, text]
+              longest_name=[0, 0, 0], over_limit=[], custom=[], custom_errors=[])
+    entries = {}       # hash -> [identity, description]
     reasons = {}
+    custom_seen = set()
 
     def note(what, key, model):
         st["skipped"].append({"reason": what, "manufacturer": key, "model": model})
 
-    for path in files:
+    for path in files + custom:
+        is_custom = path in custom
         vendor = os.path.splitext(os.path.basename(path))[0]
-        data = json.load(open(path, encoding="utf-8"))
+        try:
+            data = json.load(open(path, encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            if not is_custom:
+                raise
+            st["custom_errors"].append("%s: %s" % (path, e))
+            continue
+        if is_custom:
+            st["custom_errors"] += ["%s: %s" % (os.path.basename(path), e) for e in validate(data, homed)]
         for key, recs in data.items():
             for rec in recs if isinstance(recs, list) else []:
                 if not isinstance(rec, dict):
@@ -377,8 +490,13 @@ def main():
                         note("name longer than %d characters" % MANUF_MAX, manuf, model)
                         continue
                     h = lib_hash(manuf or "", model or "")
-                    reasons[h] = why
                     desc = convert(rec, key, manuf, model, vendor, eps, multi, expose_meta, homed, warn_add)
+                    if is_custom and h not in custom_seen:
+                        # custom wins over the HOMEd import: drop the imported description of this identity
+                        custom_seen.add(h)
+                        st["custom"].append("%s/%s%s" % (manuf or "*", model or "*", " (replaces import)" if h in entries else ""))
+                        entries.pop(h, None)
+                    reasons[h] = "custom" if is_custom else why
                     if h in entries:
                         st["merged_models"] += 1
                         entries[h][1] = merge([entries[h][1], desc])
@@ -393,18 +511,15 @@ def main():
                 for kind, name in warns:
                     st["exposes"]["%s: %s" % (kind, name)] = st["exposes"].get("%s: %s" % (kind, name), 0) + 1
                 st["polls"] += len(rec.get("polls", []) or [])
+    if st["custom_errors"]:
+        for e in st["custom_errors"]:
+            print("custom: %s" % e, file=sys.stderr)
+        sys.exit("dbgen: %d errors in custom descriptions (%s)" % (len(st["custom_errors"]), a.custom))
 
-    out = os.path.join(a.out, "v1")
-    os.makedirs(out, exist_ok=True)
-    for old in glob.glob(os.path.join(out, "*.json")):
-        if os.path.basename(old) != "index.json":
-            os.remove(old)
     missing = {k: {} for k in ("prop", "act")}
     for h in sorted(entries):
         d = entries[h][1]
-        text = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
-        raw = text.encode("utf-8")
-        entries[h].append(text)
+        raw = json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         st["descriptions"] += 1
         why = reasons[h]
         if why == "exact":
@@ -423,10 +538,7 @@ def main():
                     for n in item["n"]:
                         if n not in implemented:
                             missing[short][n] = missing[short].get(n, 0) + 1
-        with open(os.path.join(out, "%08x.json" % h), "wb") as f:
-            f.write(raw)
 
-    hashes = sorted(entries)
     upstream = a.upstream
     if not upstream and homed_root and os.path.isdir(os.path.join(homed_root, ".git")):
         import subprocess
@@ -441,20 +553,16 @@ def main():
         gen = datetime.datetime.fromtimestamp(int(os.environ["SOURCE_DATE_EPOCH"]), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if not gen:
         gen = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    index = {"schema": SCHEMA, "upstream": upstream or "unknown", "generated": gen,
-             "minFw": a.min_fw or gen[:10].replace("-", ""), "count": len(hashes), "h": ["%08x" % h for h in hashes]}
-    itext = json.dumps(index, ensure_ascii=False, separators=(",", ":"))
-    with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
-        f.write(itext)
-    v2 = write_v2(a.out, entries, index)
+    head = {"upstream": upstream or "unknown", "generated": gen, "minFw": a.min_fw or gen[:10].replace("-", "")}
+    db = write_db(a.out, entries, head)
 
     report = {"homed_src": homed_root, "handlers_known": homed.ok, "tables": {"bindings": sorted(homed.bind), "reportings": sorted(homed.rep)},
-              "expose_meta": len(expose_meta), "index": index, "v2": v2, "stats": st, "missing_in_firmware": missing}
+              "expose_meta": len(expose_meta), "head": head, "db": db, "stats": st, "missing_in_firmware": missing}
     if a.report_json:
         with open(a.report_json, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=1, ensure_ascii=False)
     if a.quiet:
-        print("dbgen: %d descriptions from %d records in %d files, index %d bytes, max file %d bytes; v2: root %d B, %d manufacturer files (avg %d B, max %d B), %d unique descriptions, total %d B" % (st["descriptions"], st["records"], st["files"], len(itext.encode("utf-8")), st["size_max"], v2["root"], v2["manufacturers"], v2["m_avg"], v2["m_max"], v2["d_files"], v2["total"]))
+        print("dbgen: %d descriptions (%d custom) from %d records in %d files; root %d B, %d manufacturer files (avg %d B, max %d B), %d unique descriptions (max %d B), total %d B" % (st["descriptions"], len(st["custom"]), st["records"], st["files"], db["root"], db["manufacturers"], db["m_avg"], db["m_max"], db["d_files"], db["d_max"], db["total"]))
         return 0
     print("# dbgen report\n")
     print("| | |\n|---|---|")
@@ -467,11 +575,13 @@ def main():
     print("| skipped model names | %d |" % len(st["skipped"]))
     for item in sorted(set("%s/%s (%s)" % (s["manufacturer"], s["model"] or "*", s["reason"]) for s in st["skipped"])):
         print("|   %s | |" % item)
-    print("| index.json | %d bytes, %d hashes |" % (len(itext.encode("utf-8")), len(hashes)))
-    print("| v2 root index.json | %d bytes, %d manufacturers |" % (v2["root"], v2["manufacturers"]))
-    print("| v2/m/*.json | avg %d bytes, max %d bytes, %d total |" % (v2["m_avg"], v2["m_max"], v2["m_total"]))
-    print("| v2/d/*.json (content-addressed) | %d files, max %d bytes, %d total; v2 total %d bytes |" % (v2["d_files"], v2["d_max"], v2["d_total"], v2["total"]))
-    print("| /v1/*.json | %d bytes total, %d bytes max, %d over %d KB |" % (st["size_total"], st["size_max"], len(st["oversize"]), DESC_MAX // 1024))
+    print("| custom descriptions (custom/, win over the import) | %d |" % len(st["custom"]))
+    for item in st["custom"]:
+        print("|   %s | |" % item)
+    print("| root index.json | %d bytes, %d manufacturers |" % (db["root"], db["manufacturers"]))
+    print("| m/*.json | avg %d bytes, max %d bytes, %d total |" % (db["m_avg"], db["m_max"], db["m_total"]))
+    print("| d/*.json (content-addressed) | %d files, max %d bytes, %d total; total %d bytes |" % (db["d_files"], db["d_max"], db["d_total"], db["total"]))
+    print("| descriptions with identity (before dedup) | %d bytes total, %d bytes max, %d over %d KB |" % (st["size_total"], st["size_max"], len(st["oversize"]), DESC_MAX // 1024))
     for item in st["oversize"]:
         print("|   oversized %s | |" % item)
     print("| lists longer than the firmware limit (truncated on the device) | %d |" % len(st["over_limit"]))

@@ -1,0 +1,24 @@
+{
+  "MyVendor":
+  [
+    {
+      "description":    "MyVendor temperature and humidity sensor TH-01",
+      "modelNames":     ["TH-01"],
+      "properties":     ["batteryPercentage", "temperature", "humidity"],
+      "bindings":       ["battery", "temperature", "humidity"],
+      "reportings":     ["batteryPercentage", "temperature", "humidity"],
+      "exposes":        ["battery", "temperature", "humidity"]
+    },
+    {
+      "description":    "MyVendor 2-gang relay R2",
+      "modelNames":     ["R2", "R2-EU"],
+      "properties":     ["status"],
+      "actions":        ["status"],
+      "bindings":       ["status"],
+      "reportings":     ["status"],
+      "exposes":        ["switch"],
+      "options":        {"switch": "relay"},
+      "endpointId":     [1, 2]
+    }
+  ]
+}

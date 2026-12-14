@@ -616,9 +616,10 @@ void zb_glue_init(const char *lib_url)
     zb_handlers_set_tx(tx);
     zb_handlers_set_desc_opt(desc_opt);
     zb_mqtt_set_core(&s_mcore);
-    char root[64];
+    char root[64], ext[64];
     snprintf(root, sizeof(root), "%s/lib", zb_fs_root());
-    zb_lib_cfg_t lc = {.url = lib_url, .root = root, .on_done = lib_done};
+    snprintf(ext, sizeof(ext), "%s/external", zb_fs_root()); // external converters, docs/CUSTOM_DEVICES.md
+    zb_lib_cfg_t lc = {.url = lib_url, .root = root, .ext = ext, .on_done = lib_done};
     if (zb_lib_init(&lc) != ESP_OK)
         ZB_LOGE(TAG, "library client start failed");
     s_boot_ms = zb_ms();

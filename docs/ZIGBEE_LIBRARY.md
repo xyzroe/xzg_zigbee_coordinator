@@ -44,45 +44,56 @@ S60 voltage golden frame with description divider vs user `acVoltageDivider_1`).
 
 ## CI and publishing
 
-The library is built from HOMEd (`u236/homed-service-zigbee` + `u236/homed-common/expose.json`) by
-`.github/workflows/zigbee-db.yml` and served as static files; the firmware does not store it.
+The devices database **ddb** is built from HOMEd (`u236/homed-service-zigbee` + `u236/homed-common/expose.json`) plus
+the own descriptions in `custom/` (docs/CUSTOM_DEVICES.md) by `.github/workflows/ddb.yml` and served as static files;
+the firmware does not store it.
 
-* **Triggers:** nightly cron (03:17 UTC), `workflow_dispatch`, push to `tools/**`, `handlers/**`
+* **Triggers:** nightly cron (03:17 UTC), `workflow_dispatch`, push to `tools/**`, `custom/**`, `handlers/**`
   or the workflow. Feature-branch pushes only build + upload the artifact; nightly, dispatch (`publish`) and pushes to the
   default branch publish.
 * **Upstream pin:** `tools/upstream.env` (`HOMED_ZIGBEE_SHA`). Dispatch input `upstream_ref`: empty = pinned sha,
-  `branch` = head of `HOMED_ZIGBEE_BRANCH`, or any sha/branch. Repository variable `ZIGBEE_DB_TRACK=branch` makes the
+  `branch` = head of `HOMED_ZIGBEE_BRANCH`, or any sha/branch. Repository variable `DDB_TRACK=branch` makes the
   nightly run follow the branch head.
-* **Build:** `tools/dbci.py --upstream <homed-service-zigbee> --common <homed-common> --out <db> --prev <previous db>`
-  runs `dbgen.py` and `check_handlers.py` and writes `v2/` (format below), `v1/index.json` + `v1/<hash>.json` (old firmware),
-  `meta.json` (schema, upstream and homed-common sha, models, generated, minFw, sizes incl. `v2`, coverage), `coverage.json`, `report.md`. Deterministic: same
-  input = same bytes (`generated`/`minFw` come from the upstream commit time, not the clock).
-* **report.md** (also in the job summary): new / changed / removed models vs the previous build, handler names unknown
-  to the HOMEd registry, models not converted, lists truncated on the device, firmware handler coverage
-  (`check_handlers.py`: names in `zb_props_*[]`/`zb_actions_*[]` of `handlers/*.c` vs the `p`/`a`
-  lists of every description), sizes. `check_handlers.py --db <db>` alone prints the unsupported names with use counts.
-* **Fails (exit 1, nothing published)** on schema regressions: v2 root `s` != 2 or changed vs the previous build, v2 root
-  not matching `v2/m/*.json`, a manufacturer link to a missing `v2/d` file, unreferenced `v2/d` files, root over 8 KB,
-  manufacturer file over 12 KB; v1: index `schema` != 1 or changed,
-  index not matching the files, a description over 32 KB (`ZB_LIB_MAX_DESC`) or index over 64 KB, a description with
-  a wrong `s`, no identity or an unknown top-level key, model count dropping more than 20 % (`--max-drop`).
-* **Publishing:** the result is committed to branch `zigbee-db` of this repository with `GITHUB_TOKEN` (`contents: write`). A commit is made only when `v1/`, `v2/`, `meta.json` or `coverage.json` change. Optional overrides: dispatch inputs `target_repo`/`target_branch` or repository variables `ZIGBEE_DB_REPO`/`ZIGBEE_DB_BRANCH` (another repo then needs secret `ZIGBEE_DB_TOKEN`, a fine-grained PAT with Contents read/write).
-* **Local run / test:** `python3 tools/dbci.py --upstream ~/scratch/homed-zigbee-src --common ~/scratch/homed-common --out ~/xzg_development/zigbee-db-local`,
-  then `python3 tools/libserver.py --dir ~/xzg_development/zigbee-db-local` (zbLibUrl = `http://<host>:8099`).
-  Host tests: `host_test/run_dbci.sh` (determinism, diff, v1/v2 regression exit code) and `host_test/run_libclient.sh`
-  (the C client against libserver: cold cache <= 7 requests for 4 devices, warm cache 1 request), both in `host_test/run.sh`.
+* **Build:** `tools/dbci.py --upstream <homed-service-zigbee> --common <homed-common> --custom custom --out <db> --prev <previous db>`
+  runs `dbgen.py` and `check_handlers.py` and writes `index.json`, `m/`, `d/` (format below), `meta.json` (schema,
+  upstream and homed-common sha, models, custom count, generated, minFw, sizes, coverage), `coverage.json`, `report.md`.
+  Deterministic: same input = same bytes (`generated`/`minFw` come from the upstream commit time, not the clock).
+* **custom/:** HOMEd-format files added after the import; a custom model replaces the imported description of the same
+  identity (exact manufacturer + model); invalid custom files fail the build (`dbgen.py --check` rules).
+* **report.md** (also in the job summary): custom descriptions, new / changed / removed models vs the previous build,
+  handler names unknown to the HOMEd registry, models not converted, lists truncated on the device, firmware handler
+  coverage (`check_handlers.py`: names in `zb_props_*[]`/`zb_actions_*[]` of `handlers/*.c` vs the `p`/`a` lists of
+  every model), sizes. `check_handlers.py --db <db>` alone prints the unsupported names with use counts.
+* **Fails (exit 1, nothing published)** on schema regressions: root `s` != 2 or changed vs the previous build, root not
+  matching `m/*.json`, a manufacturer link to a missing `d/` file, unreferenced `d/` files, unknown keys in a
+  description, root over 8 KB, manufacturer file over 12 KB, description over 32 KB (`ZB_LIB_MAX_DESC`), model count
+  dropping more than 20 % (`--max-drop`), errors in `custom/`.
+* **Publishing:** the result is committed to branch `ddb` of this repository with `GITHUB_TOKEN` (`contents: write`).
+  A commit is made only when `index.json`, `m/`, `d/`, `meta.json` or `coverage.json` change. Optional overrides:
+  repository variables `DDB_REPO` / `DDB_BRANCH`, secret `DDB_TOKEN` (another repository).
+* **Migration from `zigbee-db`:** `ddb` was created from `zigbee-db` (history kept); the first build there reads the
+  previous build from the old `v2/` (diff), removes `v1/` and `v2/` and writes the root layout. `zigbee-db` is no longer
+  updated and can be deleted once no device uses the old URL (current firmware rewrites a saved `.../zigbee-db` URL to
+  `.../ddb` on load).
+* **Local run / test:** `python3 tools/dbci.py --upstream ~/scratch/homed-zigbee-src --common ~/scratch/homed-common --out ~/xzg_development/ddb-local`,
+  then `python3 tools/libserver.py --dir ~/xzg_development/ddb-local` (zbLibUrl = `http://<host>:8099`).
+  Host tests: `host_test/run_dbci.sh` (determinism, diff, regression exit code, migration, custom priority + validator)
+  and `host_test/run_libclient.sh` (the C client against libserver: cold cache <= 7 requests for 4 devices, warm cache
+  1 request, external converters), both in `host_test/run.sh`.
+* **Firmware tables:** `library/zb_homed_tab.c` (HOMEd binding/reporting tables and expose.json metadata for the
+  external converter) is generated with `python3 tools/dbgen.py --c-tables library/zb_homed_tab.c`; regenerate it when
+  the upstream pin moves.
 
-Build of d3a3898 (2026-12-12): 1215 descriptions from 636 records / 21 files (261 exact, 954 wildcard).
-v1: index 13504 B, total 1.32 MB, max file 28561 B, average 1078 B. **v2: root 4896 B, 796 manufacturer files (average 59 B,
-max 6610 B = the wildcard group), 470 unique descriptions (max 28516 B), total 617 KB**; 0 regressions; firmware covers every property/action of 916/1215
-descriptions (top gaps: tuyaCoverMotor 71, tuyaDailyThermostatProgram 39, switchMode 35, tuyaOperationMode 24).
+Build of d3a3898 (2026-12-12): 1215 models from 636 records / 21 files (261 exact, 954 wildcard): root 4896 B, 796
+manufacturer files (average 59 B, max 6610 B = the wildcard group), 470 unique descriptions (max 28516 B), total 617 KB;
+0 regressions; firmware covers every property/action of 916/1215 models (top gaps: tuyaCoverMotor 71,
+tuyaDailyThermostatProgram 39, switchMode 35, tuyaOperationMode 24).
 
 ### Hosting
 
-The library is served from the public branch `zigbee-db` of https://github.com/xyzroe/xzg_zigbee_coordinator via `raw.githubusercontent.com` (no token needed).
-The workflow creates the branch on its first run; set
-`zbLibUrl = https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/zigbee-db` (no trailing slash, max 127 chars); the client fetches
-`<zbLibUrl>/v2/index.json`, `v2/m/<hash>.json`, `v2/d/<hash>.json` (older firmware: `v1/`).
+The library is served from the public branch `ddb` of https://github.com/xyzroe/xzg_zigbee_coordinator via `raw.githubusercontent.com` (no token needed).
+Set `zbLibUrl = https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/ddb` (no trailing slash, max 127 chars);
+the client fetches `<zbLibUrl>/index.json`, `m/<hash>.json`, `d/<hash>.json`.
 
 ### TLS, limits, cache
 
@@ -96,35 +107,37 @@ The workflow creates the branch on its first run; set
 * Client limits (`zb_lib.h`): description ≤ 32 KB, root ≤ 8 KB, manufacturer file ≤ 12 KB; descriptions ≤ 256 KB /
   500 files LRU in `/fs_data/zb/lib` (joined devices pinned), manufacturer files ≤ 32 (least recently used removed), root
   refresh once per day, negative cache 24 h, max 1 request/s. No work buffer: each level allocates exactly its file
-  (Content-Length / file size) and frees it before the next (v1 client held 64 KB during the index refresh). GitHub raw has no published
+  (Content-Length / file size) and frees it before the next (the first-stage client held 64 KB during the index refresh). GitHub raw has no published
   rate limit for anonymous reads but throttles bursts; the 1 req/s gap and the ETag cache keep a device far below it.
 
-## Format v2 (manufacturer chain, schema 2)
+## Format (manufacturer chain, schema 2)
 
-The v1 index listed every model hash (13.5 KB, one 64 KB buffer on the device). v2 splits it like the HOMEd lookup
-(`DeviceList::identityHandler`: manufacturerName + modelId, aliases and Tuya swapped names as wildcards, see the dbgen
-docstring); all keys short, JSON compact and sorted, so a build is byte-identical for the same input.
+The first stage had one index of every model hash (13.5 KB, one 64 KB buffer on the device) plus one file per model;
+that layout is gone. The chain splits the lookup like HOMEd (`DeviceList::identityHandler`: manufacturerName + modelId,
+aliases and Tuya swapped names as wildcards, see the dbgen docstring); all keys short, JSON compact and sorted, so a
+build is byte-identical for the same input.
 
 | level | path | content |
 |---|---|---|
-| 1 root | `v2/index.json` | `{"s":2,"u":<upstream sha>,"g":<generated>,"f":<minFw>,"c":<models>,"n":<manufacturers>,"m":"<hex6><hex6>…"}`; `m` = sorted top 24 bits of `fnv(lower(manufacturerName))`, a filter only (a false positive costs one 404) |
-| 2 manufacturer | `v2/m/<fnv(lower(manufacturer))>.json` | `{"n":"<manufacturer>","l":{"<modelId>":"<content hash>",…}}`; model `""` = any model of this manufacturer (Tuya `_TZ…` names); manufacturer `""` (`811c9dc5.json`) = the wildcard group: models valid for any manufacturer (LUMI/IKEA/ORVIBO/EFEKTA aliases, Tuya `TS…` fallbacks, devices without manufacturerName) |
-| 3 description | `v2/d/<fnv(file)>.json` | v1 description without `s`/`m`/`n` (identity comes from the chain); content-addressed, shared by all models with the same description (1215 -> 470 files), never changes |
+| 1 root | `index.json` | `{"s":2,"u":<upstream sha>,"g":<generated>,"f":<minFw>,"c":<models>,"n":<manufacturers>,"m":"<hex6><hex6>…"}`; `m` = sorted top 24 bits of `fnv(lower(manufacturerName))`, a filter only (a false positive costs one 404) |
+| 2 manufacturer | `m/<fnv(lower(manufacturer))>.json` | `{"n":"<manufacturer>","l":{"<modelId>":"<content hash>",…}}`; model `""` = any model of this manufacturer (Tuya `_TZ…` names); manufacturer `""` (`811c9dc5.json`) = models valid for any manufacturer (aliases) |
+| 3 description | `d/<fnv(file)>.json` | description without identity (it comes from the chain); content-addressed, shared by all models with the same description (1215 -> 470 files), never changes |
 
-Lookup on interview (`libclient.c`, same order as v1/homed): manufacturer file of `manufacturerName` -> exact model,
-else `""` (any model); then the wildcard group -> modelId. A manufacturer not in the root is skipped without a request.
+Lookup on interview (`libclient.c`, same order as homed): external converters (docs/CUSTOM_DEVICES.md), then the
+manufacturer file of `manufacturerName` -> exact model, else `""` (any model); then the wildcard group -> modelId. A
+manufacturer not in the root is skipped without a request.
 Cache in `/fs_data/zb/lib`: `root.json` (+`.etag`), `m_<hash>.json` (+`.etag`), descriptions as `<hash of the matched
 manufacturer+model>.json` whose side file holds `c<content hash>` instead of an ETag. Revalidation: the root with
 If-None-Match once a day; after a new root each cached manufacturer file once with If-None-Match (304 = kept); a
 description is downloaded again only when its manufacturer file points to another content hash, and is checked against
 that hash (integrity). Cold interview of a device = 3 requests (root shared), warm = 0 (root 304 once a day).
+Cache of older firmware in the same directory: the old `index.json` is deleted on start, per-model files of the old
+layout have an ETag side file (not `c<hash>`) and a `"s"` key, so they are downloaded again and replaced; root and
+manufacturer files have the same format as before.
 
-| | v1 | v2 |
+| | first stage (per-model index, removed) | chain |
 |---|---|---|
 | index fetched by every device | 13504 B (all 1215 models) | root 4896 B + one manufacturer file (avg 59 B, max 6610 B) |
 | description files / total | 1215 / 1.32 MB | 470 / 565 KB (+ 796 manufacturer files 47 KB, root 4.9 KB) |
 | device work buffer | 64 KB while the index refreshes, 32.5 KB per fetch | none: allocation = file size (S60: 579 B + 2413 B) |
 | requests, 4 devices cold / warm | 1 + up to 3 per device / 1 | 7 / 1 (`run_libclient.sh`) |
-
-Transition: dbgen/dbci keep writing `v1/` so devices with the old client keep working from the same URL; drop it once
-no v1 firmware is in use. `libserver.py` serves whatever directory it gets (both trees).

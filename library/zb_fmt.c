@@ -1,4 +1,4 @@
-// IDF-free part of the library client: hash, index/description parser, warnings.
+// IDF-free part of the library client: hash, root/manufacturer/description parser, warnings.
 // Format: docs/ZIGBEE_INTERFACES.md §3.1/§3.2, docs/ZIGBEE_LIBRARY.md. Host-tested in host_test.
 #include <ctype.h>
 #include <stdio.h>
@@ -75,62 +75,14 @@ int zb_fmt_hash_parse(const char *s, uint32_t *out)
     return ZB_FMT_OK;
 }
 
-int zb_fmt_candidates(const char *manuf, const char *model, uint32_t out[3])
-{
-    int n = 0;
-    if (out) out[n++] = zb_lib_hash(manuf, model);
-    if (manuf && *manuf && model && *model)
-    {
-        if (out) out[n++] = zb_lib_hash(manuf, "");
-        if (out) out[n++] = zb_lib_hash("", model);
-    }
-    return n;
-}
-
-// ---- index ----
+// ---- sorted hash arrays ----
 static int cmp_u32(const void *a, const void *b)
 {
     uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
     return x < y ? -1 : (x > y ? 1 : 0);
 }
 
-uint32_t *zb_fmt_index_load(const char *json, size_t len, int *schema, int *count)
-{
-    if (schema) *schema = 0;
-    if (count) *count = 0;
-    if (!json || !len) return NULL;
-    cJSON *root = cJSON_ParseWithLength(json, len);
-    if (!root) return NULL;
-    uint32_t *arr = NULL;
-    const cJSON *s = cJSON_GetObjectItemCaseSensitive(root, "schema");
-    const cJSON *h = cJSON_GetObjectItemCaseSensitive(root, "h");
-    int sc = cJSON_IsNumber(s) ? s->valueint : 0;
-    if (schema) *schema = sc;
-    int total = cJSON_GetArraySize(h);
-    if (sc > 0 && h && total > 0)
-    {
-        arr = zb_fmt_alloc((size_t)total * sizeof(uint32_t));
-        if (arr)
-        {
-            int n = 0;
-            for (const cJSON *it = h->child; it; it = it->next)
-            {
-                uint32_t v;
-                if (cJSON_IsString(it) && zb_fmt_hash_parse(it->valuestring, &v) == ZB_FMT_OK) arr[n++] = v;
-            }
-            qsort(arr, (size_t)n, sizeof(uint32_t), cmp_u32);
-            int u = 0;
-            for (int i = 0; i < n; i++)                                  // unique
-                if (u == 0 || arr[u - 1] != arr[i]) arr[u++] = arr[i];
-            if (count) *count = u;
-            if (u == 0) { zb_fmt_free(arr); arr = NULL; }
-        }
-    }
-    cJSON_Delete(root);
-    return arr;
-}
-
-bool zb_fmt_index_test(const uint32_t *sorted, int count, uint32_t hash)
+static bool sorted_has(const uint32_t *sorted, int count, uint32_t hash)
 {
     int lo = 0, hi = count - 1;
     while (sorted && lo <= hi)
@@ -144,7 +96,7 @@ bool zb_fmt_index_test(const uint32_t *sorted, int count, uint32_t hash)
 
 static bool eq_ci(const char *a, const char *b);
 
-// ---- v2 root / manufacturer file ----
+// ---- root / manufacturer file ----
 uint32_t *zb_fmt_root_load(const char *json, size_t len, int *schema, int *count)
 {
     if (schema) *schema = 0;
@@ -158,7 +110,7 @@ uint32_t *zb_fmt_root_load(const char *json, size_t len, int *schema, int *count
     uint32_t *arr = NULL;
     size_t ml = cJSON_IsString(m) ? strlen(m->valuestring) : 0;
     int total = (int)(ml / ZB_LIB_ROOT_HEX);
-    if (sc == ZB_LIB_SCHEMA2 && total > 0 && ml % ZB_LIB_ROOT_HEX == 0 && (arr = zb_fmt_alloc((size_t)total * sizeof(uint32_t))))
+    if (sc == ZB_LIB_SCHEMA && total > 0 && ml % ZB_LIB_ROOT_HEX == 0 && (arr = zb_fmt_alloc((size_t)total * sizeof(uint32_t))))
     {
         int n = 0;
         for (int i = 0; i < total; i++)
@@ -179,7 +131,7 @@ uint32_t *zb_fmt_root_load(const char *json, size_t len, int *schema, int *count
 bool zb_fmt_root_test(const uint32_t *sorted, int count, uint32_t manuf_hash)
 {
     uint32_t key = (manuf_hash >> (32 - 4 * ZB_LIB_ROOT_HEX)) << (32 - 4 * ZB_LIB_ROOT_HEX);
-    return zb_fmt_index_test(sorted, count, key);
+    return sorted_has(sorted, count, key);
 }
 
 int zb_fmt_manuf_find(const char *json, size_t len, const char *manuf, const char *model, uint32_t *desc)
@@ -363,28 +315,14 @@ zb_desc_t *zb_fmt_desc_parse(const char *json, size_t len, const char *manuf, co
     if (!json || !len) return NULL;
     cJSON *root = cJSON_ParseWithLength(json, len);
     if (!root) return NULL;
-    const cJSON *s = cJSON_GetObjectItemCaseSensitive(root, "s");
-    if (s && (!cJSON_IsNumber(s) || s->valueint != ZB_LIB_SCHEMA))
+    if (cJSON_GetObjectItemCaseSensitive(root, "s")) // per-model file of the dropped layout (old cache): not a description
     {
         cJSON_Delete(root);
         if (err_) *err_ = ZB_FMT_E_SCHEMA;
         return NULL;
     }
-    // v1 file: identity in "m"/"n"; v2 file (no "s"): identity is the matched manufacturer/model of the chain
-    const cJSON *m = cJSON_GetObjectItemCaseSensitive(root, "m"), *n = cJSON_GetObjectItemCaseSensitive(root, "n");
-    const char *em = cJSON_IsString(m) ? m->valuestring : "", *en = cJSON_IsString(n) ? n->valuestring : "";
-    if (!s)
-    {
-        em = manuf ? manuf : "";
-        en = model ? model : "";
-    }
-    if (!em[0] && !en[0]) { cJSON_Delete(root); return NULL; }               // matches everything: not allowed
-    if ((manuf && *manuf && em[0] && !eq_ci(em, manuf)) || (model && *model && en[0] && strcmp(en, model) != 0))
-    {
-        cJSON_Delete(root);
-        if (err_) *err_ = ZB_FMT_E_MISMATCH;
-        return NULL;
-    }
+    const char *em = manuf ? manuf : "", *en = model ? model : "";
+    if (!em[0] && !en[0]) { cJSON_Delete(root); if (err_) *err_ = ZB_FMT_E_ARG; return NULL; } // matches everything: not allowed
     const cJSON *e = cJSON_GetObjectItemCaseSensitive(root, "e"), *p = cJSON_GetObjectItemCaseSensitive(root, "p");
     const cJSON *a = cJSON_GetObjectItemCaseSensitive(root, "a"), *b = cJSON_GetObjectItemCaseSensitive(root, "b");
     const cJSON *r = cJSON_GetObjectItemCaseSensitive(root, "r");

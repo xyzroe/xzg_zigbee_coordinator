@@ -14,13 +14,13 @@ INC="-I$DIR/stub -I$ROOT/include -I$(dirname "$CJSON")"
 LIB="$ROOT/library"
 CFLAGS="$INC -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined"
 ${CC:-cc} $INC -O1 -g -c -o "$OUT/cJSON.o" "$CJSON"
-if [ -n "$ZBDB" ]; then     # optional: validate a dbgen.py output directory (ZBDB=/path/to/out/v1)
+if [ -n "$ZBDB" ]; then     # optional: validate a dbgen.py output directory (ZBDB=/path/to/out)
     ${CC:-cc} $CFLAGS -o "$OUT/checkdb" "$DIR/checkdb.c" "$LIB/zb_fmt.c" "$LIB/zb_lru.c" "$OUT/cJSON.o"
     "$OUT/checkdb" "$ZBDB"
 fi
 for t in fmt lru core; do
     [ -f "$DIR/test_$t.c" ] || continue
-    SRC="$LIB/zb_fmt.c $LIB/zb_lru.c"
+    SRC="$LIB/zb_fmt.c $LIB/zb_lru.c $LIB/zb_homed.c $LIB/zb_homed_tab.c"
     [ $t = core ] && SRC="$SRC $LIB/zb_libcore.c $DIR/host_io.c"
     ${CC:-cc} $CFLAGS -o "$OUT/test_$t" "$DIR/test_$t.c" $SRC "$OUT/cJSON.o"
     "$OUT/test_$t"

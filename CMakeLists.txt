@@ -12,7 +12,7 @@ if(CONFIG_XZG_ZIGBEE)
         "transport/zb_tcp.c" "transport/zb_uart.c"
         "adapter/zstack.c" "adapter/mt.c" "adapter/ezsp.c" "adapter/ash.c"
         # device library client
-        "library/libclient.c" "library/zb_fmt.c" "library/zb_lru.c"
+        "library/libclient.c" "library/zb_fmt.c" "library/zb_lru.c" "library/zb_homed.c" "library/zb_homed_tab.c"
         # REST API
         "api/zb_http.c"
         # ZCL, property/action handlers, MQTT, discovery (Home Assistant, HOMEd)
