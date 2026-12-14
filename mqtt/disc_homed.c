@@ -242,12 +242,20 @@ cJSON *zb_homed_definition(const zb_device_t *d, const char *base)
                 int n = 0; // endpoints with this cluster as in- or out-cluster (the suffix rule of the state handlers)
                 for (int q = 0; q < d->n_ep; q++) n += ep_has(&d->ep[q], cl) != 0;
                 c.multi = n > 1 || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d->options, "multiEp")); // -> keys "_<ep>"
-                if (cl == 0x0006 && light && ep_has(&d->ep[k], 0x0008)) // homed options light_<ep>: ["level"]
+                uint16_t caps = zb_generic_find(d, 0x0300) ? zb_generic_color_caps(d, d->ep[k].ep) : 0;
+                if (cl == 0x0006 && light && (ep_has(&d->ep[k], 0x0008) || caps)) // homed options light_<ep>
                 {
                     char ok[KEY_MAX];
                     snprintf(ok, sizeof(ok), c.multi ? "light_%u" : "light", (unsigned)d->ep[k].ep);
                     cJSON *l = cJSON_CreateArray();
-                    cJSON_AddItemToArray(l, cJSON_CreateString("level"));
+                    if (ep_has(&d->ep[k], 0x0008))
+                        cJSON_AddItemToArray(l, cJSON_CreateString("level"));
+                    if (caps & 0x0009)
+                        cJSON_AddItemToArray(l, cJSON_CreateString("color"));
+                    if (caps & 0x0010)
+                        cJSON_AddItemToArray(l, cJSON_CreateString("colorTemperature"));
+                    if ((caps & 0x0009) && (caps & 0x0010))
+                        cJSON_AddItemToArray(l, cJSON_CreateString("colorMode"));
                     set_key(c.opt, ok, l);
                 }
                 for (const char *const *e = g->exposes; *e; e++)

@@ -5,6 +5,7 @@
 #include <string.h>
 #include "disc_homed.h"
 #include "zb_lib.h"
+#include "zb_handlers.h"
 
 static int fails = 0, checks = 0;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -245,6 +246,26 @@ int main(int argc, char **argv)
     gs = def_str(gen);
     CHECK(strstr(gs, "\"light_1\"") && strstr(gs, "\"light_2\"") && strstr(gs, "/set/status_2\""));
     free(gs);
+    // homed colorCapabilities (0x400A, kept as option colorCapabilities_<ep>): xy + temperature -> color, colorTemperature, colorMode
+    reset();
+    static const uint16_t in3[] = {0x0006, 0x0008, 0x0300};
+    gen = mk("00124b00aabbccde", "bulb", "a", "b", NULL, 3, in3);
+    gs = def_str(gen);
+    CHECK(strstr(gs, "\"light\":[\"level\"]") != NULL);                                         // capabilities not read yet
+    free(gs);
+    gen->options = cJSON_Parse("{\"colorCapabilities_1\":25}");
+    CHECK(zb_generic_color_caps(gen, 1) == 25 && zb_generic_color_caps(gen, 2) == 0);
+    gs = def_str(gen);
+    CHECK(strstr(gs, "\"light\":[\"level\",\"color\",\"colorTemperature\",\"colorMode\"]") != NULL);
+    free(gs);
+    cJSON_Delete(gen->options);
+    gen->options = cJSON_Parse("{\"colorCapabilities_1\":16}");
+    gs = def_str(gen);
+    CHECK(strstr(gs, "\"light\":[\"level\",\"colorTemperature\"]") != NULL);
+    free(gs);
+    cJSON_Delete(gen->options);
+    gen->options = cJSON_Parse("{\"colorCapabilities_1\":255}");                                // invalid: ignored (homed)
+    CHECK(zb_generic_color_caps(gen, 1) == 0);
 
     // ---- 7. device options win over the description; multi-endpoint library description (light on ep 1 + 2)
     reset();

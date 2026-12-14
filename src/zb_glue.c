@@ -37,6 +37,7 @@ static void rst_tick(uint32_t now) // homed "<property>ResetTimeout" for any pro
 static uint32_t s_boot_ms;
 static void keep_hashes(void);
 static void read_scaling(zb_device_t *d);
+static void color_caps_read(zb_device_t *d, uint8_t ep);
 
 // ---------------------------------------------------------------- HA discovery
 void zb_disc_publish(const zb_device_t *d) __attribute__((weak));
@@ -193,6 +194,7 @@ int zb_glue_group_set(uint16_t id, const cJSON *values)
     return n;
 }
 
+void zb_hook_device_event(const zb_device_t *cd, const char *event);
 // ---------------------------------------------------------------- homed polls: read attributes on setup and every pollInterval
 static void poll_ep(zb_device_t *d, uint8_t ep) // ep 0 = every endpoint (homed setupEndpoint emits pollRequest for all polls)
 {
@@ -308,6 +310,10 @@ static void bind_report(zb_device_t *d)
                     ZB_LOGI(TAG, "%s generic report ep %u %04x/%04x: %s", d->name, d->ep[k].ep, c, x->attr, esp_err_to_name(e));
                 }
             }
+        for (int k = 0; k < d->n_ep; k++)
+            for (int j = 0; d->ep[k].in && j < d->ep[k].n_in; j++)
+                if (d->ep[k].in[j] == 0x0300 && d->ep[k].profile == 0x0104 && zb_generic_find(d, 0x0300))
+                    color_caps_read(d, d->ep[k].ep); // mains only (zb_generic_find), as homed
         interview_quirks(d, in.ieee); // homed: configureDevice, then interviewQuirks
         return;
     }
@@ -374,6 +380,70 @@ static void opt_div(zb_device_t *d, const char *k, scal_t *s, int mul, int div)
     ZB_LOGI(TAG, "%s: generic %s = %g", d->name, k, f);
 }
 
+// generic light (homed InterviewStatus::ColorCapabilities + recognizeDevice CLUSTER_COLOR_CONTROL):
+// capabilities bit 0 hue/saturation, 3 xy, 4 color temperature -> reportings colorHS/colorXY/colorTemperature (0..600 s)
+static void color_report(zb_device_t *d, uint8_t ep, uint16_t caps)
+{
+    static const struct { uint16_t mask, a; uint8_t t; } r[] = {
+        {0x0001, 0x0000, 0x20}, {0x0001, 0x0001, 0x20}, {0x0008, 0x0003, 0x21}, {0x0008, 0x0004, 0x21}, {0x0010, 0x0007, 0x21}};
+    for (size_t i = 0; i < sizeof(r) / sizeof(r[0]); i++) {
+        if (!(caps & r[i].mask) || (r[i].mask == 0x0001 && (caps & 0x0008))) // xy wins over hs (homed)
+            continue;
+        uint8_t z[16], *p = z;
+        *p++ = 0x00; *p++ = zb_core_tsn(); *p++ = 0x06; *p++ = 0x00; *p++ = r[i].a; *p++ = r[i].a >> 8; *p++ = r[i].t;
+        *p++ = 0; *p++ = 0; *p++ = 600 & 0xFF; *p++ = 600 >> 8;
+        int vs = zclf_value_size(r[i].t, NULL, 8);
+        for (int k = 0; k < vs && vs <= 8; k++)
+            *p++ = k ? 0 : 1; // reportable change 1 (homed default)
+        esp_err_t e = zb_core_send_zcl(d, ep, 0x0300, z, p - z);
+        ZB_LOGI(TAG, "%s generic report ep %u 0300/%04x: %s", d->name, ep, r[i].a, esp_err_to_name(e));
+    }
+}
+
+static void color_caps_read(zb_device_t *d, uint8_t ep)
+{
+    char k[32];
+    snprintf(k, sizeof(k), ZB_COLOR_CAPS_KEY, ep);
+    if (d->options && cJSON_GetObjectItemCaseSensitive(d->options, k)) {
+        color_report(d, ep, zb_generic_color_caps(d, ep));
+        return;
+    }
+    uint8_t z[8];
+    uint16_t id = 0x400A;
+    size_t n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, &id, 1);
+    esp_err_t e = zb_core_send_zcl(d, ep, 0x0300, z, n);
+    ZB_LOGI(TAG, "%s: read color capabilities ep %u: %s", d->name, ep, esp_err_to_name(e));
+}
+
+static void color_cb(const zcl_attr_t *a, void *arg)
+{
+    int64_t v;
+    if (a->id == 0x400A && !a->status && zcl_attr_int(a, &v))
+        *(int32_t *)arg = (int32_t)v;
+}
+
+static bool on_color_caps(zb_device_t *d, const zb_evt_t *e)
+{
+    zcl_hdr_t h;
+    if (d->desc || e->cluster != 0x0300 || !zcl_parse_hdr(e->data, e->len, &h) || (h.fc & ZCL_FC_CLUSTER) || h.cmd != ZCL_CMD_READ_ATTR_RSP)
+        return false;
+    int32_t caps = -1;
+    zcl_parse_attrs(h.cmd, e->data + h.hdr_len, e->len - h.hdr_len, color_cb, &caps);
+    if (caps < 0)
+        return false;
+    char k[32];
+    snprintf(k, sizeof(k), ZB_COLOR_CAPS_KEY, e->src_ep);
+    if (!d->options)
+        d->options = cJSON_CreateObject();
+    cJSON_DeleteItemFromObject(d->options, k);
+    cJSON_AddNumberToObject(d->options, k, caps);
+    ZB_LOGI(TAG, "%s: color capabilities ep %u = 0x%04lx", d->name, e->src_ep, (unsigned long)caps);
+    zb_core_save(d);
+    color_report(d, e->src_ep, zb_generic_color_caps(d, e->src_ep));
+    zb_hook_device_event(d, "updated"); // exposes / discovery depend on it
+    return true;
+}
+
 static bool on_scaling(zb_device_t *d, const zb_evt_t *e)
 {
     zcl_hdr_t h;
@@ -408,7 +478,7 @@ void zb_hook_aps_rx(zb_device_t *d, const zb_evt_t *e)
     }
     const char *buf[ZB_LIB_MAX_REF + 1];
     const char *const *props = names_for(d, e->src_ep, false, buf, ZB_LIB_MAX_REF + 1);
-    if (zb_diag_on_zcl(d, e) || on_scaling(d, e))
+    if (zb_diag_on_zcl(d, e) || on_scaling(d, e) || on_color_caps(d, e))
         return;
     zcl_hdr_t h;
     if (zcl_parse_hdr(e->data, e->len, &h) && !(h.fc & ZCL_FC_CLUSTER) && h.cmd == 0x07)

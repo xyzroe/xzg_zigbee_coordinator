@@ -207,6 +207,8 @@ static bool has_key(const zb_device_t *d, const zb_expose_t *x, const char *base
         static const struct { const char *n; uint16_t c; } t[] = {
             { "status", 0x0006 }, { "level", 0x0008 }, { "colorTemperature", 0x0300 }, { "cover", 0x0104 },
             { "position", 0x0104 }, { "coverStatus", 0x0104 }, { "thermostat", 0x0201 } };
+        if (!strcmp(base, "colorTemperature")) // homed: only with color capabilities bit 4
+            return (zb_generic_color_caps(d, x->ep) & 0x0010) != 0;
         for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
             if (!strcmp(t[i].n, base))
                 for (int k = 0; k < d->n_ep; k++)

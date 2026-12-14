@@ -320,7 +320,7 @@ static const zb_generic_t s_generic[] = {
     { ZCL_ANALOG_INPUT, ZB_GEN_ANY, L("analogInput"), L("analogInput"), 1, 1, { R(0x0055, 0x39, 10, 3600, 0) } },
     { ZCL_WINDOW_COVERING, ZB_GEN_ANY, L("coverPosition", "coverAction"), L("cover"), 1, 1, { R(0x0008, 0x20, 1, 3600, 0) } },
     { ZCL_THERMOSTAT, ZB_GEN_ANY, L("thermostat"), L("thermostat"), 1, 2, { R(0x0000, 0x29, 1, 3600, 0), R(0x0012, 0x29, 1, 3600, 0) } },
-    { ZCL_COLOR, ZB_GEN_MAINS, L("colorXY", "colorTemperature", "colorMode", "colorAction"), NULL, 1, 0, { R(0, 0, 0, 0, 0) } }, // part of the light
+    { ZCL_COLOR, ZB_GEN_MAINS, L("colorHS", "colorXY", "colorTemperature", "colorMode", "colorAction"), NULL, 1, 0, { R(0, 0, 0, 0, 0) } }, // part of the light
     { ZCL_ILLUMINANCE, ZB_GEN_ANY, L("illuminance"), L("illuminance"), 1, 1, { R(0x0000, 0x21, 10, 3600, 10) } },
     { ZCL_TEMPERATURE, ZB_GEN_ANY, L("temperature"), L("temperature"), 1, 1, { R(0x0000, 0x29, 10, 3600, 10) } },
     { ZCL_PRESSURE, ZB_GEN_ANY, L("pressure"), L("pressure"), 1, 1, { R(0x0000, 0x29, 10, 3600, 10) } },
@@ -357,6 +357,14 @@ bool zb_generic_light(const zb_device_t *d) // homed recognizeLight(): any endpo
         for (int j = 0; d->ep[i].in && j < d->ep[i].n_in; j++)
             if (d->ep[i].in[j] == ZCL_LEVEL || d->ep[i].in[j] == ZCL_COLOR) return true;
     return false;
+}
+uint16_t zb_generic_color_caps(const zb_device_t *d, uint8_t ep)
+{
+    char k[32];
+    snprintf(k, sizeof(k), ZB_COLOR_CAPS_KEY, ep);
+    const cJSON *v = d && d->options ? cJSON_GetObjectItemCaseSensitive(d->options, k) : NULL;
+    int c = cJSON_IsNumber(v) ? v->valueint : 0;
+    return c > 0 && c <= 0x1F ? (uint16_t)c : 0;
 }
 const char *const *zb_handlers_generic_props(uint16_t cluster)
 {

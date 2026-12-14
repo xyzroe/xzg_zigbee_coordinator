@@ -60,5 +60,9 @@ typedef struct {
 } zb_generic_t;
 const zb_generic_t *zb_generic_find(const zb_device_t *d, uint16_t cluster); // d NULL = ignore the power condition
 bool zb_generic_light(const zb_device_t *d); // on/off expose is "light" (homed recognizeLight)
+// homed endpoint meta "colorCapabilities" (Color Control 0x400A, read once for mains devices), kept in the device option
+// "colorCapabilities_<ep>" like the generic scaling dividers; 0 = unknown/none/invalid (> 0x1F, homed ignores it too)
+#define ZB_COLOR_CAPS_KEY "colorCapabilities_%u"
+uint16_t zb_generic_color_caps(const zb_device_t *d, uint8_t ep);
 // Generic mode: property names for an in-cluster (NULL-terminated, static), NULL if none.
 const char *const *zb_handlers_generic_props(uint16_t cluster);
