@@ -63,6 +63,7 @@ static uint16_t s_cluster, s_mcluster, s_mgroup;
 static zb_device_t *s_d;
 static int s_uni, s_mcast;
 static char s_last_event[24];
+static volatile int s_seen_group_request; // the tick thread notifies "updated" too, so s_last_event alone is racy
 static uint64_t s_set_ieee;
 static int s_set_ep;
 static char s_set_json[96];
@@ -91,7 +92,13 @@ esp_err_t zb_core_send_group(uint16_t group, uint8_t src_ep, uint16_t cluster, c
     s_mcast++;
     return ESP_OK;
 }
-void zb_core_notify(const zb_device_t *d, const char *event) { (void)d; snprintf(s_last_event, sizeof(s_last_event), "%s", event); }
+void zb_core_notify(const zb_device_t *d, const char *event)
+{
+    (void)d;
+    snprintf(s_last_event, sizeof(s_last_event), "%s", event);
+    if (!strcmp(event, "groupRequest"))
+        s_seen_group_request = 1;
+}
 esp_err_t zb_cmd_post(zb_cmd_t cmd, uint64_t ieee, uint16_t arg, const void *data, uint16_t len)
 {
     if (cmd == ZB_CMD_SET) { // MQTT -> core (as on_cmd() does for a group)
@@ -308,12 +315,13 @@ int main(int argc, char **argv)
     CHECK(r && cJSON_IsFalse(cJSON_GetObjectItem(r, "ok"))); // id 0 is the broadcast...
     cJSON_Delete(r);
 
+    s_seen_group_request = 0;
     s_uni = 0;
     r = gcmd("{\"action\":\"member\",\"id\":1,\"ieee\":\"00124b0000000001\",\"cmd\":\"add\"}", HEX(0x09, 0x00, 0x00, 0x00, 0x01, 0x00), 6);
     expect_frame(HEX(0x01, 0x11, 0x00, 0x01, 0x00, 0x00), 6); // Add Group 1, empty name
     CHECK(r && cJSON_IsTrue(cJSON_GetObjectItem(r, "ok")) && cJSON_GetObjectItem(r, "status")->valueint == 0 && s_uni == 1);
     cJSON_Delete(r);
-    CHECK(!strcmp(s_last_event, "groupRequest") && a->ep[0].n_grp == 1 && a->ep[0].grp[0] == 1);
+    CHECK(s_seen_group_request && a->ep[0].n_grp == 1 && a->ep[0].grp[0] == 1);
     r = gcmd("{\"action\":\"member\",\"id\":1,\"ieee\":\"00124b0000000001\",\"cmd\":\"add\"}", HEX(0x09, 0x00, 0x00, 0x8A, 0x01, 0x00), 6);
     CHECK(r && cJSON_IsTrue(cJSON_GetObjectItem(r, "ok")) && cJSON_GetObjectItem(r, "status")->valueint == 0x8A && a->ep[0].n_grp == 1); // duplicate = there
     cJSON_Delete(r);
@@ -331,6 +339,9 @@ int main(int argc, char **argv)
     CHECK(g->desc && g->n_ep == 1 && g->ep[0].ep == 1);
     golden("exposes", json(zb_expose_json(g)), G_EXPOSES);
     golden("in-clusters", json(in_json(&g->ep[0])), G_CLUSTERS);
+    // the group lqi is published by the tick thread: wait for it instead of depending on thread timing
+    for (int w = 0; w < 500 && zb_group_at(0)->lqi != 60; w++)
+        usleep(10000);
     golden("group.json", json(zb_group_json(1)), G_GROUP);
     cJSON *gj = zb_groups_json();
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(gj, "groups")) == 1);
