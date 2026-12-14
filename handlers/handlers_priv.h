@@ -45,6 +45,10 @@ double zbh_round(double v, int decimals);
 const cJSON *zbh_enum_label(const zb_device_t *d, const char *name, int index); // option[name].enum[index] (list or map)
 int zbh_enum_opt_index(const zb_device_t *d, const char *name, const cJSON *v);  // index of v in option[name].enum, -1
 const cJSON *zbh_state(const zb_device_t *d, uint8_t ep, const char *key);       // d->state "<key>_<ep>", then "<key>"
+void zbh_set_enum(const zb_device_t *d, cJSON *st, const char *key, const char *name, int index); // EnumProperty
+int zbh_write_enum(zb_device_t *d, uint8_t ep, const char *name, uint16_t cluster, uint16_t manuf, uint16_t attr, uint8_t type,
+                   const cJSON *v); // EnumAction
+bool zbh_state_store(zb_device_t *d, uint8_t ep, const cJSON *v); // value of the current action key -> d->state
 
 // color
 void zbh_xy_to_rgb(double x, double y, uint8_t rgb[3]);

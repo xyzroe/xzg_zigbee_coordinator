@@ -119,10 +119,7 @@ static int a_tuya_switch_type(zb_device_t *d, uint8_t ep, const cJSON *v)
 // TS004F operation mode: on/off attr 0x8004, value index in option operationMode.enum (homed EnumAction)
 static int a_tuya_opmode(zb_device_t *d, uint8_t ep, const cJSON *v)
 {
-    int i = zbh_enum_opt_index(d, "operationMode", v);
-    if (i < 0) return -1;
-    uint8_t b = (uint8_t)i;
-    return zbh_send_write(d, ep, ZCL_ON_OFF, 0, 0x8004, 0x30, &b, 1);
+    return zbh_write_enum(d, ep, "operationMode", ZCL_ON_OFF, 0, 0x8004, 0x30, v);
 }
 
 // ---- thermostat programs: keys "<type>P<n>Hour|Minute|Temperature" ----
@@ -148,25 +145,11 @@ static int prog_type(const char *key, const char *const *types)
         if (strlen(types[i]) == (size_t)(p - key) && !strncmp(types[i], key, (size_t)(p - key))) return i;
     return -1;
 }
-// store the new value into the state (key as published: "<key>_<ep>" if present)
-static bool prog_store(zb_device_t *d, uint8_t ep, const cJSON *v)
-{
-    double x;
-    if (!zbh_num(v, &x)) return false;
-    if (!d->state) d->state = cJSON_CreateObject();
-    const char *key = zb_handlers_cur_key();
-    char k[48];
-    snprintf(k, sizeof(k), "%s_%u", key, ep);
-    if (!cJSON_GetObjectItemCaseSensitive(d->state, k)) snprintf(k, sizeof(k), "%s", key);
-    zbh_set_num(d->state, k, x);
-    return true;
-}
-
 static int a_tuya_holiday(zb_device_t *d, uint8_t ep, const cJSON *v)
 {
     static const char *const types[] = { "weekday", "holiday", NULL };
     int t = prog_type(zb_handlers_cur_key(), types);
-    if (t < 0 || !prog_store(d, ep, v)) return -1;
+    if (t < 0 || !zbh_state_store(d, ep, v)) return -1;
     uint8_t pl[18];
     for (int i = 0; i < 6; i++)
     {
@@ -181,7 +164,7 @@ static const char *const s_days[] = { "monday", "tuesday", "wednesday", "thursda
 static int a_tuya_daily(zb_device_t *d, uint8_t ep, const cJSON *v)
 {
     int t = prog_type(zb_handlers_cur_key(), s_days);
-    if (t < 0 || !prog_store(d, ep, v)) return -1;
+    if (t < 0 || !zbh_state_store(d, ep, v)) return -1;
     const char *day = s_days[t];
     const cJSON *dps = zbh_opt(d, "programDataPoints");
     int dp = cJSON_IsNumber(cJSON_GetArrayItem(dps, t)) ? cJSON_GetArrayItem(dps, t)->valueint : 0;
@@ -238,7 +221,7 @@ static int a_tuya_daily(zb_device_t *d, uint8_t ep, const cJSON *v)
 static int a_tuya_moes(zb_device_t *d, uint8_t ep, const cJSON *v)
 {
     static const char *const types[] = { "weekday", "saturday", "sunday", NULL };
-    if (prog_type(zb_handlers_cur_key(), types) < 0 || !prog_store(d, ep, v)) return -1;
+    if (prog_type(zb_handlers_cur_key(), types) < 0 || !zbh_state_store(d, ep, v)) return -1;
     uint8_t pl[36];
     for (int i = 0; i < 12; i++)
     {

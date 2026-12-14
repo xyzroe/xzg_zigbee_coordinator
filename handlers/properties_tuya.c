@@ -309,9 +309,7 @@ static void cb_tuya_opmode(zb_device_t *d, uint16_t attr, double v, const zcl_at
 {
     (void)attr; (void)a;
     if (isnan(v)) return;
-    const cJSON *l = zbh_enum_label(d, "operationMode", (int)v);
-    if (cJSON_IsString(l)) zbh_set_str(st, "operationMode", l->valuestring);
-    else if (cJSON_IsNumber(l)) zbh_set_num(st, "operationMode", l->valuedouble);
+    zbh_set_enum(d, st, "operationMode", "operationMode", (int)v);
 }
 static void p_tuya_opmode(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *zcl, uint16_t len, cJSON *st)
 {

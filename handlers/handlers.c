@@ -198,6 +198,37 @@ const cJSON *zbh_state(const zb_device_t *d, uint8_t ep, const char *key)
     }
     return cJSON_GetObjectItemCaseSensitive(d->state, key);
 }
+// homed EnumProperty: state[key] = option[name].enum[index]; nothing when the label is missing
+void zbh_set_enum(const zb_device_t *d, cJSON *st, const char *key, const char *name, int index)
+{
+    const cJSON *l = zbh_enum_label(d, name, index);
+    if (cJSON_IsString(l)) zbh_set_str(st, key, l->valuestring);
+    else if (cJSON_IsNumber(l)) zbh_set_num(st, key, l->valuedouble);
+    else if (cJSON_IsBool(l)) zbh_set_bool(st, key, cJSON_IsTrue(l));
+}
+// homed EnumAction: write the index of v in option[name].enum as a one byte attribute
+int zbh_write_enum(zb_device_t *d, uint8_t ep, const char *name, uint16_t cluster, uint16_t manuf, uint16_t attr, uint8_t type, const cJSON *v)
+{
+    int i = zbh_enum_opt_index(d, name, v);
+    if (i < 0 || i > 255) return -1;
+    uint8_t b = (uint8_t)i;
+    return zbh_send_write(d, ep, cluster, manuf, attr, type, &b, 1);
+}
+// Store the value of the current action key into the device state (key as published: "<key>_<ep>" if present).
+// Used where homed actions keep edited data (program editors) or update the property themselves.
+bool zbh_state_store(zb_device_t *d, uint8_t ep, const cJSON *v)
+{
+    double x;
+    if (!cJSON_IsBool(v) && !zbh_num(v, &x)) return false;
+    if (!d->state) d->state = cJSON_CreateObject();
+    const char *key = zb_handlers_cur_key();
+    char k[48];
+    snprintf(k, sizeof(k), "%s_%u", key, ep);
+    if (!cJSON_GetObjectItemCaseSensitive(d->state, k)) snprintf(k, sizeof(k), "%s", key);
+    if (cJSON_IsBool(v)) zbh_set_bool(d->state, k, cJSON_IsTrue(v));
+    else zbh_set_num(d->state, k, x);
+    return true;
+}
 
 // ---- color (sRGB, D65) ----
 static double gamma_enc(double c) { return c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055; }
