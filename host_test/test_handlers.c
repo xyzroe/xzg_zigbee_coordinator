@@ -709,6 +709,96 @@ static void test_generic_table(void)
     freedev(d);
 }
 
+// stage 3: switchMode and LUMI (homed properties/lumi.cpp, actions/lumi.cpp, common EnumProperty/EnumAction)
+static void test_lumi_ext(void)
+{
+    static const uint16_t cl[] = { 0, 7, 0x0D, 0x0C, 0x12, 0x13, 0x101, 0xFCC0 };
+    zb_device_t *d = mkdev(1, cl, 8);
+    d->options = cJSON_Parse("{\"switchMode\":{\"enum\":[\"control\",\"decoupled\"]},\"operationMode\":{\"enum\":[\"command\",\"event\"]},"
+                             "\"indicatorMode\":{\"enum\":{\"0\":\"normal\",\"1\":\"reverse\"}},\"language\":{\"enum\":[\"chinese\",\"english\"]},"
+                             "\"fanMode\":{\"enum\":[\"low\",\"medium\",\"high\",\"auto\"]},\"systemMode\":{\"enum\":[\"off\",\"heat\",\"cool\",\"fan\"]},"
+                             "\"sensitivityMode\":{\"enum\":[\"low\",\"medium\",\"high\"]},\"event\":{\"enum\":[\"enter\",\"leave\"]}}");
+    // switchMode (switch configuration 0x0010)
+    PROP_EQ(d, "switchMode", 7, "18 01 0a 10 00 30 01", "{\"switchMode\":\"decoupled\"}");
+    ACT_EQ(d, "switchMode", "switchMode", "\"decoupled\"", "00XX02100030" "01@0007/1");
+    ACT_EQ(d, "switchMode", "switchMode", "\"nope\"", "ERR0");
+    // LUMI enum actions: uint8 on 0xFCC0, manufacturer 0x115F
+    ACT_EQ(d, "lumiSwitchMode", "switchMode", "\"control\"", "045f11XX0200022000@fcc0/1");
+    ACT_EQ(d, "lumiOperationMode", "operationMode", "\"event\"", "045f11XX0209002001@fcc0/1");
+    ACT_EQ(d, "lumiIndicatorMode", "indicatorMode", "\"reverse\"", "045f11XX02f0002001@fcc0/1");
+    ACT_EQ(d, "lumiLanguage", "language", "\"english\"", "045f11XX0210022001@fcc0/1");
+    // lumiData: switchMode / indicatorMode / statusMemory as plain attributes of 0xFCC0
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 00 02 20 01 f0 00 20 01 01 02 10 01", "{\"switchMode\":\"decoupled\",\"indicatorMode\":\"reverse\",\"statusMemory\":true}");
+    // cover: analog output float 25.0, inverted -> 75
+    PROP_EQ(d, "lumiCover", 0x0D, "18 01 0a 55 00 39 00 00 c8 41", "{\"cover\":\"open\",\"position\":25}");
+    cJSON_AddBoolToObject(d->options, "invertCover", true);
+    PROP_EQ(d, "lumiCover", 0x0D, "18 01 0a 55 00 39 00 00 c8 41", "{\"cover\":\"open\",\"position\":75}");
+    PROP_EQ(d, "lumiCover", 0x0D, "18 01 0a 55 00 39 00 00 c8 42", "{\"cover\":\"closed\",\"position\":0}"); // 100.0f inverted
+    ACT_EQ(d, "lumiCoverStop", "cover", "\"stop\"", "00XX0255002102" "00@0013/1");
+    ACT_EQ(d, "lumiCoverStop", "cover", "\"open\"", "ERR0");
+    // dimmer / cube
+    PROP_EQ(d, "lumiDimmerAction", 0xFCC0, "1c 5f 11 01 0a 33 02 39 00 00 20 c1", "{\"action\":\"rotateLeft\"}");
+    PROP_EQ(d, "lumiDimmerAction", 0xFCC0, "1c 5f 11 01 0a 3a 02 20 03", "{\"action\":\"stop\"}");
+    PROP_EQ(d, "lumiCubeRotation", 0x0C, "18 01 0a 55 00 39 00 00 b4 42", "{\"action\":\"rotateRight\"}");
+    PROP_EQ(d, "lumiCubeMovement", 0x12, "18 01 0a 55 00 21 00 00", "{\"action\":\"shake\"}");
+    PROP_EQ(d, "lumiCubeMovement", 0x12, "18 01 0a 55 00 21 03 01", "{\"action\":\"slide\"}");
+    PROP_EQ(d, "lumiCubeMovement", 0x12, "18 01 0a 55 00 21 41 00", "{\"action\":\"drop\"}");
+    // vibration: event + accelerometer (x=0, y=0, z=1000 -> 0/0/90)
+    PROP_EQ(d, "lumiVibration", 0x101, "18 01 0a 55 00 21 01 00", "{\"event\":\"vibration\",\"vibration\":true}");
+    PROP_EQ(d, "lumiVibration", 0x101, "18 01 0a 08 05 25 00 00 00 00 e8 03", "{\"xAngle\":0,\"yAngle\":0,\"zAngle\":90}");
+    ACT_EQ(d, "lumiVibrationSensitivity", "sensitivityMode", "\"medium\"", "045f11XX020dff200b@0000/1");
+    // basic status memory: two octet strings to 0xFFF0
+    ACT_EQ(d, "lumiBasicStatusMemory", "statusMemory", "true", "045f11XX02f0ff4109aa8005d14707011001@0000/1");
+    CHECK(tx_n == 2 && tx_len[1] == 5 + 3 + 8 && tx_buf[1][14] == 0x08);
+    strcpy(d->model, "lumi.switch.n1aeu1");
+    PROP_EQ(d, "lumiData", 0, "18 01 0a f0 ff 41 07 aa 80 03 d3 07 0a 01", "{\"statusMemory\":false}");
+
+    // presence sensor FP1 (lumi.motion.ac01)
+    strcpy(d->model, "lumi.motion.ac01");
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 42 01 20 01 43 01 20 01 0c 01 20 02", "{\"occupancy\":false,\"event\":\"leave\",\"sensitivityMode\":\"high\"}");
+    ACT_EQ(d, "lumiPresenceSensor", "sensitivityMode", "\"medium\"", "045f11XX020c012001@fcc0/1");
+    ACT_EQ(d, "lumiPresenceSensor", "resetPresence", "true", "045f11XX0257012001@fcc0/1");
+    ACT_EQ(d, "lumiPresenceSensor", "resetPresence", "false", "ERR0");
+
+    // electric thermostat S2 (lumi.airrtc.pcacn2): 0x024F = target 22.00, temp 21.50, fan low, heat
+    strcpy(d->model, "lumi.airrtc.pcacn2");
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 4f 02 27 ff ff 0f 10 66 08 98 08", "{\"targetTemperature\":22,\"temperature\":21.5,\"fanMode\":\"low\",\"operationMode\":\"heat\",\"systemMode\":\"heat\"}");
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a 4f 02 27 ff ff ff 00 ff ff ff ff", "{\"systemMode\":\"off\"}");
+    ACT_EQ(d, "lumiElectricThermostat", "targetTemperature", "22", "045f11XX024f0227ffffffffffff9808@fcc0/1");
+    ACT_EQ(d, "lumiElectricThermostat", "systemMode", "\"cool\"", "045f11XX024f0227fffffff1ffffffff@fcc0/1");
+    ACT_EQ(d, "lumiElectricThermostat", "fanMode", "\"high\"", "045f11XX024f0227ffff2fffffffffff@fcc0/1");
+    cJSON_AddBoolToObject(d->state = d->state ? d->state : cJSON_CreateObject(), "floor", true);
+    ACT_EQ(d, "lumiElectricThermostat", "systemMode", "\"off\"", "045f11XX024f0227ffffff08ffffffff@fcc0/1");
+
+    // thermostat program 0x0276: Monday+Sunday, P1 06:30 21.5, others 0
+    uint8_t pr[26] = { 0x04, 0x82, 0x01, 0x86, 0, 0, 0x08, 0x66 };
+    char h[200] = "1c 5f 11 01 0a 76 02 41 1a";
+    for (int i = 0; i < 26; i++) snprintf(h + strlen(h), sizeof(h) - strlen(h), " %02x", pr[i]);
+    const char *r = prop(d, "lumiData", 0xFCC0, h);
+    CHECK(strstr(r, "\"scheduleMonday\":true,\"scheduleTuesday\":false") && strstr(r, "\"scheduleSunday\":true") &&
+          strstr(r, "\"scheduleP1Hour\":6,\"scheduleP1Minute\":30,\"scheduleP1Temperature\":21.5"));
+    cJSON_Delete(d->state);
+    d->state = cJSON_Parse(r);
+    ACT_EQ(d, "lumiThermostatProgram", "scheduleP1Temperature", "22", "045f11XX0276024" "11a0482018600000898000000000000000000000000000000000000@fcc0/1");
+    ACT_EQ(d, "lumiThermostatProgram", "scheduleTuesday", "true", "045f11XX0276024" "11a0486018600000898000000000000000000000000000000000000@fcc0/1");
+
+    // pet feeder
+    strcpy(d->model, "aqara.feeder.acn001");
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a f1 ff 41 0a 00 02 05 0d 68 00 55 02 00 03", "{\"portionsPerDay\":3}");
+    PROP_EQ(d, "lumiData", 0xFCC0, "1c 5f 11 01 0a f1 ff 41 09 00 02 05 04 16 00 55 01 01", "{\"childLock\":true}");
+    ACT_EQ(d, "lumiPetFeeder", "feed", "true", "045f11XX02f1ff410900020004150055" "0101@fcc0/1");
+    ACT_EQ(d, "lumiPetFeeder", "servingSize", "2", "045f11XX02f1ff410c0002010e5c00550400000002@fcc0/1");
+
+    // radiator E1: external temperature 21.5 -> float 2150 BE after the sensor id, header checksum 512 - sum
+    strcpy(d->model, "lumi.airrtc.agl001");
+    r = act(d, "lumiRadiatorThermostat", "externalTemperature", "21.5");
+    CHECK(strstr(r, "045f11XX02f2ff4119aa711344127c0541" "10" "00158d000ab7156d" "00010055" "45066000@fcc0/1") != NULL);
+    CHECK(cJSON_GetObjectItem(d->state, "externalTemperature") && cJSON_GetObjectItem(d->state, "externalTemperature")->valuedouble == 21.5);
+    r = act(d, "lumiRadiatorThermostat", "sensorType", "\"internal\"");
+    CHECK(tx_n == 2 && strstr(r, "aa711d44127204411a") && strstr(r, "3d050012" "4b0012345678" "000000000000000000000000@fcc0/1"));
+    freedev(d);
+}
+
 int main(void)
 {
     zb_handlers_set_tx(mock_tx);
@@ -720,6 +810,7 @@ int main(void)
     test_props_common();
     test_props_tuya_lumi();
     test_tuya_ext();
+    test_lumi_ext();
     test_actions();
     test_dispatch();
     test_generic_table();
