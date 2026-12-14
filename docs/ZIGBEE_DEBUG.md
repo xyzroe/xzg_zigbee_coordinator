@@ -18,12 +18,12 @@ Level without reflashing: `GET /api/zigbee/log` -> `{"level":1,"dropped":0}`;
   `route <nwk> via <relays>`, `tx error tsn .. <status name>`, `timeout SREQ`, `permit join`, `<name> offline` / `online again`.
 - 2 frames: plus every MT frame `MT< cmd [len] hex` (in) / `MT> ...` (out), payload cut at 32 bytes (`..+N`).
 Rate limit: events 20/s (burst 40), frames 40/s (burst 80); drops counted in `dropped` and shown as `(+N dropped)`.
-The other zigbee tags (`zstack`, `zb_core`, `zb_glue`, `zb_diag`, `interview`, `libclient`) log as before.
+The other zigbee tags (`zstack`, `ezsp`, `zboss`, `zb_core`, `zb_glue`, `zb_diag`, `interview`, `libclient`) log as before.
 
 ## Looking at it
 ```
 L=~/xzg_development/logs/xzg-80-$(date +%Y%m%d).log
-tail -f $L | grep --line-buffered -E 'zbtr|zb_core|zstack'
+tail -f $L | grep --line-buffered -E 'zbtr|zb_core|zstack|ezsp|zboss'
 grep -E 'zbtr: (annce|tc join|leave)' $L          # joins / rejoins / leaves
 grep -E 'offline|online again' $L                 # availability
 grep -E 'tx error|timeout|route' $L               # delivery / routing problems

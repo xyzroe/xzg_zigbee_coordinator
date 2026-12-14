@@ -69,7 +69,7 @@ int main(int argc, char **argv)
         zb_trace_set(ZB_TR_FRAMES, false); // -v: frames
     if (force)
         zb_core_force_new_network();
-    xzg_zigbee_config_t cfg = {.adapter = !strcmp(adapter, "ezsp") ? ZB_ADP_EZSP : ZB_ADP_ZSTACK, .transport = {.url = url, .baud = 115200}, .channel = (uint8_t)ch, .max_devices = 150, .lib_url = lib};
+    xzg_zigbee_config_t cfg = {.adapter = !strcmp(adapter, "ezsp") ? ZB_ADP_EZSP : !strcmp(adapter, "zboss") ? ZB_ADP_ZBOSS : ZB_ADP_ZSTACK, .transport = {.url = url, .baud = 115200}, .channel = (uint8_t)ch, .max_devices = 150, .lib_url = lib};
     zb_mqtt_set_io(&s_io);
     if (xzg_zigbee_start(&cfg) != ESP_OK)
         return 1;

@@ -41,6 +41,25 @@ static bool ep_has(const zb_endpoint_t *e, uint16_t c)
     return false;
 }
 
+typedef struct { const char *name, *unit, *cls, *state, *type; } gmeta_t;
+static const gmeta_t g_meta[] = {
+    { "battery", "%", "battery", "measurement", "sensor" }, { "analogInput", NULL, NULL, NULL, "sensor" },
+    { "illuminance", "lx", "illuminance", "measurement", "sensor" }, { "temperature", "°C", "temperature", "measurement", "sensor" },
+    { "pressure", "kPa", "pressure", "measurement", "sensor" }, { "humidity", "%", "humidity", "measurement", "sensor" },
+    { "moisture", "%", "moisture", "measurement", "sensor" }, { "co2", "ppm", "carbon_dioxide", "measurement", "sensor" },
+    { "pm25", "µg/m³", "pm25", "measurement", "sensor" }, { "voc", "ppb", "volatile_organic_compounds_parts", "measurement", "sensor" },
+    { "energy", "kWh", "energy", "increasing", "sensor" }, { "voltage", "V", "voltage", "measurement", "sensor" },
+    { "current", "A", "current", "measurement", "sensor" }, { "power", "W", "power", "measurement", "sensor" },
+    { "occupancy", NULL, "occupancy", NULL, "binary" }, { "alarm", NULL, NULL, NULL, "binary" },
+    { "batteryLow", NULL, "battery", NULL, "binary" }, { "tamper", NULL, "tamper", NULL, "binary" },
+};
+static const gmeta_t *gmeta(const char *name)
+{
+    for (size_t i = 0; i < sizeof(g_meta) / sizeof(g_meta[0]); i++)
+        if (!strcmp(g_meta[i].name, name)) return &g_meta[i];
+    return NULL;
+}
+
 // description mode: "e" of §3.1, metadata from "o" (device options win over the description)
 static void list_desc(const zb_device_t *d, const zb_desc_t *ds, zb_expose_cb_t cb, void *arg)
 {
@@ -65,6 +84,15 @@ static void list_desc(const zb_device_t *d, const zb_desc_t *ds, zb_expose_cb_t 
         x.access = sfield2(own, md, "access");
         x.state = sfield2(own, md, "state");
         x.type = sfield2(own, md, "type");
+        const gmeta_t *gm = gmeta(x.name); // homed expose.json defaults when the description gives none
+        if (gm && !x.unit && !x.cls && !x.type)
+        {
+            x.unit = gm->unit;
+            x.cls = gm->cls;
+            x.type = gm->type;
+            if (!x.state)
+                x.state = gm->state;
+        }
         if (!x.type)
             x.type = special_type(x.name) ? x.name : (x.unit || x.cls) ? "sensor" : NULL;
         if (x.type && !x.access)
@@ -78,24 +106,6 @@ static void list_desc(const zb_device_t *d, const zb_desc_t *ds, zb_expose_cb_t 
 
 // generic mode (§3.3): exposes of the shared generic table (zb_generic_find = homed recognizeDevice), metadata
 // as homed-common expose.json; the special objects (switch/light/cover/thermostat) carry no unit.
-typedef struct { const char *name, *unit, *cls, *state, *type; } gmeta_t;
-static const gmeta_t g_meta[] = {
-    { "battery", "%", "battery", "measurement", "sensor" }, { "analogInput", NULL, NULL, NULL, "sensor" },
-    { "illuminance", "lx", "illuminance", "measurement", "sensor" }, { "temperature", "°C", "temperature", "measurement", "sensor" },
-    { "pressure", "kPa", "pressure", "measurement", "sensor" }, { "humidity", "%", "humidity", "measurement", "sensor" },
-    { "moisture", "%", "moisture", "measurement", "sensor" }, { "co2", "ppm", "carbon_dioxide", "measurement", "sensor" },
-    { "pm25", "µg/m³", "pm25", "measurement", "sensor" }, { "voc", "ppb", "volatile_organic_compounds_parts", "measurement", "sensor" },
-    { "energy", "kWh", "energy", "increasing", "sensor" }, { "voltage", "V", "voltage", "measurement", "sensor" },
-    { "current", "A", "current", "measurement", "sensor" }, { "power", "W", "power", "measurement", "sensor" },
-    { "occupancy", NULL, "occupancy", NULL, "binary" }, { "alarm", NULL, NULL, NULL, "binary" },
-    { "batteryLow", NULL, "battery", NULL, "binary" }, { "tamper", NULL, "tamper", NULL, "binary" },
-};
-static const gmeta_t *gmeta(const char *name)
-{
-    for (size_t i = 0; i < sizeof(g_meta) / sizeof(g_meta[0]); i++)
-        if (!strcmp(g_meta[i].name, name)) return &g_meta[i];
-    return NULL;
-}
 
 void zb_expose_list(const zb_device_t *d, zb_expose_cb_t cb, void *arg)
 {

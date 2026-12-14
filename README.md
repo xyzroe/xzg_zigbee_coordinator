@@ -2,7 +2,7 @@
 
 # xzg_zigbee_coordinator
 
-**Local Zigbee coordinator for ESP-IDF: the Zigbee stack runs on a TI Z-Stack or Silicon Labs EZSP radio, everything above it runs on the ESP32.**
+**Local Zigbee coordinator for ESP-IDF: the Zigbee stack runs on a TI Z-Stack, Silicon Labs EZSP or DSR ZBOSS radio, everything above it runs on the ESP32.**
 
 <a href="https://github.com/xyzroe/xzg_zigbee_coordinator/releases"><img src="https://img.shields.io/github/v/release/xyzroe/xzg_zigbee_coordinator" alt="GitHub version"></img></a>
 <a href="https://github.com/xyzroe/xzg_zigbee_coordinator/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/xyzroe/xzg_zigbee_coordinator/ci.yml?label=ci" alt="CI"></img></a>
@@ -16,7 +16,7 @@
 ## 📖 About
 
 `xzg_zigbee_coordinator` turns an ESP32 / ESP32-S3 into the brain of a Zigbee network. The radio (a CC26x2 / CC1352 running Z-Stack 3.x.0, or a
-Silicon Labs EmberZNet NCP speaking EZSP over ASH) is attached over a UART or a TCP socket (serial-to-network bridge); the component
+Silicon Labs EmberZNet NCP speaking EZSP over ASH, or a DSR ZBOSS NCP speaking the ZBOSS NCP Serial Protocol v1.5) is attached over a UART or a TCP socket (serial-to-network bridge); the component
 drives it, keeps the device database, interviews devices, translates ZCL into homed-style properties/actions and publishes them over
 MQTT with Home Assistant and HOMEd discovery. A small REST API lets a web UI manage the network.
 
@@ -29,7 +29,7 @@ The component has **no dependency on the application**. The application passes a
 
 ## ⭐ Features
 
-- Radio drivers: **Z-Stack (MT)** and **EZSP v8+ (ASH)**, selected at run time
+- Radio drivers: **Z-Stack (MT)**, **EZSP v8+ (ASH)** and **ZBOSS NCP (Serial Protocol v1.5)**, selected at run time
 - Transports: **UART** (optionally RTS/CTS) and **TCP** (`tcp://host:port`), with hardware-reset callback
 - Network formation, permit join, device interview, rename / remove / re-interview, groups, binding and reporting setup
 - ZCL codec and property/action handlers (common, Tuya, LUMI) with homed names
@@ -45,7 +45,8 @@ The component has **no dependency on the application**. The application passes a
 |---|---|
 | TI Z-Stack 3.x.0 (CC2652 / CC1352), `ZB_ADP_ZSTACK` | implemented (`adapter/zstack.c`, `mt.c`) |
 | Silicon Labs EmberZNet, EZSP v8+ over ASH, `ZB_ADP_EZSP` | implemented (`adapter/ezsp.c`, `ash.c`); checked with EZSP v13 and v19 NCPs |
-| ZBOSS, Zigate, ESP Zigbee | enum values reserved, no driver |
+| DSR ZBOSS NCP, Serial Protocol v1.5, `ZB_ADP_ZBOSS` | implemented (`adapter/zboss.c`, `zboss_frame.c`); checked with an ESP32-H2 running tostmann/esp-coordinator v1.5.83 (UART 460800 8N1, no flow control); ESP32-C6 with the same firmware should behave the same (not tested); other ZBOSS NCPs (e.g. Nordic nRF52) need testing |
+| Zigate, ESP Zigbee | enum values reserved, no driver |
 
 Supported chips: **ESP32-S3** (device records in PSRAM when available) and **ESP32** (internal heap, needs a large app partition,
 see the Kconfig help).
@@ -67,7 +68,7 @@ Enable it with `CONFIG_XZG_ZIGBEE=y` (the component compiles nothing otherwise),
 #include "xzg_zigbee.h"
 
 xzg_zigbee_config_t cfg = {
-    .adapter = ZB_ADP_ZSTACK,   // or ZB_ADP_EZSP
+    .adapter = ZB_ADP_ZSTACK,   // or ZB_ADP_EZSP, ZB_ADP_ZBOSS (esp-coordinator: .baud = 460800)
     .transport = {.url = "uart", .baud = 115200, .uart_num = 1, .tx_pin = 17, .rx_pin = 18},
     .channel = 11,
     .lib_url = NULL,            // device library base URL; NULL = generic devices only
@@ -92,9 +93,9 @@ cd examples/minimal && idf.py set-target esp32s3 && idf.py build
  | api/      REST            mqtt/   state, set/cmd, HA + HOMEd discovery |
  | handlers/ + zcl/  properties / actions       library/  device library  |
  | src/ + core/  zb_core task, device DB, interview, ZDO, groups, network |
- | adapter/  Z-Stack MT | EZSP+ASH           transport/  UART | TCP       |
+ | adapter/  Z-Stack MT | EZSP+ASH | ZBOSS   transport/  UART | TCP       |
  +-----------------------------------------------------------------------+
-      radio: CC26x2 / CC1352 (Z-Stack)  or  EFR32 (EZSP)
+      radio: CC26x2 / CC1352 (Z-Stack), EFR32 (EZSP) or ESP32-H2 / C6 (ZBOSS)
 ```
 
 Everything above `adapter/` runs in one task (`zb_core`); other tasks only post to its queue. Details and contracts:
@@ -144,7 +145,7 @@ Tools: `dbgen.py` (also `--check` validator and `--c-tables` for `library/zb_hom
 Host tests need only a C compiler and a cJSON source tree (`managed_components/espressif__cjson` or `CJSON_DIR` / `CJSON`):
 
 ```sh
-sh host_test/run.sh        # codec, EZSP/ASH, groups, handlers, discovery goldens, library
+sh host_test/run.sh        # codec, EZSP/ASH, ZBOSS, interview, groups, handlers, discovery goldens, library
 ```
 
 `run_dbci.sh` and `run_libclient.sh` use the tools in `tools/` and need a clone of

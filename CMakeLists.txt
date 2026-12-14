@@ -1,4 +1,4 @@
-# xzg_zigbee_coordinator: local Zigbee coordinator (host-side stack for TI Z-Stack and Silicon Labs EZSP radios).
+# xzg_zigbee_coordinator: local Zigbee coordinator (host-side stack for TI Z-Stack, Silicon Labs EZSP and ZBOSS NCP radios).
 # Sources are compiled only when CONFIG_XZG_ZIGBEE is set; the headers in include/ are always exported.
 # The only symbol the host application provides is the optional zb_sse_send (see include/xzg_zigbee_port.h).
 set(zb_srcs)
@@ -8,9 +8,9 @@ if(CONFIG_XZG_ZIGBEE)
         "src/zb_core.c" "src/zb_glue.c" "src/zb_diag.c" "src/zb_attrs.c" "src/zb_avail.c"
         "core/devdb.c" "core/groups.c" "core/interview.c" "core/zdo.c" "core/zclf.c" "core/network.c"
         "core/zb_trace.c" "core/zb_port_esp.c"
-        # transports and radio adapters (Z-Stack MT, EZSP over ASH)
+        # transports and radio adapters (Z-Stack MT, EZSP over ASH, ZBOSS NCP)
         "transport/zb_tcp.c" "transport/zb_uart.c"
-        "adapter/zstack.c" "adapter/mt.c" "adapter/ezsp.c" "adapter/ash.c"
+        "adapter/zstack.c" "adapter/mt.c" "adapter/ezsp.c" "adapter/ash.c" "adapter/zboss.c" "adapter/zboss_frame.c"
         # device library client
         "library/libclient.c" "library/zb_fmt.c" "library/zb_lru.c" "library/zb_homed.c" "library/zb_homed_tab.c"
         # REST API

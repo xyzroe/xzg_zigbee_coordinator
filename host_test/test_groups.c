@@ -102,20 +102,24 @@ esp_err_t zb_cmd_post(zb_cmd_t cmd, uint64_t ieee, uint16_t arg, const void *dat
     }
     cJSON *j = cJSON_Parse((const char *)data); // ZB_CMD_GLUE: run in the core task right away
     if (!j) return ESP_ERR_INVALID_ARG;
+    zb_core_lock(); // the core task runs it under the core lock, so the reply can't race the request
     zb_group_cmd_core(j);
+    zb_core_unlock();
     cJSON_Delete(j);
     return ESP_OK;
 }
 
 // ---- MQTT transport of the test ----
 static char s_topic[96], s_payload[160];
-static int s_pub;
+static int s_pub, s_g1_avail_cleared; // the tick thread may publish other topics right after a command
 static uint32_t s_now = 100000;
 static int t_pub(const char *topic, const char *data, int len, int qos, int retain)
 {
     (void)len; (void)qos; (void)retain;
     snprintf(s_topic, sizeof(s_topic), "%s", topic);
     snprintf(s_payload, sizeof(s_payload), "%s", data);
+    if (!strcmp(topic, "XZG-test/zigbee/group_1/avail") && !data[0])
+        s_g1_avail_cleared++;
     return s_pub++;
 }
 static const char *t_base(void) { return "XZG-test"; }
@@ -451,11 +455,12 @@ int main(int argc, char **argv)
     golden("groups.json 2", file(pf), "{\"groups\":[{\"id\":1,\"name\":\"Kitchen\"},{\"id\":7,\"name\":\"Hall\"}]}");
 
     // ---- delete: membership records + file + retained topics cleared ----
+    s_g1_avail_cleared = 0;
     r = gcmd("{\"action\":\"delete\",\"id\":1}", NULL, 0);
     CHECK(r && cJSON_IsTrue(cJSON_GetObjectItem(r, "ok")) && b->ep[0].n_grp == 1 && b->ep[0].grp[0] == 7);
     cJSON_Delete(r);
     golden("groups.json after delete", file(pf), "{\"groups\":[{\"id\":7,\"name\":\"Hall\"}]}");
-    CHECK(!strcmp(s_topic, "XZG-test/zigbee/group_1/avail") && s_payload[0] == 0 && zb_group_count() == 1 && !zb_group_json(1));
+    CHECK(s_g1_avail_cleared && zb_group_count() == 1 && !zb_group_json(1));
     r = gcmd("{\"action\":\"delete\",\"id\":1}", NULL, 0);
     CHECK(r && !strcmp(cJSON_GetObjectItem(r, "error")->valuestring, "notFound"));
     cJSON_Delete(r);

@@ -38,7 +38,7 @@ typedef struct ops {
   esp_err_t (*leave)(uint64_t ieee, uint16_t nwk, bool rejoin);
   void (*deinit)(void);
 } zb_adapter_ops_t;
-extern const zb_adapter_ops_t zb_adapter_zstack; // stage 1; others follow the same struct
+extern const zb_adapter_ops_t zb_adapter_zstack; // stage 1; others follow the same struct (zb_adapter_ezsp, zb_adapter_zboss)
 ```
 
 Driver -> core: `zb_core_post(const zb_evt_t *e)` (copy semantics, never blocks > 50 ms, safe from the driver RX task).
@@ -208,6 +208,15 @@ Shared files (`main/api.c`, `main/mqtt.c`, `main/uarts.c`, `main/main.c`, compon
 - v13 (EmberZNet 7.4.5.0, ZB-GW03 .86, TCP): checked on S3 .80: form ch25, permit join, full interview of the Leleka AQ1, generic state (co2/temperature/humidity/pressure), bind + configure reporting (status 0), MQTT `XZG-80/zigbee/<ieee>/state|avail`, web /zigbee table + map (LQI table), reboot resumes the network, HA/HOMEd discovery publish + clear. Real v13 frames are golden tests in `host_test/test_ezsp.c`.
 - Switching the radio (zbAdapter/zbUart/zbUrl) drops the saved zbNet (`zb_core_forget_network`): the next start adopts the network the new NCP holds, so two NCPs keep their own networks (before: the previous radio's params did not match -> re-form). The device list is shared; devices of the other network go offline by availability.
 - Limits: no multicast/group tables beyond homed's, no NCP firmware update, no source-route table export; the TCP bridge allows one client on 6638.
+
+## ZBOSS adapter (`adapter/zboss_frame.[ch]`, `adapter/zboss.c`; mechanism ported from homed `zboss.cpp`)
+- Framing: DE AD, len16, type 0x06, flags (ACK, retransmit, 2-bit seq, ack seq, first/last), CRC8 of the header, CRC16 (KERMIT) of the body; every data frame is ACKed; requests are retransmitted 3x with the same sequence after 1 s without ACK. Parser resyncs on garbage, counts CRC errors and the ESP32 "ESP-ROM" boot banner.
+- Requests one at a time; ZDO (0x02xx except permit join) and APSDE-DATA wait for the ACK only: the late response becomes ZB_EVT_ZDO_RX (converted to the standard ZDP layout; a pending table keeps the target nwk per tsn) or ZB_EVT_TX_STATUS (tsn = ZCL tsn, status = NCP status). ZDO without a ZBOSS command (anything but nwk/ieee addr, node/simple/active, bind/unbind, mgmt lqi/bind/leave/permit) returns ESP_ERR_NOT_SUPPORTED, as in homed.
+- Startup as homed startCoordinator: TC policies, compare role/channel mask/PAN (+ext) with zbNet; mismatch or reset_nwk = NCP_RESET(2) factory reset, role, mask, PAN, NWK key, NWK_FORMATION (ext = configured or coordinator IEEE), reboot, PAN check, NWK_START_WITHOUT_FORMATION; then endpoints 1 (HA) and 242 (GP), rx-on-idle, ED timeout, max children. Adopt = start the stored network, ESP_ERR_NOT_FOUND if none. An unsolicited boot frame (NCP reboot) posts ZB_EVT_ADAPTER_ERR status 2.
+- The esp-coordinator does not export the NWK key (placeholder): get_info returns the key we formed with, zeros after adopt. Lumi announce switches the node descriptor manufacturer code to 0x115F for 20 s (homed).
+- APSDE-DATA tx options 0x04 (APS ACK) for unicast (EZB_APSDE_TX_OPT_ACK_TX; homed sends 0x02, the obsolete "use NWK key" bit). SET_ED_TIMEOUT refused by the esp-coordinator (status 0x1f) is only a warning, as in homed.
+- Sleepy devices: ZDO requests are buffered by the NCP for the next poll; a device that does not poll (old LUMI sensors after join) gets them answered with status 0x85 after ~30-40 s. The interview therefore takes the Basic attributes from any report of a not finished device and finishes a `lumi*` model on the interview timeout (homed interviewTimeoutHandler), see `core/interview.c`.
+- Checked: host tests (codec on firmware boot frames, driver against a simulated NCP, interview). Hardware: ESP32-H2 with tostmann/esp-coordinator v1.5.83 on the S3 UART1 (460800): form / resume after reboot, permit join, interview and reports of routers (Leleka AQ1, SONOFF S60ZBTPF), LUMI motion sensor (see the PR). ESP32-C6 and non-ESP ZBOSS NCPs: not tested.
 
 ## 9. Groups (`core/groups.c`, `include/zb_groups.h`; mechanism of homed `groupRequest` / `restoreGroups` / `groupAction`)
 - Storage: membership is kept per endpoint in devdb (`"g": [ids]` of the endpoint, homed `Endpoint::groups()`); group ids + names in `<fs>/zb/groups.json` (`{"groups":[{"id","name"}]}`, homed group.json). Id 1..0xFFF7.
