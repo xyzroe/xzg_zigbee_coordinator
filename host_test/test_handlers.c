@@ -944,6 +944,47 @@ static void test_lumi_hold(void)
     freedev(d);
 }
 
+// homed PropertiesCustom / ActionsCustom from options customAttributes / customCommands
+static void test_custom(void)
+{
+    static const uint16_t cl[] = { 0x0000, 0xFC00, 0x0201 };
+    zb_device_t *d = mkdev(2, cl, 3);
+    d->options = cJSON_Parse("{\"customAttributes\":{"
+        "\"temp\":{\"clusterId\":64512,\"attributeId\":1,\"dataType\":41,\"type\":\"value\",\"divider\":10,\"offset\":1,\"action\":true},"
+        "\"mode\":{\"clusterId\":64512,\"attributeId\":2,\"dataType\":48,\"type\":\"enum\",\"offset\":1,\"action\":true,\"manufacturerCode\":4447},"
+        "\"lock\":{\"clusterId\":64512,\"attributeId\":3,\"dataType\":16,\"type\":\"bool\",\"action\":true},"
+        "\"start\":{\"clusterId\":64512,\"attributeId\":4,\"dataType\":35,\"type\":\"time\",\"action\":true},"
+        "\"power\":{\"clusterId\":64512,\"attributeId\":5,\"dataType\":57,\"type\":\"value\"},"
+        "\"label\":{\"clusterId\":64512,\"attributeId\":6,\"dataType\":66,\"type\":\"string\"}},"
+        "\"customAttributes_2\":{\"temp\":{\"clusterId\":64512,\"attributeId\":7,\"dataType\":32,\"type\":\"value\"}},"
+        "\"customCommands\":{\"scene\":{\"clusterId\":64512,\"action\":true}},"
+        "\"mode\":{\"enum\":[\"off\",\"auto\",\"heat\"]},\"scene\":{\"enum\":[\"a\",\"b\",\"c\"]},\"multiEp\":false}");
+    uint8_t b[96];
+    // report: temp int16 -25 -> -2.5 + 1, mode 1 + offset 1 -> "heat", lock true, start 3660 s, power 1.5f
+    int n = hex("18 01 0a 0100 29 e7ff 0200 30 01 0300 10 01 0400 23 4c0e0000 0500 39 0000c03f 0600 42 03 6b6974", b);
+    CHECK(zb_handlers_rx(d, 1, 0xFC00, b, (uint16_t)n, NULL) > 0);
+    char *s = cJSON_PrintUnformatted(d->state);
+    CHECK(!strcmp(s, "{\"temp\":-1.5,\"mode\":\"heat\",\"lock\":true,\"start\":\"01:01\",\"power\":1.5,\"label\":\"kit\"}"));
+    if (strcmp(s, "{\"temp\":-1.5,\"mode\":\"heat\",\"lock\":true,\"start\":\"01:01\",\"power\":1.5,\"label\":\"kit\"}")) printf("custom: %s\n", s);
+    free(s);
+    // endpoint 2 has its own definition (customAttributes_2 wins)
+    n = hex("18 02 0a 0700 20 2a", b);
+    cJSON_Delete(d->state);
+    d->state = NULL;
+    CHECK(zb_handlers_rx(d, 2, 0xFC00, b, (uint16_t)n, NULL) == 1 && cJSON_GetObjectItem(d->state, "temp")->valuedouble == 42);
+    // cluster specific command -> enum label of the command id
+    n = hex("11 03 01", b);
+    CHECK(zb_handlers_rx(d, 1, 0xFC00, b, (uint16_t)n, NULL) == 1 && !strcmp(cJSON_GetObjectItem(d->state, "scene")->valuestring, "b"));
+    // actions
+    ACT_EQ(d, "none", "temp", "-1.5", "00XX02010029e7ff@fc00/1");
+    ACT_EQ(d, "none", "mode", "\"heat\"", "045f11XX0202003001@fc00/1");
+    ACT_EQ(d, "none", "lock", "true", "00XX0203001001@fc00/1");
+    ACT_EQ(d, "none", "start", "\"01:01\"", "00XX020400234c0e0000@fc00/1");
+    ACT_EQ(d, "none", "scene", "\"c\"", "01XX02@fc00/1");
+    ACT_EQ(d, "none", "power", "1", "ERR-1"); // no action flag
+    freedev(d);
+}
+
 int main(void)
 {
     zb_handlers_set_tx(mock_tx);
@@ -960,6 +1001,7 @@ int main(void)
     test_other_vendors();
     test_common_ext();
     test_lumi_hold();
+    test_custom();
     test_actions();
     test_dispatch();
     test_generic_table();

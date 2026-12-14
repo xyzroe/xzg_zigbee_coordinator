@@ -372,18 +372,20 @@ int zb_handlers_rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *
     if (!d || !zcl) return 0;
     const zb_generic_t *gen = props ? NULL : zb_generic_find(d, cluster);
     const char *const *list = props ? props : gen ? gen->props : NULL;
-    if (!list) return 0;
-    cJSON *tmp = cJSON_CreateObject();
     s_cur_ep = ep;
+    bool custom = zbh_custom_any(d);
+    if (!list && !custom) { s_cur_ep = 0; return 0; }
+    cJSON *tmp = cJSON_CreateObject();
     s_cur_props = list;
     s_novr = 0;
-    for (; *list; list++)
+    for (; list && *list; list++)
     {
         const zb_prop_entry_t *e = prop_entry(*list);
         if (!e) continue;
         if (e->cluster != 0xFFFF && e->cluster != cluster) continue;
         e->fn(d, ep, cluster, zcl, len, tmp);
     }
+    if (custom) zbh_custom_rx(d, cluster, zcl, len, tmp);
     s_cur_ep = 0;
     s_cur_props = NULL;
     if (!d->state) d->state = cJSON_CreateObject();
@@ -591,6 +593,25 @@ bool zb_action_serves(const char *name, const char *key)
 static const char *const s_generic_actions[] = { "status", "level", "colorXY", "colorTemperature", "coverStatus", "coverPosition",
                                                  "thermostat", "occupancyTimeout", "childLock", "powerOnStatus", "switchType", NULL };
 
+// homed ActionsCustom: a custom attribute/command with "action": true (options of the key's endpoint, else device wide)
+static bool custom_set(zb_device_t *d, uint8_t ep, uint8_t kep, const char *base, const cJSON *v, int *tried, int *sent)
+{
+    bool cmd = false;
+    s_cur_ep = kep ? kep : ep;
+    const cJSON *o = zbh_custom_action(d, base, &cmd);
+    if (o)
+    {
+        uint16_t cl = (uint16_t)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "clusterId"));
+        uint8_t e = s_cur_ep ? s_cur_ep : first_ep(d, cl);
+        if (!e && d->n_ep) e = d->ep[0].ep;
+        s_cur_ep = e;
+        (*tried)++;
+        if (zbh_custom_set(d, e, base, o, cmd, v) == 0) (*sent)++;
+    }
+    s_cur_ep = 0;
+    return o != NULL;
+}
+
 int zb_handlers_set(zb_device_t *d, uint8_t ep, const cJSON *values, const char *const *actions)
 {
     if (!d || !cJSON_IsObject(values)) return -1;
@@ -615,6 +636,7 @@ int zb_handlers_set(zb_device_t *d, uint8_t ep, const cJSON *values, const char 
             s_cur_ep = kep ? kep : first_ep(d, found->cluster);
             if (found->fn(d, s_cur_ep, it) == 0) sent++;
         }
+        else if (custom_set(d, ep, kep, base, it, &tried, &sent)) {}
         else if (wild) // e.g. tuyaDataPoints: full key ("status_2") is the data point name, ep = default
         {
             tried++;

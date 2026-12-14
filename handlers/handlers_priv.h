@@ -70,3 +70,8 @@ uint32_t zbh_reset_ms(const zb_device_t *d, const char *base); // "<base>ResetTi
 double zbh_prog_get(zb_device_t *d, uint8_t ep, const char *type, int n, const char *what, double def);
 int zbh_prog_type(const char *key, const char *const *types); // index in types[] or -1
 void zbh_prog_set(cJSON *st, const char *type, int n, uint16_t minutes, double temperature); // state keys of one transition
+// homed PropertiesCustom / ActionsCustom: options customAttributes / customCommands (custom.c)
+bool zbh_custom_any(const zb_device_t *d); // options of the current endpoint define any
+void zbh_custom_rx(zb_device_t *d, uint16_t cluster, const uint8_t *zcl, uint16_t len, cJSON *st);
+const cJSON *zbh_custom_action(const zb_device_t *d, const char *key, bool *command); // entry with "action": true
+int zbh_custom_set(zb_device_t *d, uint8_t ep, const char *key, const cJSON *o, bool command, const cJSON *v);
