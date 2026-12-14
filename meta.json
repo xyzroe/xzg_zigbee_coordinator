@@ -6,7 +6,7 @@
   "m_max": 6610,
   "manufacturers": 796,
   "root": 4896,
-  "total": 616710
+  "total": 616953
  },
  "common": {
   "repo": "u236/homed-common",
@@ -14,7 +14,7 @@
  },
  "coverage": {
   "descriptions": 1215,
-  "fully_supported": 916
+  "fully_supported": 1215
  },
  "custom": 0,
  "generated": "2026-12-12T08:43:47Z",
