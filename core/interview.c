@@ -108,6 +108,20 @@ static void finish(iv_ctx_t *c, bool ok)
     zb_core_notify(d, ok ? "interviewFinished" : "interviewFailed");
 }
 
+// homed interviewTimeoutHandler: "some LUMI devices send modelName attribute on join" -> finished without answers
+static bool lumi_finish(zb_device_t *d)
+{
+    if (strncmp(d->model, "lumi", 4))
+        return false;
+    iv_ctx_t *c = ctx_of(d), tmp = {.d = d};
+    if (!d->manuf[0])
+        snprintf(d->manuf, sizeof(d->manuf), "LUMI");
+    d->manuf_code = 0x1037;
+    d->power_source = ZB_PS_BATTERY;
+    finish(c ? c : &tmp, true);
+    return true;
+}
+
 void zb_iv_start(zb_device_t *d)
 {
     iv_ctx_t *c = ctx_of(d);
@@ -218,19 +232,23 @@ static void on_basic_attr(const zcl_attr_t *a, void *arg)
 
 bool zb_iv_on_zcl(zb_device_t *d, const zb_evt_t *e)
 {
-    iv_ctx_t *c = ctx_of(d);
-    if (!c || d->interview != ZB_IV_BASIC || e->cluster != ZCL_CLUSTER_BASIC)
+    // homed parseAttribute: Basic attributes of a not finished device are taken from any read response or report
+    // (old LUMI sleepy devices announce modelName on join and do not answer requests afterwards)
+    if (d->interview == ZB_IV_DONE || e->cluster != ZCL_CLUSTER_BASIC)
         return false;
     zcl_hdr_t h;
     if (!zcl_parse_hdr(e->data, e->len, &h))
         return false;
-    // Basic attributes may also arrive as reports (Xiaomi announces model in a report)
     if (h.cmd != ZCL_CMD_READ_ATTR_RSP && h.cmd != ZCL_CMD_REPORT_ATTR)
         return false;
     zcl_parse_attrs(h.cmd, e->data + h.hdr_len, e->len - h.hdr_len, on_basic_attr, d);
-    if (d->model[0])
+    iv_ctx_t *c = ctx_of(d);
+    bool step = c && d->interview == ZB_IV_BASIC;
+    if (step && d->model[0])
         finish(c, true);
-    return h.cmd == ZCL_CMD_READ_ATTR_RSP;
+    else if (!c) // no interview running (failed earlier): homed would finish a LUMI device on its timeout
+        lumi_finish(d);
+    return step && h.cmd == ZCL_CMD_READ_ATTR_RSP;
 }
 
 void zb_iv_tick(void)
@@ -239,6 +257,8 @@ void zb_iv_tick(void)
     for (int i = 0; i < IV_MAX; i++) {
         iv_ctx_t *c = &s_iv[i];
         if (!c->d || (int32_t)(now - c->deadline) < 0)
+            continue;
+        if (lumi_finish(c->d))
             continue;
         if (++c->retries >= IV_RETRIES) {
             // basic failed but descriptors are known: keep the device usable (generic) instead of FAILED

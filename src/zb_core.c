@@ -231,8 +231,8 @@ static void on_annce(const zb_evt_t *e)
     ZB_LOGI(TAG, "%s %s nwk %04x (%s)", s, is_new ? "joined" : "rejoined", e->nwk, e->status == 0xFF ? "tc" : "annce");
     if (is_new)
         zb_core_notify(d, "joined");
-    if (d->interview != ZB_IV_DONE && d->interview != ZB_IV_FAILED) {
-        if (d->interview == ZB_IV_NEW || e->status != 0xFF)
+    if (d->interview != ZB_IV_DONE) { // homed deviceJoined: an unfinished (also failed) interview restarts on rejoin
+        if (d->interview == ZB_IV_NEW || d->interview == ZB_IV_FAILED || e->status != 0xFF)
             zb_iv_start(d);
     } else if (nwk_changed)
         zb_devdb_save(d);
