@@ -45,7 +45,8 @@ The component has **no dependency on the application**. The application passes a
 |---|---|
 | TI Z-Stack 3.x.0 (CC2652 / CC1352), `ZB_ADP_ZSTACK` | implemented (`adapter/zstack.c`, `mt.c`) |
 | Silicon Labs EmberZNet, EZSP v8+ over ASH, `ZB_ADP_EZSP` | implemented (`adapter/ezsp.c`, `ash.c`); checked with EZSP v13 and v19 NCPs |
-| ZBOSS, Zigate, ESP Zigbee | enum values reserved, no driver |
+| DSR ZBOSS NCP (Serial Protocol v1.5, e.g. ESP32-H2/C6 with esp-coordinator), `ZB_ADP_ZBOSS` | driver (`adapter/zboss.c`, `zboss_frame.c`); host-tested against a simulated NCP, not yet checked on hardware |
+| Zigate, ESP Zigbee | enum values reserved, no driver |
 
 Supported chips: **ESP32-S3** (device records in PSRAM when available) and **ESP32** (internal heap, needs a large app partition,
 see the Kconfig help).
