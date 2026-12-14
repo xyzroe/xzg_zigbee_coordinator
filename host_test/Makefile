@@ -20,6 +20,8 @@ $(B)/test_trace: test_trace.c $(C)/core/zb_trace.c | $(B)
 	$(CC) $(CFLAGS) -Ihost -o $@ $^
 $(B)/test_attrs: test_attrs.c $(C)/src/zb_attrs.c $(C)/core/zclf.c $(CJ)/cJSON.c | $(B)
 	$(CC) $(CFLAGS) -I$(C)/src -o $@ $^ -lm
+$(B)/test_clusters: test_clusters.c $(C)/zcl/zcl_names.c | $(B)
+	$(CC) $(CFLAGS) -o $@ $^
 $(B)/test_avail: test_avail.c $(C)/src/zb_avail.c $(CJ)/cJSON.c | $(B)
 	$(CC) $(CFLAGS) -I$(C)/src -o $@ $^ -lm
 # groups: core/groups.c + devdb + discovery builders against stubbed core calls (the test answers the ZCL requests)
@@ -34,7 +36,8 @@ $(B)/test_interview: test_interview.c $(C)/core/interview.c $(C)/core/zdo.c $(C)
 	$(CC) $(CFLAGS) -Istub -I$(C)/src -fsanitize=address,undefined -o $@ $^ -lm
 $(B)/test_power: test_power.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
-test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview
+test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview $(B)/test_clusters
+	$(B)/test_clusters
 	$(B)/test_interview
 	$(B)/test_ezsp
 	$(B)/test_zboss
