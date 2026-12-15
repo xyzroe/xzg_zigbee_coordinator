@@ -5,6 +5,10 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-15
+
+- Radio: chip model of ZBOSS NCP radios (ESP32-H2/C6/...) from the Espressif ROM loader: `zb_radio_esp_identify()` (ZBOSS "bsl", host UART at 115200, SLIP SYNC + GET_SECURITY_INFO chip id, NCP baud restored, always "run"), `zb_radio_esp_chip_name()`; `zb_radio_probe(..., ZBOSS, true, ...)` fills `chip`. Host test with a simulated ROM loader.
+
 ## [0.4.0] - 2026-12-15
 
 - **Radio helpers** (`include/zb_radio.h`, `radio/`, new Kconfig `XZG_ZIGBEE_RADIO`, selected by `XZG_ZIGBEE`): buildable without the coordinator, for firmwares with the normal partition table. Moved from the XZG firmware (`zbprobe*.c`, `zb_bsl_ti.c`, `zb_autodetect.c`, the `zb_ctl.c` sequence table, `radio_parse.h` -> `zb_radio_parse.h`); UART and RST/BSL lines through host callbacks (`zb_radio_io_t`).

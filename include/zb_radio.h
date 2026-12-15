@@ -105,6 +105,13 @@ bool zb_radio_zboss_probe(const zb_radio_io_t *io, zb_radio_zboss_info_t *out, i
 // Disruptive (radio reboots, ~2 s). ieee LE (all zero = unknown). false: no lines or the BSL did not answer.
 bool zb_radio_ti_identify(const zb_radio_io_t *io, char *model, size_t msize, uint8_t ieee[8]);
 
+// ---- Espressif ROM loader (ZBOSS NCP on ESP32-H2/C6): chip model. Runs ZBOSS "bsl", switches the host UART to 115200
+// (ROM loader), SLIP SYNC + GET_SECURITY_INFO (chip id), restores run_baud (if > 0) and ALWAYS runs "run" afterwards.
+// Disruptive (radio reboots). false: no lines or the ROM did not answer.
+#define ZB_RADIO_ZBOSS_BAUD 460800 // usual ZBOSS NCP baud
+bool zb_radio_esp_identify(const zb_radio_io_t *io, char *model, size_t msize, int run_baud);
+const char *zb_radio_esp_chip_name(uint32_t chip_id); // esptool IMAGE_CHIP_ID: 16 -> "ESP32-H2", NULL unknown
+
 // ---- one call per radio type: firmware string, IEEE, chip (what the UI shows) ----
 typedef struct {
     zb_radio_proto_t proto;
@@ -116,8 +123,8 @@ typedef struct {
     zb_radio_ezsp_info_t ezsp;
     zb_radio_zboss_info_t zboss;
 } zb_radio_info_t;
-// Queries the running application of radio type p (not ANY). ti_bsl: for ZSTACK also read the chip model through
-// the ROM bootloader (disruptive, needs io->line). false = no answer.
+// Queries the running application of radio type p (not ANY). ti_bsl: also read the chip model through the ROM
+// bootloader (disruptive, needs io->line): ZSTACK = TI BSL, ZBOSS = Espressif ROM (NCP baud ZB_RADIO_ZBOSS_BAUD). false = no answer.
 bool zb_radio_probe(const zb_radio_io_t *io, zb_radio_proto_t p, bool ti_bsl, zb_radio_info_t *out);
 // "aa:bb:..": IEEE LE bytes -> text MSB first ("" when all zero). size >= 24.
 void zb_radio_ieee_str(const uint8_t ieee[8], char *out, size_t size);
