@@ -1,7 +1,12 @@
 # xzg_zigbee_coordinator: local Zigbee coordinator (host-side stack for TI Z-Stack, Silicon Labs EZSP and ZBOSS NCP radios).
 # Sources are compiled only when CONFIG_XZG_ZIGBEE is set; the headers in include/ are always exported.
+# CONFIG_XZG_ZIGBEE_RADIO alone (selected by XZG_ZIGBEE) builds only the radio helpers (include/zb_radio.h).
 # The only symbol the host application provides is the optional zb_sse_send (see include/xzg_zigbee_port.h).
 set(zb_srcs)
+if(CONFIG_XZG_ZIGBEE_RADIO)
+    # radio helpers + the pure codecs they share with the adapters (MT, ZBOSS frames; ASH is header-only)
+    list(APPEND zb_srcs "radio/zb_radio.c" "radio/zb_radio_ezsp.c" "radio/zb_radio_detect.c" "adapter/mt.c" "adapter/zboss_frame.c")
+endif()
 if(CONFIG_XZG_ZIGBEE)
     list(APPEND zb_srcs
         # core + glue
@@ -10,7 +15,7 @@ if(CONFIG_XZG_ZIGBEE)
         "core/zb_trace.c" "core/zb_port_esp.c"
         # transports and radio adapters (Z-Stack MT, EZSP over ASH, ZBOSS NCP)
         "transport/zb_tcp.c" "transport/zb_uart.c"
-        "adapter/zstack.c" "adapter/mt.c" "adapter/ezsp.c" "adapter/ash.c" "adapter/zboss.c" "adapter/zboss_frame.c"
+        "adapter/zstack.c" "adapter/ezsp.c" "adapter/ash.c" "adapter/zboss.c"
         # device library client
         "library/libclient.c" "library/zb_fmt.c" "library/zb_lru.c" "library/zb_homed.c" "library/zb_homed_tab.c"
         # REST API
@@ -25,6 +30,6 @@ idf_component_register(
     SRCS ${zb_srcs}
     WHOLE_ARCHIVE # weak hooks (zb_glue.c, handlers) must be linked although nothing references them strongly
     INCLUDE_DIRS "include"
-    PRIV_INCLUDE_DIRS "src" "adapter" "core" "transport" "zcl" "handlers"
+    PRIV_INCLUDE_DIRS "src" "adapter" "radio" "core" "transport" "zcl" "handlers"
     REQUIRES esp_common esp_http_server espressif__cjson
     PRIV_REQUIRES esp_timer esp_http_client esp_driver_uart lwip mbedtls nvs_flash)

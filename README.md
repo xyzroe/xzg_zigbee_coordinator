@@ -59,10 +59,17 @@ Use the component as a git dependency in the `idf_component.yml` of your main co
 dependencies:
   xyzroe/xzg_zigbee_coordinator:
     git: https://github.com/xyzroe/xzg_zigbee_coordinator.git
-    version: v0.3.0   # tag, branch or commit
+    version: v0.4.0   # tag, branch or commit
 ```
 
-Enable it with `CONFIG_XZG_ZIGBEE=y` (the component compiles nothing otherwise), then start it:
+Enable it with `CONFIG_XZG_ZIGBEE=y` (the component compiles nothing otherwise), then start it.
+
+Only the radio helpers (`CONFIG_XZG_ZIGBEE_RADIO=y`, a few KB, no coordinator): `zb_radio.h` tells what is on a Zigbee
+UART (Z-Stack / EZSP / ZBOSS firmware version and IEEE, TI chip model through the ROM bootloader, Gecko bootloader version,
+autodetect of protocol / baud / BSL polarity) and runs the reset / bootloader-entry sequences. The host passes its UART and
+RST/BSL lines as callbacks (`zb_radio_io_t`); see `examples/radio_only`.
+
+Full coordinator:
 
 ```c
 #include "xzg_zigbee.h"
@@ -126,7 +133,8 @@ Tools: `dbgen.py` (also `--check` validator and `--c-tables` for `library/zb_hom
 
 | Symbol | Default | Meaning |
 |---|---|---|
-| `XZG_ZIGBEE` | n | build the component |
+| `XZG_ZIGBEE` | n | build the component (selects `XZG_ZIGBEE_RADIO`) |
+| `XZG_ZIGBEE_RADIO` | n | only the radio helpers (`zb_radio.h`), e.g. for a firmware with the normal partition table |
 | `XZG_ZIGBEE_QUEUE_LEN` | 32 | core event queue length |
 | `XZG_ZIGBEE_MAX_DEVICES` | 400 with PSRAM, else 64 | upper bound of the configurable device count |
 
