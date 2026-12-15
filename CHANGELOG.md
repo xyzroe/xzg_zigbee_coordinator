@@ -5,6 +5,14 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+- **Radio helpers** (`include/zb_radio.h`, `radio/`, new Kconfig `XZG_ZIGBEE_RADIO`, selected by `XZG_ZIGBEE`): buildable without the coordinator, for firmwares with the normal partition table. Moved from the XZG firmware (`zbprobe*.c`, `zb_bsl_ti.c`, `zb_autodetect.c`, the `zb_ctl.c` sequence table, `radio_parse.h` -> `zb_radio_parse.h`); UART and RST/BSL lines through host callbacks (`zb_radio_io_t`).
+- Control-line sequences per radio type (reset, bootloader entry / exit, TI router rejoin) for Z-Stack, EZSP and ZBOSS (new: ESP32-H2/C6 / nRF boot-strap style).
+- Z-Stack: SYS_PING, SYS_VERSION, UTIL_GET_DEVICE_INFO (IEEE, new); EZSP: version, build, EUI64, MFG tokens, Gecko bootloader version and chip family, bootloader menu; ZBOSS (new): module version and IEEE; TI ROM bootloader: chip model and factory IEEE; `zb_radio_probe` (one call: firmware string, chip, IEEE).
+- Autodetect (`zb_radio_detect`): protocol x baud scan incl. ZBOSS, reset retry, BSL polarity check, bootloader-only chips.
+- Shares the MT / ZBOSS / ASH codecs with the adapters; host test `test_radio` (simulated radio), example `examples/radio_only` (CI builds it for ESP32).
+
 ## [0.3.0] - 2026-12-15
 
 - **Handler parity with homed-service-zigbee** (`d3a3898`): all 92 properties and 58 actions are in place (parity check `tools/homed_handlers.txt` + `host_test/run_parity.sh`, part of `run.sh`/CI); 1215/1215 library models resolve fully.
