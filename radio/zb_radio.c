@@ -449,6 +449,118 @@ bool zb_radio_ti_identify(const zb_radio_io_t *io, char *model, size_t msize, ui
     return ok;
 }
 
+// ---------------------------------------------------------------- Espressif ROM loader (ZBOSS NCP on ESP32-H2/C6)
+static void esp_slip_send(const zb_radio_io_t *io, uint8_t op, const uint8_t *d, uint16_t n)
+{
+    uint8_t f[96];
+    size_t k = 0;
+    uint8_t h[8] = {0x00, op, (uint8_t)n, (uint8_t)(n >> 8), 0, 0, 0, 0}; // checksum only matters for data commands
+    f[k++] = 0xC0;
+    for (int i = 0; i < 8 + n && k + 3 < sizeof(f); i++) {
+        uint8_t b = i < 8 ? h[i] : d[i - 8];
+        if (b == 0xC0 || b == 0xDB) {
+            f[k++] = 0xDB;
+            f[k++] = b == 0xC0 ? 0xDC : 0xDD;
+        } else
+            f[k++] = b;
+    }
+    f[k++] = 0xC0;
+    io->write(io->ctx, f, k);
+}
+
+// One response to op: payload (data after the 8-byte header, status included) -> out; length or -1 at the timeout.
+static int esp_slip_resp(const zb_radio_io_t *io, uint8_t op, uint8_t *out, int max, int ms)
+{
+    uint8_t f[64];
+    int n = -1; // -1: outside a frame
+    bool esc = false;
+    for (int64_t dl = zr_now_ms() + ms;;) {
+        int c = zr_rd(io, dl);
+        if (c < 0)
+            return -1;
+        if (c == 0xC0) {
+            if (n >= 8 && f[0] == 0x01 && f[1] == op) {
+                int len = n - 8 < max ? n - 8 : max;
+                memcpy(out, f + 8, (size_t)len);
+                return len;
+            }
+            n = 0;
+            esc = false;
+        } else if (n >= 0) {
+            if (esc)
+                c = c == 0xDC ? 0xC0 : c == 0xDD ? 0xDB : c;
+            esc = !esc && c == 0xDB;
+            if (!esc && n < (int)sizeof(f))
+                f[n++] = (uint8_t)c;
+        }
+    }
+}
+
+const char *zb_radio_esp_chip_name(uint32_t id)
+{
+    static const struct { uint8_t id; const char *n; } t[] = {
+        {0, "ESP32"}, {2, "ESP32-S2"}, {5, "ESP32-C3"}, {9, "ESP32-S3"}, {12, "ESP32-C2"}, {13, "ESP32-C6"},
+        {16, "ESP32-H2"}, {18, "ESP32-P4"}, {20, "ESP32-C61"}, {23, "ESP32-C5"},
+    };
+    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
+        if (t[i].id == id)
+            return t[i].n;
+    return NULL;
+}
+
+static bool esp_identify(const zb_radio_io_t *io, char *model, size_t msize)
+{
+    static const uint8_t sync[36] = {0x07, 0x07, 0x12, 0x20, [4 ... 35] = 0x55};
+    uint8_t r[32];
+    bool synced = false;
+    for (int i = 0; i < 10 && !synced; i++) {
+        esp_slip_send(io, 0x08, sync, sizeof(sync));
+        synced = esp_slip_resp(io, 0x08, r, sizeof(r), 300) >= 0;
+    }
+    if (!synced)
+        return false;
+    zr_delay(io, 50);
+    zr_drain(io); // the ROM answers every SYNC several times
+    int n = -1;
+    for (int i = 0; i < 3 && n < 0; i++) {
+        esp_slip_send(io, 0x14, NULL, 0); // GET_SECURITY_INFO: flags(4) key_purposes(1+7) chip_id(4) eco(4) + status
+        n = esp_slip_resp(io, 0x14, r, sizeof(r), 500);
+    }
+    if (n < 16)
+        return false;
+    uint32_t id = r[12] | r[13] << 8 | r[14] << 16 | (uint32_t)r[15] << 24;
+    const char *nm = zb_radio_esp_chip_name(id);
+    if (nm)
+        snprintf(model, msize, "%s", nm);
+    else
+        snprintf(model, msize, "ESP chip %lu", (unsigned long)id);
+    return true;
+}
+
+bool zb_radio_esp_identify(const zb_radio_io_t *io, char *model, size_t msize, int run_baud)
+{
+    if (!io->line) {
+        zr_log(io, "esp rom: no rst/bsl lines, chip model unknown");
+        return false;
+    }
+    char m[40] = "";
+    bool ok = zb_radio_seq_run(io, ZB_RADIO_ZBOSS, ZB_RADIO_SEQ_BSL);
+    if (ok) {
+        if (io->set_baud)
+            io->set_baud(io->ctx, 115200); // the ROM loader talks 115200
+        zr_drain(io);
+        ok = esp_identify(io, m, sizeof(m));
+        if (io->set_baud && run_baud > 0)
+            io->set_baud(io->ctx, run_baud); // back BEFORE "run": the NCP greets at its own baud
+    }
+    zb_radio_seq_run(io, ZB_RADIO_ZBOSS, ZB_RADIO_SEQ_RUN); // never leave the chip in the ROM loader, also on error
+    if (ok) {
+        snprintf(model, msize, "%s", m);
+        zr_log(io, "esp rom: model %s", m);
+    }
+    return ok;
+}
+
 // ---------------------------------------------------------------- one-call probe
 bool zb_radio_probe(const zb_radio_io_t *io, zb_radio_proto_t p, bool ti_bsl, zb_radio_info_t *o)
 {
@@ -488,6 +600,8 @@ bool zb_radio_probe(const zb_radio_io_t *io, zb_radio_proto_t p, bool ti_bsl, zb
     }
     case ZB_RADIO_ZBOSS: {
         zb_radio_zboss_info_t *z = &o->zboss;
+        if (ti_bsl && zb_radio_esp_identify(io, o->chip, sizeof(o->chip), ZB_RADIO_ZBOSS_BAUD))
+            zr_delay(io, 500); // NCP boot after "run"
         zr_drain(io);
         if (!zb_radio_zboss_probe(io, z, 1500))
             return false;

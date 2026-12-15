@@ -14,6 +14,8 @@ static struct {
     sim_kind_t kind;
     int baud, want_baud; // answers only at want_baud
     bool in_bsl;         // TI ROM bootloader active (entered by the ZSTACK "bsl" sequence)
+    bool in_rom;         // Espressif ROM loader active (ZBOSS sim, BSL held while reset is released)
+    int rom_baud_seen;   // host baud while the ROM got its first SYNC
     int rst, bsl;        // line states (asserted)
     uint8_t q[512];
     int qh, qt;
@@ -51,6 +53,20 @@ static void zbs_resp(uint8_t seq, uint16_t cmd, uint8_t tsn, const uint8_t *d, s
 
 static int sim_write(void *ctx, const uint8_t *d, size_t n)
 {
+    if (S.in_rom) { // SLIP frames: C0 00 op lenL lenH chk(4) data C0 (no escapes in our requests)
+        if (S.baud != 115200) return (int)n;
+        if (n >= 10 && d[0] == 0xC0 && d[1] == 0x00) {
+            if (!S.rom_baud_seen) S.rom_baud_seen = S.baud;
+            uint8_t op = d[2];
+            if (op == 0x08) { static const uint8_t r[] = {0xC0, 1, 8, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xC0}; push(r, sizeof(r)); push(r, sizeof(r)); }
+            if (op == 0x14) { // flags 4, purposes 1+7, chip_id 16 (an escaped 0xC0 in eco to test SLIP decode), status 2
+                static const uint8_t r[] = {0xC0, 1, 0x14, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0,
+                                            0xDB, 0xDC, 0, 0, 0, 0, 0, 0xC0};
+                push(r, sizeof(r));
+            }
+        }
+        return (int)n;
+    }
     if (S.baud != S.want_baud) return (int)n; // wrong baud: garbage for the radio
     if (S.in_bsl) {
         for (size_t i = 0; i < n; i++) S.in[S.in_n++] = d[i];
@@ -117,6 +133,7 @@ static bool sim_line(void *ctx, zb_radio_line_t l, int st)
     size_t k = strlen(S.trace);
     snprintf(S.trace + k, sizeof(S.trace) - k, "%c%d ", l == ZB_RADIO_LINE_RST ? 'R' : 'B', st);
     if (was_rst && !S.rst) S.in_bsl = S.kind == SIM_ZNP && S.bsl; // TI: BSL sampled when reset is released
+    if (was_rst && !S.rst) S.in_rom = S.kind == SIM_ZBOSS && S.bsl; // ESP: strap pin sampled at reset release
     return true;
 }
 
@@ -174,6 +191,21 @@ int main(void)
     CHECK(!strcmp(inf.fw, "ZBOSS 1.3.2.0/4.5.6.0"));
     zb_radio_ieee_str(inf.ieee, s, sizeof(s));
     CHECK(!strcmp(s, "A8:07:06:05:04:03:02:A1"));
+
+    // ZBOSS + Espressif ROM loader (ESP32-H2): BSL at 115200, NCP baud restored before "run"
+    sim(SIM_ZBOSS, 460800);
+    CHECK(zb_radio_probe(&io, ZB_RADIO_ZBOSS, true, &inf));
+    CHECK(!strcmp(inf.chip, "ESP32-H2") && S.rom_baud_seen == 115200);
+    CHECK(S.baud == 460800 && !S.in_rom && !S.rst && !S.bsl);
+    CHECK(!strcmp(inf.fw, "ZBOSS 1.3.2.0/4.5.6.0"));
+    sim(SIM_ZBOSS, 460800);
+    CHECK(zb_radio_esp_identify(&io, model, sizeof(model), 460800) && !strcmp(model, "ESP32-H2"));
+    sim(SIM_NONE, 460800); // ROM silent: false, still "run" and baud restored
+    S.trace[0] = 0;
+    CHECK(!zb_radio_esp_identify(&io, model, sizeof(model), 460800));
+    CHECK(S.baud == 460800 && !strcmp(S.trace, "B1 R1 R0 B0 B0 R1 R0 "));
+    CHECK(!zb_radio_esp_identify(&nl, model, sizeof(model), 460800));
+    CHECK(!strcmp(zb_radio_esp_chip_name(13), "ESP32-C6") && !zb_radio_esp_chip_name(99));
 
     // EZSP RSTACK, Gecko menu
     sim(SIM_EZSP, 115200);
