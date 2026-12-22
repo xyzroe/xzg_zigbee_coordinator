@@ -23,6 +23,7 @@
 #define ZB_LIB_CACHE_DIR   "/fs_data/zb/lib" // LittleFS is mounted at /fs_data; "/zb/lib" in §3.3
 #define ZB_LIB_MAX_DESC    (32 * 1024)       // max size of one d/<hash>.json and of one external HOMEd file
 #define ZB_LIB_EXT_FILES   16                // external HOMEd files read (docs/CUSTOM_DEVICES.md)
+#define ZB_LIB_MAX_BLOB    (16 * 1024)       // max size of one b1/<hash>.xzd
 #define ZB_LIB_MAX_BYTES   (256 * 1024)      // LRU limit, §3.3
 #define ZB_LIB_MAX_FILES   500
 #define ZB_LIB_NEG_TTL_S   (24u * 3600u)     // negative cache: 24 h
@@ -95,8 +96,9 @@ int zb_fmt_hash_parse(const char *s, uint32_t *out);        // 8 hex chars -> ha
 uint32_t zb_lib_manuf_hash(const char *manuf);
 uint32_t zb_lib_text_hash(const char *text, size_t len);
 // The next two scan the text in place (no cJSON tree).
-// index.json: number of manufacturers (0 = unusable or "s" != ZB_LIB_SCHEMA); *found = its prefix list has manuf_hash
-int zb_fmt_root_find(const char *json, size_t len, uint32_t manuf_hash, int *schema, bool *found);
+// index.json: number of manufacturers (0 = unusable or "s" != ZB_LIB_SCHEMA); *found = its prefix list has manuf_hash;
+// *blob = "b", version of the binary descriptions (0 = JSON only). Any of the three may be NULL.
+int zb_fmt_root_find(const char *json, size_t len, uint32_t manuf_hash, int *schema, bool *found, int *blob);
 // m/<hash>.json: content hash of model ("" = any model of manuf) -> OK; E_MISMATCH = not listed or other
 // manufacturer (hash collision); E_JSON
 int zb_fmt_manuf_find(const char *json, size_t len, const char *manuf, const char *model, uint32_t *desc);

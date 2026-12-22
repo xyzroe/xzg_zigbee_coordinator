@@ -1,6 +1,6 @@
 // Device library client: zb_lib task, external converters (<ext>/*.json in the HOMEd format, docs/CUSTOM_DEVICES.md)
 // first, then the ddb chain <libUrl>/index.json -> m/<manufacturer>.json -> d/<content>.json (docs/ZIGBEE_LIBRARY.md
-// "Format"), file cache per level (ETag / content hash), LRU, RAM table, negative cache, retry with backoff.
+// "Format"; b1/<content>.xzd = the binary form of d/, preferred when the root announces it), file cache per level (ETag / content hash), LRU, RAM table, negative cache, retry with backoff.
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,6 +49,7 @@ static struct {
     zb_lib_cond_t cond;
     bool root_ok;       // root.json in the cache dir is the current manufacturer index; false = unknown (no filtering)
     int schema;
+    bool blob;          // the root announces binary descriptions (b1/)
     uint32_t index_due, reval_gen, reval_done[64];
     int n_reval_done;
     uint32_t *keep;     // n_keep hashes, room for keep_cap
@@ -174,6 +175,14 @@ static int http_get(const char *url, const char *etag, char *etag_out, size_t ca
                 got += k;
             if (b && cl <= 0 && got == sz && esp_http_client_read(h, b, 1) > 0) // chunked body over cap
                 got = cap + 1;
+            if (!b)
+                status = -1; // out of memory: retried later
+            char *fit = b && cl <= 0 && got && got <= cap ? zb_malloc(got + 1) : NULL; // unknown length: do not keep cap bytes
+            if (fit) {
+                memcpy(fit, b, got);
+                zb_free(b);
+                b = fit;
+            }
             if (b && got && got <= cap) {
                 b[got] = 0;
                 *out = b;
@@ -189,11 +198,11 @@ static int http_get(const char *url, const char *etag, char *etag_out, size_t ca
 #endif
 
 // ------------------------------------------------------------------ cache files
-static void path_of(uint32_t hash, char *out, size_t n)
+static void path_of(uint32_t hash, const char *ext, char *out, size_t n) // ext: "xzd", "json" (before v0.5.0)
 {
     char hs[9];
     zb_lib_hash_str(hash, hs);
-    snprintf(out, n, "%s/%s.json", L.root, hs);
+    snprintf(out, n, "%s/%s.%s", L.root, hs, ext);
 }
 
 // whole file into a new zb_malloc() buffer (NUL terminated) when it is 1..max bytes, else NULL
@@ -334,9 +343,10 @@ static void remove_cached(const char *path)
 // stored: the text is root.json in the cache dir. The index itself is not kept in RAM (3 KB): a lookup scans the file.
 static void root_apply(const char *buf, size_t n, bool fresh, bool stored)
 {
-    int schema = 0, cnt = zb_fmt_root_find(buf, n, 0, &schema, NULL);
+    int schema = 0, blob = 0, cnt = zb_fmt_root_find(buf, n, 0, &schema, NULL, &blob);
     L.schema = schema;
     L.root_ok = cnt && stored;
+    L.blob = cnt && blob >= 1; // a later version keeps b1/ or answers 404 (then JSON)
     if (!cnt) {
         if (schema > ZB_LIB_SCHEMA)
             ZB_LOGW(TAG, "library schema %d > %d: incompatible, generic mode", schema, ZB_LIB_SCHEMA);
@@ -353,7 +363,7 @@ static bool root_lists(uint32_t manuf_hash)
     int n = 0;
     bool found = false;
     char *b = L.root_ok ? file_load(path, ZB_LIB_MAX_ROOT, &n) : NULL;
-    int cnt = b ? zb_fmt_root_find(b, n, manuf_hash, NULL, &found) : 0;
+    int cnt = b ? zb_fmt_root_find(b, n, manuf_hash, NULL, &found, NULL) : 0;
     zb_free(b);
     return !cnt || found;
 }
@@ -394,7 +404,16 @@ static void root_refresh(void)
     zb_free(b);
 }
 
-// LRU over <hash>.json descriptions in the cache dir (atime = mtime, refreshed on use); pinned = joined devices
+static void remove_desc(uint32_t hash) // both forms
+{
+    char p[100];
+    path_of(hash, "xzd", p, sizeof(p));
+    remove(p);
+    path_of(hash, "json", p, sizeof(p));
+    remove_cached(p);
+}
+
+// LRU over <hash>.xzd / .json descriptions in the cache dir (atime = mtime, refreshed on use); pinned = joined devices
 static void evict(size_t need) // need: also until a file of that size fits (0 = cache limits only)
 {
     zb_lru_ent_t *ents = zb_malloc((ZB_LIB_MAX_FILES + 8) * sizeof(*ents)); // 8 KB, only during the scan
@@ -412,7 +431,7 @@ static void evict(size_t need) // need: also until a file of that size fits (0 =
         char hs[9];
         size_t l = strlen(de->d_name);
         snprintf(hs, sizeof(hs), "%.8s", de->d_name);
-        if (l != 13 || strcmp(de->d_name + 8, ".json") || zb_fmt_hash_parse(hs, &h))
+        if (l < 12 || (strcmp(de->d_name + 8, ".xzd") && strcmp(de->d_name + 8, ".json")) || zb_fmt_hash_parse(hs, &h))
             continue;
         snprintf(p, sizeof(p), "%s/%.13s", L.root, de->d_name);
         struct stat st;
@@ -424,9 +443,8 @@ static void evict(size_t need) // need: also until a file of that size fits (0 =
         int v = zb_lru_victim(&lru, L.keep, L.n_keep);
         if (v < 0)
             break;
-        path_of(lru.e[v].hash, p, sizeof(p));
-        ZB_LOGI(TAG, "evict %s (%lu B, cache %lu B)", p, (unsigned long)lru.e[v].size, (unsigned long)zb_lru_bytes(&lru));
-        remove_cached(p);
+        ZB_LOGI(TAG, "evict %08lx (%lu B, cache %lu B)", (unsigned long)lru.e[v].hash, (unsigned long)lru.e[v].size, (unsigned long)zb_lru_bytes(&lru));
+        remove_desc(lru.e[v].hash);
         zb_lru_remove(&lru, v);
     }
     zb_free(ents);
@@ -538,67 +556,95 @@ static esp_err_t manuf_lookup(const char *manuf, const char **model, bool any, u
     return r == ZB_FMT_OK ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
-// Level 3: d/<ch>.json, content-addressed (never changes): cached as <hash of manuf+model>.json, the side
-// file holds "c<ch>"; another ch in the manufacturer file = new content -> download.
+// Level 3, content-addressed (never changes): b1/<ch>.xzd, the binary form that stays in RAM as it is, or d/<ch>.json,
+// converted here (its cJSON tree must fit into the memory). Cached as <hash of manuf+model>.xzd, which contains ch;
+// another ch in the manufacturer file = new content. A .json with a side file "c<ch>" is from before v0.5.0.
+static esp_err_t desc_download(const char *dir, const char *ext, uint32_t ch, size_t cap, char **b, size_t *len)
+{
+    char hs[9], url[ZB_LIB_URL_MAX + 32], et[ZB_LIB_ETAG_MAX + 1];
+    zb_lib_hash_str(ch, hs);
+    snprintf(url, sizeof(url), "%s/%s/%s.%s", L.url, dir, hs, ext);
+    int st = http_get(url, NULL, et, cap, b, len);
+    L.reqs++;
+    ZB_LOGI(TAG, "GET %s -> %d (%u B)", url, st, (unsigned)*len);
+    L.cond = st < 0 || st >= 500 ? ZB_LIB_COND_ERROR : ZB_LIB_COND_OK;
+    if (st == 200 && *b)
+        return ESP_OK;
+    zb_free(*b);
+    *b = NULL;
+    return L.cond == ZB_LIB_COND_ERROR ? ESP_FAIL : ESP_ERR_INVALID_RESPONSE; // 404 = library inconsistent
+}
+
+// JSON text (freed here) -> description
+static esp_err_t desc_convert(char *b, size_t n, const char *manuf, const char *model, zb_desc_t **d)
+{
+    int err = 0;
+    size_t tree = zb_fmt_tree_size(b, n);
+    bool room = zb_heap_room(tree);
+    if (!room)
+        ZB_LOGW(TAG, "%s/%s: not enough memory (%u B needed), generic mode", manuf, model, (unsigned)tree);
+    *d = room ? zb_fmt_desc_parse(b, n, manuf, model, &err) : NULL;
+    zb_free(b);
+    if (!room || err == ZB_FMT_E_NOMEM)
+        return ESP_ERR_NO_MEM;
+    if (!*d)
+        ZB_LOGW(TAG, "%s/%s: parse error %d", manuf, model, err);
+    return *d ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+}
+
 static esp_err_t desc_get(job_t *j, const char *manuf, const char *model, uint32_t ch)
 {
-    char path[80], url[ZB_LIB_URL_MAX + 32], side[ZB_LIB_ETAG_MAX + 1], want[12], hs[9], et_new[ZB_LIB_ETAG_MAX + 1];
-    path_of(zb_lib_hash(manuf, model), path, sizeof(path));
+    char path[80], json[80], side[ZB_LIB_ETAG_MAX + 1], want[12], hs[9];
+    uint32_t id = zb_lib_hash(manuf, model);
+    path_of(id, "xzd", path, sizeof(path));
+    path_of(id, "json", json, sizeof(json));
     zb_lib_hash_str(ch, hs);
     snprintf(want, sizeof(want), "c%s", hs);
-    etag_load(path, side);
     int n = 0;
-    char *b = strcmp(side, want) ? NULL : file_load(path, ZB_LIB_MAX_DESC, &n);
-    bool cached = b != NULL;
-    if (!b) {
-        size_t len = 0;
-        snprintf(url, sizeof(url), "%s/d/%s.json", L.url, hs);
-        int st = http_get(url, NULL, et_new, ZB_LIB_MAX_DESC, &b, &len);
-        L.reqs++;
-        ZB_LOGI(TAG, "GET %s -> %d (%u B)", url, st, (unsigned)len);
-        if (st < 0 || st >= 500) {
-            L.cond = ZB_LIB_COND_ERROR;
-            zb_free(b);
-            return ESP_FAIL;
-        }
-        L.cond = ZB_LIB_COND_OK;
-        if (st != 200 || !b || zb_lib_text_hash(b, len) != ch) { // 404 = library inconsistent, hash = integrity
-            zb_free(b);
-            return ESP_ERR_INVALID_RESPONSE;
-        }
-        n = (int)len;
+    size_t len = 0;
+    const char *from = "cache";
+    char *b = file_load(path, ZB_LIB_MAX_BLOB, &n);
+    zb_desc_t *d = b ? zb_blob_open(b, n, &ch, manuf, model, NULL) : NULL; // NULL: other content or damaged
+    bool cached = d != NULL;
+    esp_err_t r = ESP_ERR_NOT_FOUND;
+    if (!d) {
+        etag_load(json, side);
+        if (!strcmp(side, want) && (b = file_load(json, ZB_LIB_MAX_DESC, &n)))
+            r = desc_convert(b, n, manuf, model, &d);
+        if (r == ESP_ERR_NO_MEM && !L.blob)
+            return r;
     }
-    size_t tree = zb_fmt_tree_size(b, n);
-    if (!zb_heap_room(tree)) {
-        ZB_LOGW(TAG, "%s: not enough memory (%u B needed), generic mode", path, (unsigned)tree);
-        zb_free(b);
-        return ESP_ERR_NO_MEM;
-    }
-    int err = 0;
-    zb_desc_t *d = zb_fmt_desc_parse(b, n, manuf, model, &err);
-    if (!d && err == ZB_FMT_E_NOMEM) {
-        zb_free(b);
-        return ESP_ERR_NO_MEM;
+    if (!d && L.blob) {
+        r = desc_download("b1", "xzd", ch, ZB_LIB_MAX_BLOB, &b, &len);
+        if (r == ESP_FAIL)
+            return r;
+        d = r == ESP_OK ? zb_blob_open(b, len, &ch, manuf, model, NULL) : NULL;
+        if (!d)
+            ZB_LOGW(TAG, "b1/%s.xzd unusable, using the JSON form", hs);
+        from = "downloaded";
     }
     if (!d) {
-        ZB_LOGW(TAG, "%s: parse error %d", path, err);
-        if (cached)
-            remove_cached(path);
-        zb_free(b);
-        return ESP_ERR_INVALID_RESPONSE;
+        r = desc_download("d", "json", ch, ZB_LIB_MAX_DESC, &b, &len);
+        if (r == ESP_OK && zb_lib_text_hash(b, len) != ch) {
+            zb_free(b);
+            r = ESP_ERR_INVALID_RESPONSE;
+        } else if (r == ESP_OK)
+            r = desc_convert(b, len, manuf, model, &d);
+        if (!d)
+            return r;
+        from = "downloaded, converted";
     }
     if (!cached) {
-        if (!zb_fs_room(n, ZB_FS_RESERVE_CACHE)) // before the write: make room with the least recently used ones
-            evict(n);
-        if (file_write(path, b, n))
-            etag_save(path, want);
+        if (!zb_fs_room(d->blob_len, ZB_FS_RESERVE_CACHE)) // before the write: make room with the least recently used ones
+            evict(d->blob_len);
+        if (file_write(path, (const char *)d->blob, d->blob_len))
+            remove_cached(json);
         else
             ZB_LOGW(TAG, "cache write %s failed", path);
         evict(0);
     } else
         touch_file(path);
-    zb_free(b);
-    ZB_LOGI(TAG, "%08lx: %s \"%s\" (%s) via %s/%s", (unsigned long)j->hash, cached ? "cache" : "downloaded", d->text, d->vendor,
+    ZB_LOGI(TAG, "%08lx: %s \"%s\" (%s) via %s/%s", (unsigned long)j->hash, from, d->text, d->vendor,
             manuf[0] ? manuf : "*", model[0] ? model : "*");
     return ram_put(j->hash, d) ? ESP_OK : ESP_ERR_INVALID_STATE; // final: generic mode
 }

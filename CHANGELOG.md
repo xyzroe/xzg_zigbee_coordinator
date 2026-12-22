@@ -5,10 +5,15 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
+- The library publishes every description in binary form too (`b1/<hash>.xzd`, `"b":1` in `index.json`); the client loads it as it is, without a JSON tree: loading the largest description needs 5 KB instead of 185 KB, so it works on boards without PSRAM. A library without `b1/` still works (JSON, converted on the device). Firmware up to v0.4.3 keeps using the JSON files.
+- The description cache holds `.xzd` files; cached `.json` files are converted on first use.
 - Library descriptions are kept as one binary block instead of a cJSON tree: 0.6 KB instead of 4.4 KB on average, 4.9 KB instead of 110 KB for the largest one ([format](docs/ZIGBEE_LIBRARY.md#binary-format-xzd1)). `zb_desc_t` has accessors (`zb_desc_ref()`, `zb_desc_opt()`, `zb_val_*()`) instead of the `exp`/`prop`/`act`/`bind`/`rep`/`poll`/`options` members.
 - Fix: long lists are no longer cut (64 exposes / properties / actions, 32 bindings, 48 reportings): all buttons of the FreePad keypads are bound and shown.
 - `GET /api/zigbee/device` and the HOMEd device definition are written directly from the binary description, without a copy of the options tree.
 - A description, manufacturer list or external file whose JSON does not fit into the free memory is refused with a log message (generic mode, tried again later) instead of exhausting the heap; the manufacturer and root files are scanned without a cJSON tree.
+- A HOMEd definition that does not fit into the free memory is tried again after 1, 2, 4 .. 32 minutes.
 - Smaller library tables without PSRAM; the HA discovery list is shrunk to its real length.
 
 ## [0.4.3] - 2026-12-22

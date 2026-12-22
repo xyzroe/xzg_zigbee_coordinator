@@ -378,7 +378,8 @@ char *zb_homed_definition(const zb_device_t *d, const char *base)
 }
 
 // ---- change detection + rate-limited publishing (zb core task) ------------------------------------------
-typedef struct { uint64_t ieee; uint32_t sig, pub_sig; bool used, published, pending, seen; } slot_t;
+// again/fails: the definition did not fit into the free memory; next try 1, 2, 4 .. 32 minutes later
+typedef struct { uint64_t ieee; uint32_t sig, pub_sig, again; uint8_t fails; bool used, published, pending, seen; } slot_t;
 static slot_t *s_slots;
 static int s_nslots;
 static bool s_enabled;
@@ -455,7 +456,11 @@ void zb_disc_homed_connected(void)
 {
     s_scan_ms = 0; // rescan + re-send: the broker (or the HOMEd database) may be new
     for (int i = 0; i < s_nslots; i++)
-        if (s_slots[i].used) s_slots[i].pub_sig = ~s_slots[i].sig;
+        if (s_slots[i].used)
+        {
+            s_slots[i].pub_sig = ~s_slots[i].sig;
+            s_slots[i].fails = 0;
+        }
 }
 
 static slot_t *slot(uint64_t ieee)
@@ -511,7 +516,9 @@ void zb_disc_homed_tick(void)
             slot_t *sl = slot(d->ieee);
             if (!sl) break;
             sl->seen = true;
-            sl->sig = sig_of(d);
+            uint32_t sig = sig_of(d);
+            if (sig != sl->sig) sl->fails = 0;
+            sl->sig = sig;
             sl->pending = !sl->published || sl->sig != sl->pub_sig;
         }
         for (int i = 0; i < s_nslots; i++)
@@ -525,13 +532,20 @@ void zb_disc_homed_tick(void)
     for (int i = 0; i < s_nslots; i++)
     {
         slot_t *sl = &s_slots[i];
-        if (!sl->used || !sl->pending) continue;
+        if (!sl->used || !sl->pending || (sl->fails && (int32_t)(t - sl->again) < 0)) continue;
         const zb_device_t *d = dev_find(sl->ieee);
         if (!d) { sl->used = false; continue; }
-        char *js = zb_homed_definition(d, base()), topic[ZB_HOMED_TOPIC_MAX]; // NULL (memory): next try after a change or reconnect
+        char *js = zb_homed_definition(d, base()), topic[ZB_HOMED_TOPIC_MAX]; 
         zb_homed_topic(sl->ieee, topic, sizeof(topic));
-        if (!js || (s_io && s_io->pub && s_io->pub(topic, js, (int)strlen(js), 0, 1) >= 0))
+        if (!js)
         {
+            sl->again = t + (60000u << (sl->fails > 5 ? 5 : sl->fails));
+            sl->fails++;
+            if (sl->fails > 6) sl->fails = 6;
+        }
+        else if (s_io && s_io->pub && s_io->pub(topic, js, (int)strlen(js), 0, 1) >= 0)
+        {
+            sl->fails = 0;
             sl->published = true;
             sl->pub_sig = sl->sig;
             sl->pending = false;

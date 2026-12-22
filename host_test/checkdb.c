@@ -42,7 +42,7 @@ int main(int argc, char **argv)
     size_t pre_len = len < sizeof(pre) ? len : 0;
     if (idx) memcpy(pre, idx, pre_len);
     bool listed = false;
-    count = zb_fmt_root_find(pre, pre_len, 0, &schema, NULL);
+    count = zb_fmt_root_find(pre, pre_len, 0, &schema, NULL, NULL);
     if (!count) { fprintf(stderr, "index.json unusable (schema %d)\n", schema); return 1; }
     snprintf(path, sizeof(path), "%s/m", argv[1]);
     DIR *dir = opendir(path);
@@ -55,7 +55,7 @@ int main(int argc, char **argv)
         char *mj = slurp(path, &len);
         cJSON *mf = mj ? cJSON_ParseWithLength(mj, len) : NULL;
         const cJSON *mn = cJSON_GetObjectItemCaseSensitive(mf, "n"), *it;
-        if (cJSON_IsString(mn)) zb_fmt_root_find(pre, pre_len, zb_lib_manuf_hash(mn->valuestring), NULL, &listed);
+        if (cJSON_IsString(mn)) zb_fmt_root_find(pre, pre_len, zb_lib_manuf_hash(mn->valuestring), NULL, &listed, NULL);
         if (!cJSON_IsString(mn) || !listed) { printf("BAD %s\n", de->d_name); bad++; cJSON_Delete(mf); continue; }
         char manuf[64];
         snprintf(manuf, sizeof(manuf), "%s", mn->valuestring);

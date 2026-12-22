@@ -1,7 +1,7 @@
 # Memory usage (RAM, PSRAM, flash)
 
-How much RAM and flash the coordinator needs, and what grows with the device count. Numbers are for component **v0.4.2** (v0.4.1 where noted) in the XZG firmware
-(`XZG_esp-idf` `835f4b3`, 2026-12-22).
+How much RAM and flash the coordinator needs, and what grows with the device count. Numbers are for component **v0.5.0** (binary descriptions) or the version noted, in the XZG firmware
+(`XZG_esp-idf` `835f4b3`, for v0.4.3 and v0.5.0 `c488c13`; 2026-12-22).
 
 Every number is tagged:
 
@@ -17,7 +17,7 @@ Every number is tagged:
 |---|---|---|---|
 | Radio helpers only | `XZG_ZIGBEE_RADIO` | any, normal partition table | no tasks, no heap: 1.0 KB static data (**M**) |
 | Full coordinator, with PSRAM | `XZG_ZIGBEE` | ESP32 + PSRAM (4 MB mapped), ESP32-S3 (2 MB) | device records, descriptions and JSON trees in PSRAM; internal RAM stays nearly flat with the device count |
-| Full coordinator, no PSRAM | `XZG_ZIGBEE` | ESP32 4 MB (`sdkconfig.defaults.zb4mb`: one 3.1 MB app slot, the 1.56 MB OTA slots are too small) | everything in internal RAM: a few devices, small models only |
+| Full coordinator, no PSRAM | `XZG_ZIGBEE` | ESP32 4 MB (`sdkconfig.defaults.zb4mb`: one 3.1 MB app slot, the 1.56 MB OTA slots are too small) | everything in internal RAM: about 30 devices, every model |
 
 One ESP32 image runs on boards with and without PSRAM (`SPIRAM_IGNORE_NOTFOUND=y`): every allocation prefers
 PSRAM and falls back to internal RAM.
@@ -38,6 +38,8 @@ value since boot (boot-time HTTPS update check and library root refresh).
 | ESP32 4 MB, no PSRAM, Zigbee image (Olizig) | v0.4.1, firmware without PSRAM hooks | – | 93 | 68 | – |
 | | v0.4.2 + firmware `835f4b3` | – | **103** | 78 | – |
 
+- v0.5.0 with firmware `c488c13`: the ESP32 with PSRAM has 131 free / 114 min, the S3 130 / 87 (same as v0.4.2). Without PSRAM: 123 free / 96 min
+  (MQTT off; v0.4.3 in the same setup 121 / 93-114; the 103 above were measured with older firmware).
 - Compare **free**, not used: since v0.4.2 the library tables are allocated at start instead of being static data.
 - Largest free block with v0.4.1 (other boot): 96 KB on the ESP32, 31 KB on the S3 (**M**). The S3 had only 38-40 KB
   free at its lowest point with no devices paired.
@@ -46,38 +48,55 @@ value since boot (boot-time HTTPS update check and library root refresh).
 
 ### Library fetch: the largest description
 
-Loading the largest description of the library (151 KB JSON, parse tree **C**) through `GET /api/zigbee/lib`:
+`GET /api/zigbee/lib` for the 20-button FreePad (28.5 KB JSON, 151 KB as a parse tree (**C**), 4.9 KB in binary form), KB, **M**:
 
-| Board | Image | Internal used, idle -> after | min | PSRAM used, idle -> after |
+| Board | Version | Internal free, before -> after | min | PSRAM used, before -> after |
 |---|---|---|---|---|
-| ESP32 + PSRAM | v0.4.1, no hooks | 164 -> 236 | **0** | 4 -> 50 |
-| | v0.4.1 + firmware hooks | 152 -> 152 | 100 | 17 -> 133 |
-| | v0.4.2 + firmware hooks | 152 -> 152 | 114 | 21 -> 138 |
-| ESP32-S3 | v0.4.1, no hooks | 230 -> 288 | **0** | 10 -> 67 |
-| | v0.4.1 + firmware hooks | 206 -> 206 | 74 -> 73 | 33 -> 149 |
-| | v0.4.2 + firmware hooks | 207 -> 207 | 87 -> 87 | 37 -> 153 |
+| ESP32 + PSRAM | v0.4.1, firmware without PSRAM hooks | 107 -> 35 | **0** | 4 -> 50 |
+| | v0.4.2 | 132 -> 132 | 114 | 21 -> 138 |
+| | v0.5.0 | 131 -> 131 | 114 | 16 -> 21 |
+| ESP32-S3 | v0.4.1, firmware without PSRAM hooks | 95 -> 37 | **0** | 10 -> 67 |
+| | v0.4.2 | 130 -> 130 | 87 | 37 -> 153 |
+| | v0.5.0 | 130 -> 130 | 87 | 32 -> 37 |
+| ESP32, no PSRAM | v0.4.3 | 109 -> 109, **fails** (generic mode) | **0** | - |
+| | v0.5.0 | 122 -> 117, OK | 94 | - |
 
-All **M**. Without the PSRAM hooks the internal heap was exhausted (`min` 0); now the description goes to PSRAM and
-the internal heap does not move.
+### Device count without PSRAM
 
-### Device count
+ESP32 4 MB, synthetic devices, every device another model, descriptions downloaded over HTTPS, MQTT off. Free / min internal heap in KB
+about 2.5 minutes after boot (**M**):
 
-**M**, free internal heap in KB:
-
-| Scenario | Board | v0.4.1, no hooks | v0.4.2 + firmware hooks |
+| Devices | v0.4.3 | v0.5.0 | Largest free block, v0.4.3 / v0.5.0 |
 |---|---|---|---|
-| 40 synthetic devices, 30 models | ESP32 + PSRAM | 459 **bytes** free (web connections reset) | 131 (7 descriptions loaded: small test file system) |
-| | ESP32-S3 | hang, abort in the library task | 136, all 40 descriptions loaded |
-| 6 devices, no PSRAM | ESP32 4 MB | – | 64, device list OK |
-| 12 devices, no PSRAM | ESP32 4 MB | 20, `/api/zigbee/devices` HTTP 500 | 29, `/api/zigbee/devices` HTTP 500; v0.4.3: 29, list OK (chunked), also with 20 devices |
-| largest description, no PSRAM | ESP32 4 MB | fails, `min` 0 | fails, `min` 0 |
+| 0 | 121 / 93-114 | 123 / 96 | 96-108 / 108 |
+| 12 | 29 / 18, then 0 | 98 / 73 | 19 / 84 |
+| 24 | - | 79 / 52 | - / 72 |
+| 31 | - | 66 / 39 | - / 58 |
+| 1 FreePad, 20 buttons | no description, `min` 0 | 111 / 93 | 92 / 96 |
+| 3 FreePads | - | 104 / 86 | - / 92 |
+| 5 FreePads | - | 96 / 79 | - / 84 |
+
+- All devices had their description (`lib: ok`), `/api/zigbee/devices` and `/api/zigbee/device` answered in every case
+  (FreePad: 31 KB, 141 exposes).
+- A web request together with a library download takes another 36-39 KB for a moment; the lowest value with 31 devices was 32 KB.
+- 31 devices filled the 704 KB file system of the 4 MB board (the web files take 480 KB); records and cached descriptions take
+  at least one 4 KB block each. On this board flash is the limit before RAM.
+
+With MQTT, Home Assistant **and** HOMEd discovery on (**M**): 12 devices 83 / 53, 1 FreePad 98 / 35, 3 FreePads 89 / 20. The HOMEd definition of
+a FreePad is one 49 KB message. With 3 FreePads only one of the three definitions was sent: the largest free block was 23 KB. Since v0.5.0
+such a definition is skipped with a log message and tried again later; Home Assistant discovery (147 messages per FreePad) was complete.
+
+### Device count with PSRAM
+
+40 synthetic devices, 30 models (**M**): v0.4.1 without PSRAM hooks 459 **bytes** free on the ESP32 and an abort on the S3; v0.4.2 131 KB and 136 KB free.
+Not repeated with v0.5.0.
 
 ## Guidance
 
 | Board | Devices | Notes |
 |---|---|---|
-| With PSRAM | up to `XZG_ZIGBEE_MAX_DEVICES` (400) | internal RAM barely grows: 40 devices / 30 models leave 131-136 KB free, the same as idle. The limit is PSRAM (about 3-4 KB per model, **C**) and the radio stack, not internal RAM |
-| Without PSRAM | about 6-10 | about 6 KB internal per device at 6-12 devices (**C**, from 103 -> 64 -> 29 KB free). At 12 devices the device list API fails. The largest descriptions cannot be parsed at all |
+| With PSRAM | up to `XZG_ZIGBEE_MAX_DEVICES` (400) | internal RAM barely grows: 40 devices / 30 models leave 131-136 KB free, the same as idle. The limit is PSRAM (about 0.6 KB per model, **C**) and the radio stack, not internal RAM |
+| Without PSRAM | about 30 (12 before v0.5.0) | about 1.8 KB per device incl. its description (**M**, 12 to 31 devices; 7.5 KB with v0.4.3). Plan fewer with MQTT discovery and several 20-button keypads |
 
 The upper bound of 64 devices without PSRAM (`XZG_ZIGBEE_MAX_DEVICES`) is a cap, not a recommendation.
 
@@ -88,23 +107,23 @@ The upper bound of 64 devices without PSRAM (`XZG_ZIGBEE_MAX_DEVICES`) is a cap,
 | Component static data (v0.4.1: 23.2 KB incl. an 8.1 KB eviction table) | 9.1 KB since v0.4.2 | fixed | **M** (linker map) |
 | Task stacks: `zb_core` 8192, `zb_lib` 6144, `zb_rx` 4096, plus about 0.8 KB for the task objects | 19 KB | fixed | **C** |
 | Event queue (32 x 40 B) + UART ring buffers (2048 + 1024) | 4.4 KB | fixed | **C** |
-| Library tables since v0.4.2: description table 48 -> 400 slots, 24 jobs, 400 pinned hashes | 3-5 KB (PSRAM first) | fixed | **C** |
+| Library tables: description table (48 slots, up to 400), 24 jobs, 32 "not found" entries; one pinned hash per device (v0.4.2: 3-5 KB) | about 1 KB (PSRAM first) | 4-12 B per device | **C** |
 | Interview state | 384 B in total | fixed | **C** |
 | Device record + endpoint / cluster lists | about 190 B + lists | per device | **C** |
 | Device `state` / `options` JSON tree | about 68 B per attribute key: 1.4-2.7 KB for 20-40 attributes | per device | **C** |
 | Diagnostic caches (bindings, reporting, attributes, neighbours), kept until reboot | 0.3-0.4 KB per entry | per device | **E** |
-| Parsed library description + its `options` | median 2.6 KB, p90 8.4 KB, max 110 KB | per **model** | **C** |
+| Library description, binary form (v0.4.3: 2.6 / 8.4 / 110 KB as a parse tree) | median 0.5 KB, p90 1.1 KB, max 4.9 KB | per **model** | **M** (library files) |
 | HA discovery | 68 B per config | per entity | **C** |
-| cJSON parse of a description (transient) | median 4.5 KB, p90 11.8 KB, max 151 KB | interview | **C** |
+| cJSON parse of a description (transient): only a library without `b1/` and external HOMEd files; checked against the free memory first | median 4.5 KB, p90 11.8 KB, max 151 KB | interview | **C** |
 | HTTPS library fetch, up to 3 requests with a new TLS session each (transient) | 35-55 KB | interview | **E** |
 | Device save, MQTT state, SSE, HA / HOMEd discovery (transient) | 1-10 KB each | interview, state change | **E** |
 | `GET /api/zigbee/devices` | 1.4 KB + one device at a time (up to v0.4.2: a tree of about 1.2 KB per device) | API call | **E** |
 
 Since v0.4.2 (component) and firmware `10d82b6`/`835f4b3` the per-device and per-model rows land in PSRAM when the
 board has one: JSON trees through the firmware's cJSON hooks, descriptions and tables through `zb_malloc`. Without
-PSRAM they are internal: 50 devices of 30 models then take about 100 KB (**E**).
+PSRAM they are internal.
 
-An interview runs the same HTTPS + parse chain as the library fetch, then the device save and the MQTT / HA / HOMEd
+An interview runs the same HTTPS chain as the library fetch, then the device save and the MQTT / HA / HOMEd
 discovery on top. The permanent growth per interview is one device record and, for a new model, one description.
 
 Task stacks always stay in internal RAM: these tasks write NVS and LittleFS.
@@ -122,6 +141,7 @@ Nothing of the component runs from IRAM. The radio-only row is a firmware build 
 | ESP32, v0.4.1, full coordinator | 142231 | 12792 | 23179 | 178202 |
 | ESP32, radio helpers only (`XZG_ZIGBEE_RADIO`) | 7971 | 1628 | 1052 | 10651 |
 
+- v0.5.0 makes the ESP32 app image 7.8 KB larger than v0.4.3 (1725792 -> 1733632 bytes).
 - The whole ESP32 app with the coordinator has 1.30 MB of code and 0.30 MB of flash data; the component is about 11 %
   of the code. Static RAM of the whole app dropped from 95.1 KB to 81.2 KB with v0.4.2.
 - There is no Kconfig switch for the handlers, the library client or MQTT / discovery: with `XZG_ZIGBEE` all of them are

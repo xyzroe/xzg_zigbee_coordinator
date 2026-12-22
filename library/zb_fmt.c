@@ -151,26 +151,31 @@ static bool js_members(js_t *s, bool (*cb)(void *ctx, const js_str_t *key, js_t 
 }
 
 // ---- root / manufacturer file ----
-typedef struct { int schema; js_str_t m; bool has_m; } root_ctx_t;
+typedef struct { int schema, blob; js_str_t m; bool has_m; } root_ctx_t;
+static int js_uint(js_t *v) // value not consumed; 0 when it is not a number
+{
+    int n = 0;
+    js_peek(v);
+    for (const char *p = v->p; p < v->e && *p >= '0' && *p <= '9' && n < 100000; p++) n = n * 10 + (*p - '0');
+    return n;
+}
 static bool root_cb(void *ctx, const js_str_t *k, js_t *v)
 {
     root_ctx_t *c = ctx;
     if (js_eq(k, "m", false) && js_peek(v) == '"') return (c->has_m = js_str(v, &c->m));
-    if (js_eq(k, "s", false))
-    {
-        js_peek(v);
-        for (const char *p = v->p; p < v->e && *p >= '0' && *p <= '9' && c->schema < 100000; p++) c->schema = c->schema * 10 + (*p - '0');
-    }
+    if (js_eq(k, "s", false)) c->schema = js_uint(v);
+    else if (js_eq(k, "b", false)) c->blob = js_uint(v);
     return js_skip(v);
 }
 
-int zb_fmt_root_find(const char *json, size_t len, uint32_t manuf_hash, int *schema, bool *found)
+int zb_fmt_root_find(const char *json, size_t len, uint32_t manuf_hash, int *schema, bool *found, int *blob)
 {
     js_t s = { json, json ? json + len : json };
     root_ctx_t c = { 0 };
     bool ok = json && len && js_members(&s, root_cb, &c);
     if (schema) *schema = ok ? c.schema : 0;
     if (found) *found = false;
+    if (blob) *blob = ok ? c.blob : 0;
     if (!ok || c.schema != ZB_LIB_SCHEMA || !c.has_m || !c.m.n || c.m.n % ZB_LIB_ROOT_HEX) return 0;
     char hs[9];
     zb_lib_hash_str(manuf_hash, hs);

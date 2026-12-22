@@ -180,13 +180,17 @@ int main(void)
     CHECK(zb_lib_manuf_hash("") == 0x811c9dc5u && zb_lib_manuf_hash("SONOFF") == zb_lib_manuf_hash("sonoff"));
     CHECK(zb_lib_manuf_hash("sonoff") == 0xad838318u && zb_lib_text_hash("", 0) == 0x811c9dc5u);
     const char *rt = "{\"s\":2,\"u\":\"x\",\"g\":\"2026-12-12T08:43:47Z\",\"f\":\"20261212\",\"c\":3,\"n\":2,\"m\":\"ad8383811c9d\"}";
-    CHECK(zb_fmt_root_find(rt, strlen(rt), zb_lib_manuf_hash("SONOFF"), &schema, &hit) == 2 && schema == 2 && hit);
-    CHECK(zb_fmt_root_find(rt, strlen(rt), zb_lib_manuf_hash(""), NULL, &hit) == 2 && hit);
-    CHECK(zb_fmt_root_find(rt, strlen(rt), zb_lib_manuf_hash("MindY"), &schema, &hit) == 2 && !hit);
-    CHECK(zb_fmt_root_find("{\"s\":3,\"m\":\"ad8383\"}", 21, 0xad838300u, &schema, &hit) == 0 && schema == 3 && !hit);
-    CHECK(zb_fmt_root_find("{\"s\":2,\"m\":\"ad838\"}", 20, 0, &schema, &hit) == 0); // not a multiple of 6
-    CHECK(zb_fmt_root_find(NULL, 0, 0, &schema, &hit) == 0 && schema == 0);
-    for (size_t i = 0; i < strlen(rt); i++) CHECK(zb_fmt_root_find(rt, i, 0, &schema, &hit) == 0); // cut anywhere: unusable
+    CHECK(zb_fmt_root_find(rt, strlen(rt), zb_lib_manuf_hash("SONOFF"), &schema, &hit, NULL) == 2 && schema == 2 && hit);
+    CHECK(zb_fmt_root_find(rt, strlen(rt), zb_lib_manuf_hash(""), NULL, &hit, NULL) == 2 && hit);
+    CHECK(zb_fmt_root_find(rt, strlen(rt), zb_lib_manuf_hash("MindY"), &schema, &hit, NULL) == 2 && !hit);
+    CHECK(zb_fmt_root_find("{\"s\":3,\"m\":\"ad8383\"}", 21, 0xad838300u, &schema, &hit, NULL) == 0 && schema == 3 && !hit);
+    CHECK(zb_fmt_root_find("{\"s\":2,\"m\":\"ad838\"}", 20, 0, &schema, &hit, NULL) == 0); // not a multiple of 6
+    int blob = 9;
+    CHECK(zb_fmt_root_find(rt, strlen(rt), 0, &schema, &hit, &blob) == 2 && blob == 0); // no "b": JSON only
+    static const char rb[] = "{\"s\":2,\"b\":1,\"m\":\"ad8383\"}";
+    CHECK(zb_fmt_root_find(rb, strlen(rb), 0, &schema, NULL, &blob) == 1 && schema == 2 && blob == 1);
+    CHECK(zb_fmt_root_find(NULL, 0, 0, &schema, &hit, NULL) == 0 && schema == 0);
+    for (size_t i = 0; i < strlen(rt); i++) CHECK(zb_fmt_root_find(rt, i, 0, &schema, &hit, NULL) == 0); // cut anywhere: unusable
     const char *mf = "{\"n\":\"SONOFF\",\"l\":{\"\":\"0000000a\",\"S60ZBTPF\":\"2b9de1ec\"}}";
     uint32_t ch = 0;
     CHECK(zb_fmt_manuf_find(mf, strlen(mf), "sonoff", "S60ZBTPF", &ch) == ZB_FMT_OK && ch == 0x2b9de1ecu);
