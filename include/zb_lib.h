@@ -72,12 +72,14 @@ int zb_fmt_hash_parse(const char *s, uint32_t *out);        // 8 hex chars -> ha
 // chain (docs/ZIGBEE_LIBRARY.md "Format"): FNV-1a32(lower(manuf)); FNV-1a32 of a file body
 uint32_t zb_lib_manuf_hash(const char *manuf);
 uint32_t zb_lib_text_hash(const char *text, size_t len);
-// index.json -> sorted array of manufacturer hash prefixes (top 4*ZB_LIB_ROOT_HEX bits), NULL unless "s" == ZB_LIB_SCHEMA
-uint32_t *zb_fmt_root_load(const char *json, size_t len, int *schema, int *count);
-bool zb_fmt_root_test(const uint32_t *sorted, int count, uint32_t manuf_hash);
+// The next two scan the text in place (no cJSON tree).
+// index.json: number of manufacturers (0 = unusable or "s" != ZB_LIB_SCHEMA); *found = its prefix list has manuf_hash
+int zb_fmt_root_find(const char *json, size_t len, uint32_t manuf_hash, int *schema, bool *found);
 // m/<hash>.json: content hash of model ("" = any model of manuf) -> OK; E_MISMATCH = not listed or other
 // manufacturer (hash collision); E_JSON
 int zb_fmt_manuf_find(const char *json, size_t len, const char *manuf, const char *model, uint32_t *desc);
+// heap a cJSON tree of this text takes on a 32-bit target (checked before a description is parsed)
+size_t zb_fmt_tree_size(const char *json, size_t len);
 
 // Parse a description (d/<hash>.json): manuf/model = the identity matched in the chain ("" = wildcard part, not
 // both), copied into the result. Error codes in *err (if non-NULL): E_SCHEMA (a file of the dropped per-model

@@ -169,19 +169,19 @@ int main(void)
     CHECK(d && d->n_bind == 1 && d->bind[0].c == 6 && (d->bad & 8));
     zb_fmt_desc_free(d);
 
-    int schema = 0, count = 0;
-    uint32_t *arr;
+    int schema = 0;
+    bool hit = false;
     // chain: root prefixes, manufacturer file, description
     CHECK(zb_lib_manuf_hash("") == 0x811c9dc5u && zb_lib_manuf_hash("SONOFF") == zb_lib_manuf_hash("sonoff"));
     CHECK(zb_lib_manuf_hash("sonoff") == 0xad838318u && zb_lib_text_hash("", 0) == 0x811c9dc5u);
     const char *rt = "{\"s\":2,\"u\":\"x\",\"g\":\"2026-12-12T08:43:47Z\",\"f\":\"20261212\",\"c\":3,\"n\":2,\"m\":\"ad8383811c9d\"}";
-    arr = zb_fmt_root_load(rt, strlen(rt), &schema, &count);
-    CHECK(arr && schema == 2 && count == 2 && arr[0] == 0x811c9d00u && arr[1] == 0xad838300u);
-    CHECK(zb_fmt_root_test(arr, count, zb_lib_manuf_hash("SONOFF")) && zb_fmt_root_test(arr, count, zb_lib_manuf_hash("")));
-    CHECK(!zb_fmt_root_test(arr, count, zb_lib_manuf_hash("MindY")) && !zb_fmt_root_test(NULL, 0, 1));
-    free(arr);
-    CHECK(zb_fmt_root_load("{\"s\":3,\"m\":\"ad8383\"}", 22, &schema, &count) == NULL && schema == 3);
-    CHECK(zb_fmt_root_load("{\"s\":2,\"m\":\"ad838\"}", 21, &schema, &count) == NULL); // not a multiple of 6
+    CHECK(zb_fmt_root_find(rt, strlen(rt), zb_lib_manuf_hash("SONOFF"), &schema, &hit) == 2 && schema == 2 && hit);
+    CHECK(zb_fmt_root_find(rt, strlen(rt), zb_lib_manuf_hash(""), NULL, &hit) == 2 && hit);
+    CHECK(zb_fmt_root_find(rt, strlen(rt), zb_lib_manuf_hash("MindY"), &schema, &hit) == 2 && !hit);
+    CHECK(zb_fmt_root_find("{\"s\":3,\"m\":\"ad8383\"}", 21, 0xad838300u, &schema, &hit) == 0 && schema == 3 && !hit);
+    CHECK(zb_fmt_root_find("{\"s\":2,\"m\":\"ad838\"}", 20, 0, &schema, &hit) == 0); // not a multiple of 6
+    CHECK(zb_fmt_root_find(NULL, 0, 0, &schema, &hit) == 0 && schema == 0);
+    for (size_t i = 0; i < strlen(rt); i++) CHECK(zb_fmt_root_find(rt, i, 0, &schema, &hit) == 0); // cut anywhere: unusable
     const char *mf = "{\"n\":\"SONOFF\",\"l\":{\"\":\"0000000a\",\"S60ZBTPF\":\"2b9de1ec\"}}";
     uint32_t ch = 0;
     CHECK(zb_fmt_manuf_find(mf, strlen(mf), "sonoff", "S60ZBTPF", &ch) == ZB_FMT_OK && ch == 0x2b9de1ecu);
@@ -189,6 +189,12 @@ int main(void)
     CHECK(zb_fmt_manuf_find(mf, strlen(mf), "SONOFF", "s60zbtpf", &ch) == ZB_FMT_E_MISMATCH);   // model is case sensitive
     CHECK(zb_fmt_manuf_find(mf, strlen(mf), "IKEA", "S60ZBTPF", &ch) == ZB_FMT_E_MISMATCH);     // hash collision guard
     CHECK(zb_fmt_manuf_find("{", 1, "SONOFF", "", &ch) == ZB_FMT_E_JSON);
+    for (size_t i = 0; i < strlen(mf); i++) CHECK(zb_fmt_manuf_find(mf, i, "SONOFF", "", &ch) == ZB_FMT_E_JSON); // cut file
+    const char *me = " { \"x\" : [1,{\"l\":\"]\"}] , \"n\" : \"A\\u00e4\\\"b\", \"l\" : { \"m\\u00d6\" : \"0000000b\" , \"q\":7, \"bad\":\"123\" } } ";
+    CHECK(zb_fmt_manuf_find(me, strlen(me), "a\xc3\xa4\"B", "m\xc3\x96", &ch) == ZB_FMT_OK && ch == 11); // escapes, white space, other members
+    CHECK(zb_fmt_manuf_find(me, strlen(me), "A\xc3\xa4\"b", "q", &ch) == ZB_FMT_E_MISMATCH && zb_fmt_manuf_find(me, strlen(me), "A\xc3\xa4\"b", "bad", &ch) == ZB_FMT_E_MISMATCH);
+    CHECK(zb_fmt_tree_size("{\"a\":[1,true,\"xy\"]}", 19) == 6u * 44 - 44 + 16 + 16); // 5 items, key "a", string "xy"
+    CHECK(zb_fmt_tree_size("", 0) == 0 && zb_fmt_tree_size("\"abc", 4) > 0);
     const char *d2 = "{\"d\":\"Plug\",\"v\":\"sonoff\",\"e\":[{\"ep\":1,\"x\":[\"switch\"]}]}";
     int e2 = 0;
     d = zb_fmt_desc_parse(d2, strlen(d2), "SONOFF", "S60ZBTPF", &e2);

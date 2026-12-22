@@ -75,82 +75,171 @@ int zb_fmt_hash_parse(const char *s, uint32_t *out)
     return ZB_FMT_OK;
 }
 
-// ---- sorted hash arrays ----
-static int cmp_u32(const void *a, const void *b)
-{
-    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
-    return x < y ? -1 : (x > y ? 1 : 0);
-}
+// ---- text scanner ----
+// index.json and m/<hash>.json are read where they are: a cJSON tree of a 7 KB manufacturer file takes 18 KB.
+typedef struct { const char *p, *e; } js_t; // unread text
+typedef struct { const char *p; size_t n; bool esc; } js_str_t; // characters between the quotes, esc = has a backslash
 
-static bool sorted_has(const uint32_t *sorted, int count, uint32_t hash)
+static char js_peek(js_t *s) // next character that is not white space, 0 = end of the text
 {
-    int lo = 0, hi = count - 1;
-    while (sorted && lo <= hi)
+    while (s->p < s->e && (*s->p == ' ' || *s->p == '\n' || *s->p == '\r' || *s->p == '\t')) s->p++;
+    return s->p < s->e ? *s->p : 0;
+}
+static bool js_ch(js_t *s, char c)
+{
+    if (js_peek(s) != c || !c) return false;
+    s->p++;
+    return true;
+}
+static bool js_str(js_t *s, js_str_t *out)
+{
+    if (!js_ch(s, '"')) return false;
+    out->p = s->p;
+    out->esc = false;
+    for (; s->p < s->e && *s->p != '"'; s->p++)
+        if (*s->p == '\\') { out->esc = true; if (++s->p >= s->e) return false; }
+    out->n = (size_t)(s->p - out->p);
+    return s->p < s->e && *s->p++ == '"';
+}
+static bool js_skip(js_t *s) // any value; brackets are counted, not matched by kind
+{
+    int depth = 0;
+    js_str_t x;
+    do
     {
-        int mid = (lo + hi) / 2;
-        if (sorted[mid] == hash) return true;
-        if (sorted[mid] < hash) lo = mid + 1; else hi = mid - 1;
-    }
-    return false;
+        char c = js_peek(s);
+        if (!c) return false;
+        if (c == '"') { if (!js_str(s, &x)) return false; }
+        else if (c == '{' || c == '[') { depth++; s->p++; }
+        else if (c == '}' || c == ']') { if (--depth < 0) return false; s->p++; }
+        else if (c == ',' || c == ':') { if (!depth) return false; s->p++; }
+        else while (s->p < s->e && !strchr(",:]} \n\r\t", *s->p)) s->p++; // number or literal
+    } while (depth);
+    return true;
 }
-
-static bool eq_ci(const char *a, const char *b);
+static bool js_eq(const js_str_t *x, const char *want, bool ci)
+{
+    char *own = NULL;
+    const char *p = x->p;
+    size_t n = x->n;
+    if (x->esc) // rare: let cJSON decode this one string
+    {
+        cJSON *j = cJSON_ParseWithLength(x->p - 1, x->n + 2);
+        own = cJSON_IsString(j) ? j->valuestring : NULL;
+        if (own) j->valuestring = NULL;
+        cJSON_Delete(j);
+        if (!own) return false;
+        p = own;
+        n = strlen(own);
+    }
+    bool eq = strlen(want) == n;
+    for (size_t i = 0; eq && i < n; i++)
+        eq = ci ? tolower((unsigned char)p[i]) == tolower((unsigned char)want[i]) : p[i] == want[i];
+    cJSON_free(own);
+    return eq;
+}
+// opens the object and calls cb(key, value) for each member; cb must consume the value. false = malformed
+static bool js_members(js_t *s, bool (*cb)(void *ctx, const js_str_t *key, js_t *val), void *ctx)
+{
+    js_str_t k;
+    if (!js_ch(s, '{')) return false;
+    if (js_ch(s, '}')) return true;
+    do
+        if (!js_str(s, &k) || !js_ch(s, ':') || !cb(ctx, &k, s)) return false;
+    while (js_ch(s, ','));
+    return js_ch(s, '}');
+}
 
 // ---- root / manufacturer file ----
-uint32_t *zb_fmt_root_load(const char *json, size_t len, int *schema, int *count)
+typedef struct { int schema; js_str_t m; bool has_m; } root_ctx_t;
+static bool root_cb(void *ctx, const js_str_t *k, js_t *v)
 {
-    if (schema) *schema = 0;
-    if (count) *count = 0;
-    if (!json || !len) return NULL;
-    cJSON *root = cJSON_ParseWithLength(json, len);
-    if (!root) return NULL;
-    const cJSON *s = cJSON_GetObjectItemCaseSensitive(root, "s"), *m = cJSON_GetObjectItemCaseSensitive(root, "m");
-    int sc = cJSON_IsNumber(s) ? s->valueint : 0;
-    if (schema) *schema = sc;
-    uint32_t *arr = NULL;
-    size_t ml = cJSON_IsString(m) ? strlen(m->valuestring) : 0;
-    int total = (int)(ml / ZB_LIB_ROOT_HEX);
-    if (sc == ZB_LIB_SCHEMA && total > 0 && ml % ZB_LIB_ROOT_HEX == 0 && (arr = zb_fmt_alloc((size_t)total * sizeof(uint32_t))))
+    root_ctx_t *c = ctx;
+    if (js_eq(k, "m", false) && js_peek(v) == '"') return (c->has_m = js_str(v, &c->m));
+    if (js_eq(k, "s", false))
     {
-        int n = 0;
-        for (int i = 0; i < total; i++)
-        {
-            char hx[9] = "00000000";
-            memcpy(hx, m->valuestring + i * ZB_LIB_ROOT_HEX, ZB_LIB_ROOT_HEX);
-            uint32_t v;
-            if (zb_fmt_hash_parse(hx, &v) == ZB_FMT_OK) arr[n++] = v;
-        }
-        qsort(arr, (size_t)n, sizeof(uint32_t), cmp_u32);
-        if (count) *count = n;
-        if (!n) { zb_fmt_free(arr); arr = NULL; }
+        js_peek(v);
+        for (const char *p = v->p; p < v->e && *p >= '0' && *p <= '9' && c->schema < 100000; p++) c->schema = c->schema * 10 + (*p - '0');
     }
-    cJSON_Delete(root);
-    return arr;
+    return js_skip(v);
 }
 
-bool zb_fmt_root_test(const uint32_t *sorted, int count, uint32_t manuf_hash)
+int zb_fmt_root_find(const char *json, size_t len, uint32_t manuf_hash, int *schema, bool *found)
 {
-    uint32_t key = (manuf_hash >> (32 - 4 * ZB_LIB_ROOT_HEX)) << (32 - 4 * ZB_LIB_ROOT_HEX);
-    return sorted_has(sorted, count, key);
+    js_t s = { json, json ? json + len : json };
+    root_ctx_t c = { 0 };
+    bool ok = json && len && js_members(&s, root_cb, &c);
+    if (schema) *schema = ok ? c.schema : 0;
+    if (found) *found = false;
+    if (!ok || c.schema != ZB_LIB_SCHEMA || !c.has_m || !c.m.n || c.m.n % ZB_LIB_ROOT_HEX) return 0;
+    char hs[9];
+    zb_lib_hash_str(manuf_hash, hs);
+    for (size_t i = 0; found && !*found && i < c.m.n; i += ZB_LIB_ROOT_HEX) *found = !memcmp(c.m.p + i, hs, ZB_LIB_ROOT_HEX);
+    return (int)(c.m.n / ZB_LIB_ROOT_HEX);
+}
+
+typedef struct { const char *manuf, *model; bool has_n, has_l, same, hit; uint32_t hash; } manuf_ctx_t;
+static bool model_cb(void *ctx, const js_str_t *k, js_t *v)
+{
+    manuf_ctx_t *c = ctx;
+    js_str_t x;
+    if (c->hit || !js_eq(k, c->model, false) || js_peek(v) != '"') return js_skip(v);
+    if (!js_str(v, &x)) return false;
+    char hs[9] = "";
+    if (x.n == 8) memcpy(hs, x.p, 8);
+    c->hit = zb_fmt_hash_parse(hs, &c->hash) == ZB_FMT_OK;
+    return true;
+}
+static bool manuf_cb(void *ctx, const js_str_t *k, js_t *v)
+{
+    manuf_ctx_t *c = ctx;
+    js_str_t x;
+    if (js_eq(k, "n", false) && js_peek(v) == '"')
+    {
+        if (!js_str(v, &x)) return false;
+        c->has_n = true;
+        c->same = js_eq(&x, c->manuf, true);
+        return true;
+    }
+    if (js_eq(k, "l", false) && js_peek(v) == '{') return (c->has_l = js_members(v, model_cb, c));
+    return js_skip(v);
 }
 
 int zb_fmt_manuf_find(const char *json, size_t len, const char *manuf, const char *model, uint32_t *desc)
 {
-    cJSON *root = json && len ? cJSON_ParseWithLength(json, len) : NULL;
-    if (!root) return ZB_FMT_E_JSON;
-    const cJSON *n = cJSON_GetObjectItemCaseSensitive(root, "n"), *l = cJSON_GetObjectItemCaseSensitive(root, "l");
-    int r = ZB_FMT_E_JSON;
-    if (cJSON_IsString(n) && cJSON_IsObject(l))
+    js_t s = { json, json ? json + len : json };
+    manuf_ctx_t c = { .manuf = manuf ? manuf : "", .model = model ? model : "" };
+    if (!json || !len || !js_members(&s, manuf_cb, &c) || !c.has_n || !c.has_l) return ZB_FMT_E_JSON;
+    if (!c.same || !c.hit) return ZB_FMT_E_MISMATCH; // not the same name: manufacturer hash collision
+    *desc = c.hash;
+    return ZB_FMT_OK;
+}
+
+// ---- memory of a cJSON tree ----
+// 32-bit target: 40 bytes per item + its strings, 4 bytes of heap overhead per block, blocks of 4 bytes, at least 12
+#define JS_BLOCK(n) ((((n) + 3u) & ~(size_t)3u) < 12 ? 16u : (((n) + 3u) & ~(size_t)3u) + 4u)
+size_t zb_fmt_tree_size(const char *json, size_t len)
+{
+    size_t sum = 0;
+    for (size_t i = 0; json && i < len; i++)
     {
-        r = ZB_FMT_E_MISMATCH;
-        if (eq_ci(n->valuestring, manuf)) // else: manufacturer hash collision
+        char c = json[i];
+        if (c == '"')
         {
-            const cJSON *it = cJSON_GetObjectItemCaseSensitive(l, model ? model : "");
-            r = cJSON_IsString(it) && zb_fmt_hash_parse(it->valuestring, desc) == ZB_FMT_OK ? ZB_FMT_OK : ZB_FMT_E_MISMATCH;
+            size_t a = ++i;
+            for (; i < len && json[i] != '"'; i++) if (json[i] == '\\') i++;
+            sum += JS_BLOCK((i < len ? i : len) - a + 1);
+            for (a = i + 1; a < len && (json[a] == ' ' || json[a] == '\n' || json[a] == '\r' || json[a] == '\t'); a++) {}
+            if (a >= len || json[a] != ':') sum += JS_BLOCK(40); // a value, not a key
+        }
+        else if (c == '{' || c == '[') sum += JS_BLOCK(40);
+        else if (c == '-' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'))
+        {
+            sum += JS_BLOCK(40);
+            while (i + 1 < len && !strchr(",:]}[{\" \n\r\t", json[i + 1])) i++;
         }
     }
-    cJSON_Delete(root);
-    return r;
+    return sum;
 }
 
 // ---- description ----
@@ -161,18 +250,6 @@ static void copy_str(char *dst, size_t cap, const char *src)
     if (n >= cap) n = cap - 1;
     memcpy(dst, src, n);
     dst[n] = 0;
-}
-
-static bool eq_ci(const char *a, const char *b)
-{
-    if (!a) a = "";
-    if (!b) b = "";
-    while (*a && *b)
-    {
-        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
-        a++, b++;
-    }
-    return *a == *b;
 }
 
 // 1-item pseudo array around one scalar (no allocation, never deleted)

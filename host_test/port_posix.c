@@ -85,6 +85,8 @@ void zb_task_exit(void) { pthread_exit(NULL); }
 void *zb_malloc(size_t n) { return malloc(n); }
 void *zb_calloc(size_t n, size_t s) { return calloc(n, s); }
 void zb_free(void *p) { free(p); }
+size_t zb_host_heap = SIZE_MAX / 2; // free heap a test pretends
+bool zb_heap_room(size_t n) { return zb_host_heap >= n + ZB_HEAP_RESERVE; }
 bool zb_kv_get(const char *key, void *buf, size_t len)
 {
     char p[300]; snprintf(p, sizeof(p), "%s/%s.kv", s_root, key);

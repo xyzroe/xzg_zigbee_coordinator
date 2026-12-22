@@ -4,7 +4,7 @@
 #include "cJSON.h"
 // Data model, see docs/ZIGBEE_INTERFACES.md §2
 typedef enum { ZB_IV_NEW, ZB_IV_NODE_DESC, ZB_IV_ACTIVE_EP, ZB_IV_SIMPLE_DESC, ZB_IV_BASIC, ZB_IV_LIBRARY, ZB_IV_BIND_REPORT, ZB_IV_DONE, ZB_IV_FAILED } zb_interview_state_t;
-typedef enum { ZB_LIB_NONE, ZB_LIB_PENDING, ZB_LIB_OK, ZB_LIB_MISSING, ZB_LIB_GENERIC } zb_lib_state_t;
+typedef enum { ZB_LIB_NONE, ZB_LIB_PENDING, ZB_LIB_OK, ZB_LIB_MISSING, ZB_LIB_GENERIC, ZB_LIB_NOMEM /* generic, not enough memory for the description */ } zb_lib_state_t;
 // grp: Zigbee groups of the endpoint (homed Endpoint::groups()), see zb_groups.h
 typedef struct { uint8_t ep; uint16_t profile, device_id; uint8_t n_in, n_out; uint16_t *in, *out; uint8_t n_grp; uint16_t *grp; uint32_t poll_ms; /* last homed poll (runtime) */ } zb_endpoint_t;
 struct zb_desc;

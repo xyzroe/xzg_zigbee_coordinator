@@ -892,6 +892,9 @@ void zb_disc_publish(const zb_device_t *d)
     }
     zb_expose_list(d, set_cb, &c);
     c.set[c.len] = 0; // end of the list (an empty string)
+    char *fit = realloc(c.set, (size_t)c.len + 1); // sized for the longest names: give the rest back
+    if (fit)
+        c.set = fit;
     if (old)
     {
         // entities that are gone (library change): clear their topics before the new ones

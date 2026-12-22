@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include "zb_lib.h"
 #include "zb_port.h"
+extern size_t zb_host_heap; // port_posix.c
 static int done_n; static esp_err_t last; static char text[80];
 static void on_done(uint32_t h, esp_err_t r, const zb_desc_t *d, void *c)
 {
@@ -112,6 +113,9 @@ int main(int argc, char **argv)
         zb_lib_status(&st);
         if (st.cached < MANY) { printf("FAIL cached %u of %d\n", st.cached, MANY); fail++; }
         remove(f1);
+        zb_host_heap = 30000; // a description whose JSON tree does not fit is refused before parsing (ZB_HEAP_RESERVE)
+        req("Slacky-DIY", "FreePad-20K-SlD", ESP_ERR_NO_MEM);
+        zb_host_heap = (size_t)1 << 30;
         printf("  external: missing -> found, priority over ddb, removed -> ddb, 0 requests\n");
     }
     // cold: + d of the full filesystem check; root, m/sonoff, d, m/"" (group), d, m/tuya, d (LUMI: group file and description cached already)

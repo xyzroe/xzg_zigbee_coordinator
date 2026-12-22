@@ -104,7 +104,7 @@ static void lib_done(uint32_t hash, esp_err_t res, const zb_desc_t *d, void *ctx
     (void)ctx;
     s_lib_last[s_lib_last_i++ % 8].hash = hash;
     s_lib_last[(s_lib_last_i - 1) % 8].res = res;
-    uint16_t r = res == ESP_OK ? 1 : res == ESP_ERR_NOT_FOUND ? 2 : (res == ESP_ERR_INVALID_STATE || res == ESP_ERR_NOT_SUPPORTED || res == ESP_ERR_INVALID_RESPONSE) ? 3 : 0;
+    uint16_t r = res == ESP_OK ? 1 : res == ESP_ERR_NOT_FOUND ? 2 : (res == ESP_ERR_INVALID_STATE || res == ESP_ERR_NOT_SUPPORTED || res == ESP_ERR_INVALID_RESPONSE) ? 3 : res == ESP_ERR_NO_MEM ? 4 : 0;
     uint8_t b[4] = {hash, hash >> 8, hash >> 16, hash >> 24};
     zb_cmd_post(ZB_CMD_LIB_DONE, 0, r, b, 4);
 }
@@ -134,7 +134,7 @@ cJSON *zb_glue_lib_lookup(const char *manuf, const char *model)
             if (s_lib_last[i].hash == h)
                 last = s_lib_last[i].res;
         if (last != ESP_OK) { // answered: report once, the next call asks again
-            cJSON_AddStringToObject(j, "state", last == ESP_ERR_NOT_FOUND ? "missing" : esp_err_to_name(last));
+            cJSON_AddStringToObject(j, "state", last == ESP_ERR_NOT_FOUND ? "missing" : last == ESP_ERR_NO_MEM ? "nomem" : esp_err_to_name(last));
             for (int i = 0; i < 8; i++)
                 if (s_lib_last[i].hash == h)
                     s_lib_last[i].hash = 0;
@@ -473,7 +473,7 @@ void zb_hook_aps_rx(zb_device_t *d, const zb_evt_t *e)
 {
     if (e->profile != 0x0104 && e->profile != 0xC05E)
         return;
-    if (!d->bound && (d->lib_state == ZB_LIB_OK || d->lib_state == ZB_LIB_GENERIC || d->lib_state == ZB_LIB_MISSING) && d->interview == ZB_IV_DONE) {
+    if (!d->bound && (d->lib_state == ZB_LIB_OK || d->lib_state == ZB_LIB_GENERIC || d->lib_state == ZB_LIB_MISSING || d->lib_state == ZB_LIB_NOMEM) && d->interview == ZB_IV_DONE) {
         d->bound = true; // first message after boot/library: (re)apply bindings + reporting
         bind_report(d);
     }
