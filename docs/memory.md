@@ -21,7 +21,7 @@ Every number is tagged:
 | Full coordinator, no PSRAM | `XZG_ZIGBEE` | ESP32 4 MB (`sdkconfig.defaults.zb4mb`: one 3.1 MB app slot, the 1.56 MB OTA slots are too small) | everything in internal RAM: a few devices, small models only |
 
 One ESP32 image runs on boards with and without PSRAM (`SPIRAM_IGNORE_NOTFOUND=y`): every allocation prefers
-PSRAM and falls back to internal RAM (see [PSRAM fallback](#psram-fallback)).
+PSRAM and falls back to internal RAM.
 
 Zigbee together with Wi-Fi or the BLE proxy needs a PSRAM board; a board without PSRAM is Ethernet-only coordinator.
 
@@ -129,62 +129,3 @@ Nothing of the component runs from IRAM. The radio-only row is a firmware build 
   linked and only the host hooks decide whether they run. The radio helpers are the only smaller build.
 - Flash partitions: ESP32 4 MB without PSRAM needs `sdkconfig.defaults.zb4mb` (`partitions_4mb_zb.csv`), 8 MB flash with
   PSRAM uses `sdkconfig.defaults.zb8mb` (`partitions_8mb_esp32_zb.csv`).
-
-## PSRAM fallback
-
-| Allocation | Where it goes | Code |
-|---|---|---|
-| Device records, description table, library file buffers, event payloads, parsed descriptions | PSRAM, else internal | `zb_malloc` / `zb_calloc`: `heap_caps_malloc(n, MALLOC_CAP_SPIRAM)`, then `malloc()` (`core/zb_port_esp.c`) |
-| cJSON trees and printed JSON (state, options, API, discovery) | PSRAM, else internal | firmware: `cJSON_InitHooks()` as the first call of `app_main()`, `heap_caps_malloc_prefer(SPIRAM, INTERNAL)`; `free_fn = free` |
-| any other `malloc()` >= 1 KB | PSRAM, else internal | firmware: `SPIRAM_MALLOC_ALWAYSINTERNAL=1024` |
-| mbedTLS | `malloc()`, so >= 1 KB goes to PSRAM | firmware: `MBEDTLS_DEFAULT_MEM_ALLOC` |
-| NimBLE host, mDNS (ESP32-S3 image only) | PSRAM, no fallback | `BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL`, `MDNS_MEMORY_ALLOC_SPIRAM` in `sdkconfig.defaults.esp32s3` |
-
-Rules:
-
-- Never allocate with `MALLOC_CAP_SPIRAM` alone when the result is dereferenced without a NULL check, and never use
-  `MALLOC_CAP_EXTERNAL`-only pools in code that must run without PSRAM (`MBEDTLS_EXTERNAL_MEM_ALLOC` has no fallback).
-- The component must not install the cJSON hooks itself: they are global to the process and the firmware is the bigger
-  cJSON user. A firmware that skips them still works, but every JSON tree stays internal (the v0.4.1 rows above).
-- DMA buffers need `MALLOC_CAP_DMA`; they are never placed in PSRAM by the component.
-
-## Tuning knobs
-
-| Knob | Default | Effect |
-|---|---|---|
-| `CONFIG_XZG_ZIGBEE_MAX_DEVICES` | 400 with PSRAM, else 64 | upper bound of the `max_devices` setting; the pointer table always has 400 entries (1.6 KB) |
-| `max_devices` in `xzg_zigbee_config_t` (`zbMaxDev` in the firmware) | 150 | devices above the limit do not join |
-| `CONFIG_XZG_ZIGBEE_QUEUE_LEN` | 32 | core event queue, 40 B per entry |
-| `ZB_LIB_RAM_MAX` / `ZB_LIB_KEEP_MAX` (`include/zb_lib.h`) | 48 / 400 | parsed descriptions kept in RAM; the table doubles when all slots are in use, up to 400 |
-| `ZB_LIB_JOBS_MAX` (`include/zb_lib.h`) | 24 | pending library requests |
-| Task stacks (`src/zb_core.c`, `library/libclient.c`, `adapter/*.c`) | 8192 / 6144 / 4096 | lower only after checking `uxTaskGetStackHighWaterMark()` |
-| Firmware: BLE proxy, MQTT + HA / HOMEd discovery | per settings | each costs internal RAM when on (BLE host 25-35 KB, **E**) |
-| Firmware: `SPIRAM_MALLOC_ALWAYSINTERNAL` | 1024 | 4096 keeps every small allocation internal |
-
-## Measure it yourself
-
-Read the heap from the device (values in whole KB, internal RAM is the scarce one):
-
-```sh
-curl 'http://<ip>/api?action=1&param=root'
-# espHeapSize, espHeapUsed, espHeapMin (lowest since boot), espHeapBlock (largest free block),
-# espPsramHeapSize, espPsramHeapUsed, espPsramHeapMin
-```
-
-`espHeapMin` is the minimum since boot, so **reboot before every scenario** and compare the values after the same idle
-time. Useful scenarios:
-
-1. Idle: 5 minutes after boot, no browser open.
-2. Largest description: `GET /api/zigbee/lib?manuf=..&model=..` with an uncached model (it runs the same chain as an
-   interview and writes the cache).
-3. Per device / per model: pair or re-interview devices one by one and read `espHeapUsed` and `espPsramHeapUsed` after each.
-4. Scale: copy synthetic records into `<fs root>/zb/dev/`, reboot, wait for the library, load `/api/zigbee/devices`.
-
-Flash and static RAM of a build:
-
-```sh
-idf.py size-components   # per archive: libxyzroe__xzg_zigbee_coordinator.a
-```
-
-Sources: test bench measurements of 2026-12-22 in the XZG firmware repository (`docs/TESTBENCH.md`,
-`docs/HEAP_ANALYSIS.md`), linker maps of the same builds.
