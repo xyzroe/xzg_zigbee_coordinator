@@ -82,7 +82,16 @@ esp_err_t zb_core_send_group(uint16_t group, uint8_t src_ep, uint16_t cluster, c
     return c.a->send_aps(&tx);
 }
 
-esp_err_t zb_core_save(const zb_device_t *d) { return zb_devdb_save(d); }
+esp_err_t zb_core_save(const zb_device_t *cd)
+{
+    zb_device_t *d = (zb_device_t *)cd;
+    esp_err_t e = zb_devdb_save(d);
+    if (e != ESP_OK) { // filesystem full, no memory: again with the periodic state save
+        d->st_dirty = true;
+        d->st_saved_ms = zb_ms();
+    }
+    return e;
+}
 
 void zb_core_notify(const zb_device_t *d, const char *event)
 {
@@ -212,6 +221,8 @@ cJSON *xzg_zigbee_status_json(void)
     cJSON_AddNumberToObject(j, "devices", zb_dev_count());
     cJSON_AddNumberToObject(j, "maxDevices", c.cfg.max_devices);
     cJSON_AddNumberToObject(j, "rxDrop", c.rx_drop);
+    static const char *const fs[] = {"ok", "noCache", "full"};
+    cJSON_AddStringToObject(j, "storage", fs[zb_fs_state()]);
     cJSON_AddNumberToObject(j, "uptime", c.started ? (zb_ms() - c.started) / 1000 : 0);
     if (c.a) // transport stats of the coordinator link (own TCP/UART counters, independent of the UART bridge)
     {
@@ -272,7 +283,7 @@ static void on_annce(const zb_evt_t *e)
         if (d->interview == ZB_IV_NEW || d->interview == ZB_IV_FAILED || e->status != 0xFF)
             zb_iv_start(d);
     } else if (nwk_changed)
-        zb_devdb_save(d);
+        zb_core_save(d);
 }
 
 static void on_leave(const zb_evt_t *e)
@@ -348,7 +359,7 @@ static void on_cmd(const zb_evt_t *e)
     case ZB_CMD_RENAME:
         if (d && e->data) {
             snprintf(d->name, sizeof(d->name), "%s", (const char *)e->data);
-            zb_devdb_save(d);
+            zb_core_save(d);
             zb_core_notify(d, "updated");
         }
         break;

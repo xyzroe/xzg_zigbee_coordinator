@@ -80,13 +80,23 @@ about 2.5 minutes after boot (**M**):
   (FreePad: 31 KB, 141 exposes).
 - A web request together with a library download takes another 36-39 KB for a moment; the lowest value with 31 devices was 32 KB.
 - 31 devices filled the 704 KB file system of the 4 MB board (the web files take 480 KB); records and cached descriptions take
-  at least one 4 KB block each. On this board flash is the limit before RAM.
+  at least one 4 KB block each. On this board flash is the limit before RAM. Since v0.5.1
+  `storage` in `/api/zigbee/status` tells when descriptions (`noCache`) or device records (`full`) are no longer saved.
 
-With MQTT, Home Assistant **and** HOMEd discovery on (**M**): 12 devices 83 / 53, 1 FreePad 98 / 35, 3 FreePads 89 / 20. The HOMEd definition of
-a FreePad is one 49 KB message. With 3 FreePads none or one of the
-three definitions was sent (two runs, 3 and 7 minutes): 90 KB were free, but the largest block was only 23-27 KB. Such a definition is skipped with a log
-message and tried again after 1, 2, 4 .. 32 minutes, which does not help while the memory stays fragmented. Without PSRAM do not count on HOMEd discovery
-for more than one such keypad; Home Assistant discovery (147 messages per FreePad) was complete.
+With MQTT, Home Assistant **and** HOMEd discovery on (**M**, firmware `9b9563f`; free / min about 3.5 minutes after boot):
+
+| Devices | v0.5.0 | HOMEd definitions sent | v0.5.1 | HOMEd definitions sent |
+|---|---|---|---|---|
+| 1 FreePad, 20 buttons | 104 / 40 | 1 of 1 | 104 / 65 | 1 of 1 |
+| 3 FreePads | 95 / 11 | **1 of 3** | 95 / 11 | 3 of 3 |
+| 5 FreePads | 86 / 20 | **1 of 5** | 87 / 16 | 5 of 5 |
+
+- 12 devices of different models: 83 / 53 (v0.5.0, firmware `c488c13`).
+- The HOMEd definition of a FreePad is one 49 KB message, the largest free block with 3 or more of them is 23-28 KB. Since v0.5.1 definitions over
+  4 KB are generated while they are sent (1 KB buffer), when the host has `zb_mqtt_io_t.pub_gen`; otherwise a definition that does not
+  fit is skipped with a log message and tried again after 1, 2, 4 .. 32 minutes. The published bytes are the same.
+- The low minimum with 3 and 5 FreePads (11-20 KB) comes from another step after the connect, not from the HOMEd definitions: it is the same
+  in both versions. More than 3-5 such keypads with both discoveries on are not recommended without PSRAM.
 
 ### Device count with PSRAM
 

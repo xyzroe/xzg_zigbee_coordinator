@@ -659,7 +659,7 @@ static void set_options(const cJSON *j)
     }
     ZB_LOGI(TAG, "%s: options updated", d->name);
     zb_trace_ev("%s %04x options updated", d->name, d->nwk);
-    zb_devdb_save(d);
+    zb_core_save(d);
     zb_handlers_reset_forget(d->ieee); // new timeouts apply from now on
     zb_handlers_reset_restore(d);
     zb_core_notify(d, "updated");

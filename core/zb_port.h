@@ -43,6 +43,9 @@ void zb_port_set_root(const char *r);
 #define ZB_FS_RESERVE_DB (16 * 1024)
 #define ZB_FS_RESERVE_CACHE (48 * 1024)
 void zb_port_set_fs_free(size_t (*fn)(void));
+#define ZB_FS_MARGIN (8 * 1024)
+enum { ZB_FS_OK, ZB_FS_NO_CACHE, ZB_FS_FULL }; // descriptions are not cached / device records and groups are not saved
+int zb_fs_state(void);                      // after a refused write, until there is space again
 bool zb_fs_room(size_t len, size_t reserve); // len more bytes leave the reserve free; true when the host gave no fs_free
 
 void zb_log(char lvl, const char *tag, const char *fmt, ...) __attribute__((format(printf, 3, 4)));

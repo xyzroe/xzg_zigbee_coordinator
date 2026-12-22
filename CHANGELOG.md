@@ -5,6 +5,12 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-22
+
+- HOMEd definitions over 4 KB are generated while they are sent, when the host provides the new optional `zb_mqtt_io_t.pub_gen`: 1 KB of buffer instead of one block of the size of the definition (49 KB for a 20-button keypad). Several such keypads work without PSRAM; the published bytes are the same.
+- `GET /api/zigbee/status` (and the MQTT status) has `storage`: `ok`, `noCache` or `full` when the filesystem has no room for descriptions / device records.
+- Fix: a device record that could not be saved (filesystem full, no memory) is saved again later instead of being lost at the next restart.
+
 ## [0.5.0] - 2026-12-22
 
 - The library publishes every description in binary form too (`b1/<hash>.xzd`, `"b":1` in `index.json`); the client loads it as it is, without a JSON tree: loading the largest description needs 5 KB instead of 185 KB, so it works on boards without PSRAM. A library without `b1/` still works (JSON, converted on the device). Firmware up to v0.4.3 keeps using the JSON files.

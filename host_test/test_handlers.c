@@ -586,7 +586,7 @@ static cJSON *m_status(void) { return cJSON_Parse("{\"state\":\"up\",\"adapter\"
 
 static void test_mqtt(void)
 {
-    static const zb_mqtt_io_t io = { m_pub, m_sub, m_base, m_now };
+    static const zb_mqtt_io_t io = { m_pub, m_sub, m_base, m_now, NULL };
     static const zb_mqtt_core_t core = { m_find, m_set, m_cmd, m_status };
     zb_mqtt_set_io(&io);
     zb_mqtt_set_core(&core);

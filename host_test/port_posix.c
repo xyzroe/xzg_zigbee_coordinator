@@ -19,7 +19,26 @@ void zb_port_set_root(const char *r) { snprintf(s_root, sizeof(s_root), "%s", r)
 const char *zb_fs_root(void) { return s_root; }
 static size_t (*s_fs_free)(void);
 void zb_port_set_fs_free(size_t (*fn)(void)) { s_fs_free = fn; }
-bool zb_fs_room(size_t len, size_t reserve) { return !s_fs_free || s_fs_free() >= len + reserve; }
+static volatile uint8_t s_fs_full;
+static uint32_t s_fs_check;
+bool zb_fs_room(size_t len, size_t reserve)
+{
+    size_t f = s_fs_free ? s_fs_free() : SIZE_MAX;
+    if (f - len >= ZB_FS_RESERVE_CACHE && f >= len) s_fs_full = ZB_FS_OK;
+    if (f >= len && f - len >= reserve) return true;
+    s_fs_full = f < ZB_FS_RESERVE_DB + ZB_FS_MARGIN || reserve <= ZB_FS_RESERVE_DB ? ZB_FS_FULL : ZB_FS_NO_CACHE;
+    return false;
+}
+int zb_fs_state(void) // refused writes set it; space freed since then is noticed here, checked at most once per 10 s
+{
+    if (s_fs_full && zb_ms() - s_fs_check > 10000)
+    {
+        s_fs_check = zb_ms();
+        size_t f = s_fs_free ? s_fs_free() : SIZE_MAX;
+        s_fs_full = f >= ZB_FS_RESERVE_CACHE + ZB_FS_MARGIN ? ZB_FS_OK : f >= ZB_FS_RESERVE_DB + ZB_FS_MARGIN ? ZB_FS_NO_CACHE : ZB_FS_FULL;
+    }
+    return s_fs_full;
+}
 
 uint32_t zb_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
 uint32_t zb_unix(void) { return (uint32_t)time(NULL); }
