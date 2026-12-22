@@ -75,6 +75,9 @@ bool zb_kv_set(const char *key, const void *buf, size_t len)
 static const char *s_root = "/zigbee";
 void zb_port_set_root(const char *r) { s_root = r ? r : "/zigbee"; } // r must stay valid (string literal / static)
 const char *zb_fs_root(void) { return s_root; }
+static size_t (*s_fs_free)(void);
+void zb_port_set_fs_free(size_t (*fn)(void)) { s_fs_free = fn; }
+bool zb_fs_room(size_t len, size_t reserve) { return !s_fs_free || s_fs_free() >= len + reserve; }
 
 void zb_log(char lvl, const char *tag, const char *fmt, ...)
 {

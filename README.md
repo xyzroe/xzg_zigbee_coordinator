@@ -59,7 +59,7 @@ Use the component as a git dependency in the `idf_component.yml` of your main co
 dependencies:
   xyzroe/xzg_zigbee_coordinator:
     git: https://github.com/xyzroe/xzg_zigbee_coordinator.git
-    version: v0.4.2   # tag, branch or commit
+    version: v0.4.3   # tag, branch or commit
 ```
 
 Enable it with `CONFIG_XZG_ZIGBEE=y` (the component compiles nothing otherwise), then start it.
@@ -81,6 +81,7 @@ xzg_zigbee_config_t cfg = {
     .lib_url = NULL,            // device library base URL; NULL = generic devices only
     .max_devices = 64,
     .fs_root = "/zigbee",       // a mounted filesystem for the device DB and library cache
+    .fs_free = my_fs_free,      // optional: its free bytes (esp_littlefs_info() ...), so that it is never filled up
 };
 ESP_ERROR_CHECK(xzg_zigbee_start(&cfg));
 ```

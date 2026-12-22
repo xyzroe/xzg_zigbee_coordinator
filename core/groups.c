@@ -85,11 +85,17 @@ static void save(void)
     char p[96], t[100];
     snprintf(p, sizeof(p), "%s/groups.json", zb_fs_root());
     snprintf(t, sizeof(t), "%s.tmp", p);
-    FILE *f = fopen(t, "w");
     size_t len = strlen(txt), w = 0;
+    if (!zb_fs_room(len, ZB_FS_RESERVE_DB)) {
+        ZB_LOGE(TAG, "%s not saved: filesystem full", p);
+        cJSON_free(txt);
+        return;
+    }
+    FILE *f = fopen(t, "w");
     if (f) {
         w = fwrite(txt, 1, len, f);
-        fclose(f);
+        if (fclose(f)) // the last buffer is written here
+            w = 0;
     }
     cJSON_free(txt);
     if (!f || w != len) {
@@ -1011,6 +1017,8 @@ cJSON *zb_group_dev_json(const zb_device_t *g)
 
 cJSON *zb_group_json(uint16_t id)
 {
+    if (!zb_core_ready())
+        return NULL;
     zb_core_lock();
     group_t *g = find(id);
     cJSON *o = g ? zb_group_dev_json(g->dev) : NULL;
@@ -1020,6 +1028,8 @@ cJSON *zb_group_json(uint16_t id)
 
 cJSON *zb_groups_json(void)
 {
+    if (!zb_core_ready())
+        return NULL;
     cJSON *a = cJSON_CreateArray();
     zb_core_lock();
     for (int i = 0; i < s_n && a; i++)

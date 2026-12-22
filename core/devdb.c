@@ -357,11 +357,17 @@ esp_err_t zb_devdb_save(const zb_device_t *d)
     cJSON_Delete(j);
     if (!txt)
         return ESP_ERR_NO_MEM;
-    FILE *f = fopen(t, "w");
     size_t len = strlen(txt), w = 0;
+    if (!zb_fs_room(len, ZB_FS_RESERVE_DB)) { // the previous record stays
+        ZB_LOGE(TAG, "%s not saved: filesystem full", p);
+        cJSON_free(txt);
+        return ESP_ERR_NO_MEM;
+    }
+    FILE *f = fopen(t, "w");
     if (f) {
         w = fwrite(txt, 1, len, f);
-        fclose(f);
+        if (fclose(f)) // the last buffer is written here
+            w = 0;
     }
     cJSON_free(txt);
     if (!f || w != len) {

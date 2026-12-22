@@ -426,6 +426,8 @@ static cJSON *dup_or(cJSON *o, const char *k, bool arr)
 
 cJSON *zb_diag_device_json(uint64_t ieee)
 {
+    if (!zb_core_ready())
+        return NULL;
     char key[17], tk[32];
     zb_ieee_str(ieee, key);
     zb_core_lock();
@@ -474,6 +476,8 @@ cJSON *zb_diag_device_json(uint64_t ieee)
 
 cJSON *zb_diag_map_json(void)
 {
+    if (!zb_core_ready())
+        return NULL;
     zb_core_lock();
     cJSON *j = cJSON_CreateObject();
     cJSON *t = D.ts ? cJSON_GetObjectItem(D.ts, "map") : NULL;

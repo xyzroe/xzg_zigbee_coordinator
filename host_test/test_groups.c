@@ -14,6 +14,7 @@
 #include "disc_homed.h"
 #include "zb_mqtt.h"
 #include "zb_handlers.h"
+#include <sys/stat.h>
 #include "zb_port.h"
 #include "zb_power.h"
 void zb_port_set_root(const char *r); // port_posix.c
@@ -69,6 +70,7 @@ static int s_set_ep;
 static char s_set_json[96];
 
 uint8_t zb_core_tsn(void) { return ++s_tsn; }
+bool zb_core_ready(void) { return true; }
 void zb_core_lock(void) { pthread_mutex_lock(&s_lock); }
 void zb_core_unlock(void) { pthread_mutex_unlock(&s_lock); }
 esp_err_t zb_core_save(const zb_device_t *d) { return zb_devdb_save(d); }
@@ -282,6 +284,9 @@ static void ha_cb(const zb_device_t *d, const zb_expose_t *x, void *arg)
     }
 }
 
+static size_t s_free;
+static size_t t_free(void) { return s_free; }
+
 int main(int argc, char **argv)
 {
     dump = argc > 1 && !strcmp(argv[1], "--dump");
@@ -305,6 +310,17 @@ int main(int argc, char **argv)
     zb_device_t *a = add_dev(ia, in_a, 4), *b = add_dev(ib, in_b, 3);
     a->lqi = 80;
     b->lqi = 60;
+    // filesystem full: the record is refused, the old one stays and no .tmp is left behind
+    struct stat sb;
+    char pt[104];
+    snprintf(pt, sizeof(pt), "%s.tmp", pd);
+    CHECK(zb_devdb_save(b) == ESP_OK && !stat(pd, &sb));
+    zb_port_set_fs_free(t_free);
+    s_free = ZB_FS_RESERVE_DB;
+    CHECK(zb_devdb_save(b) != ESP_OK && !stat(pd, &sb) && stat(pt, &sb));
+    s_free = ZB_FS_RESERVE_DB + 4096;
+    CHECK(zb_devdb_save(b) == ESP_OK && !stat(pd, &sb));
+    zb_port_set_fs_free(NULL);
     zb_groups_init();
     pthread_t tt;
     pthread_create(&tt, NULL, tick_thread, NULL);

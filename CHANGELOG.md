@@ -5,6 +5,13 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-22
+
+- Fix: opening `/api/zigbee/devices` (or another endpoint that reads the core) before `xzg_zigbee_start()` has finished crashed on a missing lock; these endpoints answer 503 `notReady` until then (`zb_core_ready()`), `/api/zigbee/status` works all the time.
+- Fix: with the coordinator off, a refused request (409 `disabled`) was still executed after the answer, with the same crash; `DELETE /api/zigbee/groups` answered 503 although it removed the group.
+- `GET /api/zigbee/devices` is sent device by device (chunked) instead of building the whole document in RAM: no HTTP 500 on boards without PSRAM with a dozen devices.
+- New optional `xzg_zigbee_config_t.fs_free` (free bytes of the filesystem): the library cache stops at 48 KB free (after evicting its oldest files), device records and groups at 16 KB, with a log message; LittleFS can assert when it runs out of blocks.
+- Fix: a failed `fclose()` counts as a failed write of a device record or the group list; a library file that could not be cached no longer gets a new ETag.
 - Docs: memory usage of the component (internal RAM, PSRAM, flash) with measurements and guidance: [docs/memory.md](docs/memory.md).
 
 ## [0.4.2] - 2026-12-22
