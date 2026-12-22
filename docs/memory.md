@@ -83,8 +83,10 @@ about 2.5 minutes after boot (**M**):
   at least one 4 KB block each. On this board flash is the limit before RAM.
 
 With MQTT, Home Assistant **and** HOMEd discovery on (**M**): 12 devices 83 / 53, 1 FreePad 98 / 35, 3 FreePads 89 / 20. The HOMEd definition of
-a FreePad is one 49 KB message. With 3 FreePads only one of the three definitions was sent: the largest free block was 23 KB. Since v0.5.0
-such a definition is skipped with a log message and tried again later; Home Assistant discovery (147 messages per FreePad) was complete.
+a FreePad is one 49 KB message. With 3 FreePads none or one of the
+three definitions was sent (two runs, 3 and 7 minutes): 90 KB were free, but the largest block was only 23-27 KB. Such a definition is skipped with a log
+message and tried again after 1, 2, 4 .. 32 minutes, which does not help while the memory stays fragmented. Without PSRAM do not count on HOMEd discovery
+for more than one such keypad; Home Assistant discovery (147 messages per FreePad) was complete.
 
 ### Device count with PSRAM
 
