@@ -68,15 +68,17 @@ static void list_desc(const zb_device_t *d, const zb_desc_t *ds, zb_expose_cb_t 
     for (uint16_t i = 0; i < ds->n_exp; i++)
     {
         zb_expose_t x;
+        zb_lib_ref_t r = zb_desc_ref(ds, ZB_EXP, i);
         memset(&x, 0, sizeof(x));
-        x.name = ds->exp[i].name;
-        x.ep = ds->exp[i].ep;
+        x.name = r.name;
+        x.ep = r.ep;
         x.multi = multi_ep;
         zb_fmt_key(x.key, sizeof(x.key), x.name, x.ep, multi_ep);
         const cJSON *own = d->options ? cJSON_GetObjectItemCaseSensitive(d->options, x.key) : NULL;
-        const cJSON *md = cJSON_GetObjectItemCaseSensitive(ds->options, x.key);
-        if (!cJSON_IsObject(md) && strcmp(x.key, x.name))
-            md = cJSON_GetObjectItemCaseSensitive(ds->options, x.name);
+        zb_val_t v;
+        bool has = (zb_desc_opt(ds, x.key, &v) && zb_val_type(&v) == cJSON_Object) ||
+                   (strcmp(x.key, x.name) && zb_desc_opt(ds, x.name, &v) && zb_val_type(&v) == cJSON_Object);
+        cJSON *md = has ? zb_val_json(&v) : NULL; // copy for this callback; its strings point into the description
         if (cJSON_IsObject(own) || cJSON_IsObject(md))
             x.opt = cJSON_IsObject(md) ? md : own;
         x.unit = sfield2(own, md, "unit");
@@ -101,6 +103,7 @@ static void list_desc(const zb_device_t *d, const zb_desc_t *ds, zb_expose_cb_t 
         x.max = nfield2(own, md, "max");
         x.step = nfield2(own, md, "step");
         cb(d, &x, arg);
+        cJSON_Delete(md);
     }
 }
 
@@ -216,12 +219,13 @@ static bool has_key(const zb_device_t *d, const zb_expose_t *x, const char *base
                         return true;
         return false;
     }
-    for (uint16_t i = 0; i < ds->n_prop + ds->n_act; i++)
-    {
-        const zb_lib_ref_t *r = i < ds->n_prop ? &ds->prop[i] : &ds->act[i - ds->n_prop];
-        if ((!r->ep || r->ep == x->ep) && !strcmp(r->name, base))
-            return true;
-    }
+    for (int kind = ZB_PROP; kind <= ZB_ACT; kind++)
+        for (uint16_t i = 0; i < zb_desc_n(ds, kind); i++)
+        {
+            zb_lib_ref_t r = zb_desc_ref(ds, kind, i);
+            if ((!r.ep || r.ep == x->ep) && !strcmp(r.name, base))
+                return true;
+        }
     return false;
 }
 
@@ -938,15 +942,14 @@ void zb_disc_remove(uint64_t ieee)
 }
 
 // config #idx over all exposes of a device
-typedef struct { int want, idx; zb_expose_t x; bool ok; } find_t;
+typedef struct { int want; const zb_ha_ctx_t *ha; char *json, comp[16], obj[48]; bool ok; } find_t;
 static void find_cb(const zb_device_t *d, const zb_expose_t *x, void *arg)
 {
     find_t *c = arg;
     int n = zb_ha_count(d, x);
     if (!c->ok && c->want < n)
     {
-        c->x = *x;
-        c->idx = c->want;
+        c->json = zb_ha_build(c->ha, d, x, c->want, c->comp, c->obj); // here: x->opt is gone after the callback
         c->ok = true;
     }
     c->want -= n;
@@ -956,21 +959,18 @@ static int publish_one(rec_t *r, int idx)
 {
     find_t f;
     memset(&f, 0, sizeof(f));
-    f.want = idx;
-    zb_expose_list(r->d, find_cb, &f);
-    if (!f.ok)
-        return 0;
     zb_ha_ctx_t c = {s_io->base ? s_io->base() : "xzg", r->prefix, s_io->device_id ? s_io->device_id() : ""};
-    char comp[16], obj[48];
-    char *j = zb_ha_build(&c, r->d, &f.x, f.idx, comp, obj);
-    if (!j)
+    f.want = idx;
+    f.ha = &c;
+    zb_expose_list(r->d, find_cb, &f);
+    if (!f.json)
         return 0;
     char topic[176];
     char id[ZB_GROUP_ID_STR_MAX];
     zb_group_id_str(r->ieee, id);
-    snprintf(topic, sizeof(topic), "%s/%s/%s/%s/config", r->prefix, comp, id, obj);
-    int rc = pub(topic, j);
-    free(j);
+    snprintf(topic, sizeof(topic), "%s/%s/%s/%s/config", r->prefix, f.comp, id, f.obj);
+    int rc = pub(topic, f.json);
+    free(f.json);
     if (rc >= 0)
         s_st.published++;
     return rc;

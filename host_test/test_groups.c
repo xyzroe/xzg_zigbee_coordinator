@@ -472,7 +472,7 @@ int main(int argc, char **argv)
     zb_expose_list(g, ha_cb, &h);
     CHECK(h.n >= 1 && h.n <= 8);
     for (int i = 0; i < h.n; i++) golden("ha", h.list[i], i == 0 ? G_HA0 : i == 1 ? G_HA1 : "");
-    golden("homed", json(zb_homed_definition(g, "XZG-test")), G_HOMED);
+    golden("homed", zb_homed_definition(g, "XZG-test"), G_HOMED);
     char hid[24];
     zb_homed_id(g->ieee, hid);
     golden("homed id", strdup(hid), "zb_group_1");

@@ -8,6 +8,12 @@
 static int fails = 0, checks = 0;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
+static const cJSON *opt(const zb_desc_t *d, const char *key) // copy, never freed
+{
+    zb_val_t v;
+    return zb_desc_opt(d, key, &v) ? zb_val_json(&v) : NULL;
+}
+
 static bool known_zzz(void *ctx, int kind, const char *name)
 {
     (void)ctx;
@@ -52,19 +58,19 @@ static void test_homed(void)
     zb_desc_t *d = zb_homed_parse(f, strlen(f), "MyVendor", "R2", "my", &err);
     CHECK(d && err == ZB_FMT_OK && d->hash == zb_lib_hash("MyVendor", "R2") && !strcmp(d->text, "MyVendor 2-gang relay R2") && !strcmp(d->vendor, "my"));
     if (d) {
-        CHECK(d->multi && d->n_exp == 4 && d->exp[2].ep == 2 && d->n_act == 2);
-        CHECK(d->n_prop == 3 && zb_fmt_ref_find(d->prop, d->n_prop, 1, "temperature"));              // second record merged (ep 1)
-        CHECK(d->n_bind == 4 && d->bind[0].c == 6 && d->bind[2].c == 1026);                        // "status" -> On/Off from the table
-        CHECK(d->n_rep >= 4 && d->rep[0].c == 6 && d->rep[0].a == 0);
-        CHECK(d->n_poll == 4 && d->poll[0].ep == 1 && d->poll[0].c == 6 && d->poll[0].a == 0 && d->poll[3].ep == 2 && d->poll[3].c == 0x0B04 && d->poll[3].a == 0x050B); // homed polls, unknown name dropped
+        CHECK(d->multi && d->n_exp == 4 && zb_desc_ref(d, ZB_EXP, 2).ep == 2 && d->n_act == 2);
+        CHECK(d->n_prop == 3 && zb_desc_has(d, ZB_PROP, 1, "temperature"));              // second record merged (ep 1)
+        CHECK(d->n_bind == 4 && zb_desc_bind(d, 0).c == 6 && zb_desc_bind(d, 2).c == 1026);                        // "status" -> On/Off from the table
+        CHECK(d->n_rep >= 4 && zb_desc_rep(d, 0).c == 6 && zb_desc_rep(d, 0).a == 0);
+        CHECK(d->n_poll == 4 && zb_desc_poll(d, 0).ep == 1 && zb_desc_poll(d, 0).c == 6 && zb_desc_poll(d, 0).a == 0 && zb_desc_poll(d, 3).ep == 2 && zb_desc_poll(d, 3).c == 0x0B04 && zb_desc_poll(d, 3).a == 0x050B); // homed polls, unknown name dropped
         bool ca = false;
         for (int i = 0; i < d->n_rep; i++)
-            ca |= d->rep[i].c == 64512 && d->rep[i].a == 1 && d->rep[i].min == 5 && d->rep[i].max == 3600;
+            ca |= zb_desc_rep(d, i).c == 64512 && zb_desc_rep(d, i).a == 1 && zb_desc_rep(d, i).min == 5 && zb_desc_rep(d, i).max == 3600;
         CHECK(ca);
-        const cJSON *sw = cJSON_GetObjectItemCaseSensitive(d->options, "switch_2");
+        const cJSON *sw = opt(d, "switch_2");
         CHECK(cJSON_IsObject(sw) && !strcmp(cJSON_GetObjectItemCaseSensitive(sw, "type")->valuestring, "switch") &&
               !strcmp(cJSON_GetObjectItemCaseSensitive(sw, "access")->valuestring, "rw"));
-        const cJSON *t = cJSON_GetObjectItemCaseSensitive(d->options, "temperature_1");
+        const cJSON *t = opt(d, "temperature_1");
         CHECK(cJSON_IsObject(t) && cJSON_GetObjectItemCaseSensitive(t, "unit"));                    // expose.json metadata
         zb_fmt_desc_free(d);
     }
@@ -115,21 +121,20 @@ int main(void)
         CHECK(d->refs == 1 && d->hash == 0x2730ea08u);
         CHECK(strcmp(d->manuf, "_TZ3000_abc") == 0 && strcmp(d->model, "TS011F") == 0);
         CHECK(strcmp(d->text, "Tuya smart plug") == 0 && strcmp(d->vendor, "Tuya") == 0);
-        CHECK(d->n_exp == 4 && d->exp[0].ep == 1 && strcmp(d->exp[0].name, "switch") == 0 && d->exp[3].ep == 2 && strcmp(d->exp[3].name, "switch") == 0);
-        CHECK(d->n_prop == 6 && d->n_act == 2 && d->trunc == 0 && d->bad == 32);
-        CHECK(zb_fmt_ref_find(d->prop, d->n_prop, 2, "status") != NULL);
-        CHECK(zb_fmt_ref_find(d->prop, d->n_prop, 1, "status") != NULL && zb_fmt_ref_find(d->prop, d->n_prop, 2, "powerOnStatus") == NULL);
-        CHECK(zb_fmt_ref_find(d->act, d->n_act, 1, "powerOnStatus") != NULL);
-        CHECK(d->n_bind == 3 && d->bind[0].ep == 1 && d->bind[0].c == 6 && d->bind[1].c == 2820 && d->bind[2].ep == 2 && d->bind[2].c == 6);
-        CHECK(d->n_rep == 2 && d->rep[0].c == 2820 && d->rep[0].a == 1291 && d->rep[0].t == 33 && d->rep[0].min == 10 && d->rep[0].max == 300 && d->rep[0].ch == 5);
-        CHECK(d->rep[1].min == 0 && d->rep[1].max == 0xffff && d->rep[1].ch == 0);
-        CHECK(d->n_poll == 2 && d->poll[0].c == 2820 && d->poll[0].a == 1291 && d->poll[1].ep == 1 && d->poll[1].c == 1794 && (d->bad & 32)); // bad items dropped
-        CHECK(d->options != NULL);
-        if (d->options)
+        CHECK(d->n_exp == 4 && zb_desc_ref(d, ZB_EXP, 0).ep == 1 && strcmp(zb_desc_ref(d, ZB_EXP, 0).name, "switch") == 0 && zb_desc_ref(d, ZB_EXP, 3).ep == 2 && strcmp(zb_desc_ref(d, ZB_EXP, 3).name, "switch") == 0);
+        CHECK(d->n_prop == 6 && d->n_act == 2 && d->bad == 32);
+        CHECK(zb_desc_has(d, ZB_PROP, 2, "status"));
+        CHECK(zb_desc_has(d, ZB_PROP, 1, "status") && !zb_desc_has(d, ZB_PROP, 2, "powerOnStatus"));
+        CHECK(zb_desc_has(d, ZB_ACT, 1, "powerOnStatus"));
+        CHECK(d->n_bind == 3 && zb_desc_bind(d, 0).ep == 1 && zb_desc_bind(d, 0).c == 6 && zb_desc_bind(d, 1).c == 2820 && zb_desc_bind(d, 2).ep == 2 && zb_desc_bind(d, 2).c == 6);
+        CHECK(d->n_rep == 2 && zb_desc_rep(d, 0).c == 2820 && zb_desc_rep(d, 0).a == 1291 && zb_desc_rep(d, 0).t == 33 && zb_desc_rep(d, 0).min == 10 && zb_desc_rep(d, 0).max == 300 && zb_desc_rep(d, 0).ch == 5);
+        CHECK(zb_desc_rep(d, 1).min == 0 && zb_desc_rep(d, 1).max == 0xffff && zb_desc_rep(d, 1).ch == 0);
+        CHECK(d->n_poll == 2 && zb_desc_poll(d, 0).c == 2820 && zb_desc_poll(d, 0).a == 1291 && zb_desc_poll(d, 1).ep == 1 && zb_desc_poll(d, 1).c == 1794 && (d->bad & 32)); // bad items dropped
+        CHECK(d->n_opt == 2);
         {
-            cJSON *pw = cJSON_GetObjectItemCaseSensitive(d->options, "power");
+            const cJSON *pw = opt(d, "power");
             CHECK(cJSON_IsObject(pw) && strcmp(cJSON_GetObjectItemCaseSensitive(pw, "type")->valuestring, "sensor") == 0);
-            CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(d->options, "powerOnStatus"), "enum")) == 3);
+            CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(opt(d, "powerOnStatus"), "enum")) == 3);
         }
         CHECK(zb_fmt_multi_ep(d));
         char key[48];
@@ -146,7 +151,7 @@ int main(void)
     const char *many = "{\"p\":\"status\"}";
     d = zb_fmt_desc_parse(many, strlen(many), "_TZ3000_abc", "", &err);
     CHECK(d && err == ZB_FMT_OK && d->model[0] == 0 && d->hash == 0x5ca6c3bdu);
-    CHECK(d && d->n_prop == 1 && strcmp(d->prop[0].name, "status") == 0 && d->prop[0].ep == 1 && !d->multi);   // string instead of a list
+    CHECK(d && d->n_prop == 1 && strcmp(zb_desc_ref(d, ZB_PROP, 0).name, "status") == 0 && zb_desc_ref(d, ZB_PROP, 0).ep == 1 && !d->multi);   // string instead of a list
     zb_fmt_desc_free(d);
     d = zb_fmt_desc_parse(many, strlen(many), "", "TS0601", &err);
     CHECK(d && d->manuf[0] == 0 && d->hash == 0xcb05dbaeu);
@@ -163,10 +168,10 @@ int main(void)
     for (int i = 0; i < 70; i++) { char one[16]; snprintf(one, sizeof(one), "%s\"x%d\"", i ? "," : "", i); strcat(big, one); }
     strcat(big, "],\"p\":[\"ok\",\"\",\"thisNameIsMuchLongerThanTheLimitOf30CharsX\",123],\"r\":[{\"c\":1,\"a\":2,\"t\":3},{\"a\":2,\"t\":3}],\"b\":[6,\"bad\",70000]}");
     d = zb_fmt_desc_parse(big, strlen(big), "a", "b", &err);
-    CHECK(d && err == ZB_FMT_OK && d->n_exp == 64 && (d->trunc & 1));
-    CHECK(d && d->n_prop == 1 && (d->bad & 1));                                   // empty and over-long names are dropped
-    CHECK(d && d->n_rep == 1 && d->rep[0].c == 1 && (d->bad & 16));
-    CHECK(d && d->n_bind == 1 && d->bind[0].c == 6 && (d->bad & 8));
+    CHECK(d && err == ZB_FMT_OK && d->n_exp == 70 && !strcmp(zb_desc_ref(d, ZB_EXP, 69).name, "x69"));      // no limit
+    CHECK(d && d->n_prop == 1 && d->bad == (2 | 8 | 16));                                   // empty and over-long names are dropped
+    CHECK(d && d->n_rep == 1 && zb_desc_rep(d, 0).c == 1 && (d->bad & 16));
+    CHECK(d && d->n_bind == 1 && zb_desc_bind(d, 0).c == 6 && (d->bad & 8));
     zb_fmt_desc_free(d);
 
     int schema = 0;

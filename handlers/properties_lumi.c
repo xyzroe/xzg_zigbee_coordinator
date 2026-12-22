@@ -126,11 +126,12 @@ static void lumi_multi(const zb_device_t *d, uint8_t ep)
     const zb_desc_t *ds = (const zb_desc_t *)d->desc;
     int here = 0;
     bool other = false;
-    for (uint16_t i = 0; ds && i < ds->n_prop; i++)
+    for (uint16_t i = 0; i < zb_desc_n(ds, ZB_PROP); i++)
     {
-        if (strcmp(ds->prop[i].name, "lumiData")) continue;
-        if (ds->prop[i].ep == ep) here++;
-        else if (ds->prop[i].ep) other = true;
+        zb_lib_ref_t r = zb_desc_ref(ds, ZB_PROP, i);
+        if (strcmp(r.name, "lumiData")) continue;
+        if (r.ep == ep) here++;
+        else if (r.ep) other = true;
     }
     s_multi.ep = other && here ? ep : 0;
     s_multi.only = s_multi.ep && here == 1;

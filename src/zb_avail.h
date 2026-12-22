@@ -14,7 +14,8 @@ uint32_t zb_avail_timeout_ms(const cJSON *options, bool rx_on_idle);
 bool zb_avail_expired(uint32_t now, uint32_t seen, uint32_t timeout_ms);
 // homed polls (device.cpp setupEndpoint/pollAttributes): option "pollInterval" (s, fractions allowed),
 // "pollInterval_<ep>" for multi-endpoint descriptions; device options win over the description; 0 = no periodic poll
-uint32_t zb_poll_interval_ms(const cJSON *dev_opt, const cJSON *desc_opt, uint8_t ep, bool multi);
+struct zb_desc;
+uint32_t zb_poll_interval_ms(const cJSON *dev_opt, const struct zb_desc *desc, uint8_t ep);
 // true = the endpoint polls are due (interval set and elapsed since the last poll)
 bool zb_poll_due(uint32_t now, uint32_t last, uint32_t interval_ms);
 // true = ping this device in the current ping round (mains, active, silent >= ping interval)

@@ -157,17 +157,18 @@ static const char *const *names_for(const zb_device_t *d, uint8_t ep, bool act, 
     const zb_desc_t *ds = (const zb_desc_t *)d->desc;
     if (!ds)
         return NULL;
-    const zb_lib_ref_t *l = act ? ds->act : ds->prop;
-    uint16_t n = act ? ds->n_act : ds->n_prop;
-    int k = 0;
-    for (uint16_t i = 0; i < n && k < cap - 1; i++)
-        if (!ep || l[i].ep == ep || !l[i].ep)
-            buf[k++] = l[i].name;
+    int kind = act ? ZB_ACT : ZB_PROP, k = 0;
+    for (uint16_t i = 0; i < zb_desc_n(ds, kind) && k < cap - 1; i++) {
+        zb_lib_ref_t r = zb_desc_ref(ds, kind, i);
+        bool use = !ep || r.ep == ep || !r.ep;
+        for (int q = 0; !ep && use && q < k; q++) // every endpoint: each name once (a description stores a string once)
+            use = buf[q] != r.name;
+        if (use)
+            buf[k++] = r.name;
+    }
     buf[k] = NULL;
     return buf;
 }
-
-static const cJSON *desc_opt(const zb_device_t *d) { return d->desc ? ((const zb_desc_t *)d->desc)->options : NULL; }
 
 static int tx(const zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *zcl, uint16_t len)
 {
@@ -201,13 +202,13 @@ static void poll_ep(zb_device_t *d, uint8_t ep) // ep 0 = every endpoint (homed 
 {
     const zb_desc_t *ds = (const zb_desc_t *)d->desc;
     for (uint16_t i = 0; ds && i < ds->n_poll; i++) {
-        const zb_lib_poll_t *q = &ds->poll[i];
-        if (ep && q->ep != ep)
+        zb_lib_poll_t q = zb_desc_poll(ds, i);
+        if (ep && q.ep != ep)
             continue;
         uint8_t z[8];
-        size_t n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, &q->a, 1);
-        esp_err_t e = zb_core_send_zcl(d, q->ep, q->c, z, n);
-        ZB_LOGD(TAG, "%s poll ep %u %04x/%04x: %s", d->name, q->ep, q->c, q->a, esp_err_to_name(e));
+        size_t n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, &q.a, 1);
+        esp_err_t e = zb_core_send_zcl(d, q.ep, q.c, z, n);
+        ZB_LOGD(TAG, "%s poll ep %u %04x/%04x: %s", d->name, q.ep, q.c, q.a, esp_err_to_name(e));
     }
     for (int k = 0; k < d->n_ep; k++)
         if (!ep || d->ep[k].ep == ep)
@@ -220,14 +221,14 @@ static void poll_tick(uint32_t now, zb_device_t *d)
     if (!ds || !ds->n_poll || !d->bound || !d->active || d->offline)
         return;
     for (int k = 0; k < d->n_ep; k++) {
-        uint32_t iv = zb_poll_interval_ms(d->options, ds->options, d->ep[k].ep, ds->multi);
+        uint32_t iv = zb_poll_interval_ms(d->options, ds, d->ep[k].ep);
         if (zb_poll_due(now, d->ep[k].poll_ms, iv))
             poll_ep(d, d->ep[k].ep);
     }
 }
 
 // ---------------------------------------------------------------- homed ZigBee::interviewQuirks (after bindings/reportings)
-static bool quirk_opt(const zb_device_t *d, const char *key) { return cJSON_IsTrue(zb_handlers_opt(d, key)); }
+static bool quirk_opt(const zb_device_t *d, const char *key) { return zb_handlers_opt_true(d, key); }
 static void quirk_send(zb_device_t *d, uint16_t cluster, const uint8_t *z, size_t n, const char *what)
 {
     esp_err_t e = zb_core_send_zcl(d, 0x01, cluster, z, n);
@@ -319,12 +320,13 @@ static void bind_report(zb_device_t *d)
         return;
     }
     for (uint16_t i = 0; i < ds->n_bind; i++) {
-        uint16_t n = zdo_build_bind(b, d->ieee, ds->bind[i].ep, ds->bind[i].c, in.ieee, 1);
+        zb_lib_bind_t x = zb_desc_bind(ds, i);
+        uint16_t n = zdo_build_bind(b, d->ieee, x.ep, x.c, in.ieee, 1);
         esp_err_t e = a->send_zdo(d->nwk, 0x0021, b, n);
-        ZB_LOGI(TAG, "%s bind ep %u cluster %04x: %s", d->name, ds->bind[i].ep, ds->bind[i].c, esp_err_to_name(e));
+        ZB_LOGI(TAG, "%s bind ep %u cluster %04x: %s", d->name, x.ep, x.c, esp_err_to_name(e));
     }
     for (uint16_t i = 0; i < ds->n_rep; i++) {
-        const zb_lib_rep_t *r = &ds->rep[i];
+        zb_lib_rep_t x = zb_desc_rep(ds, i), *r = &x;
         uint8_t z[24], *p = z;
         *p++ = 0x00; *p++ = zb_core_tsn(); *p++ = 0x06; // configure reporting
         *p++ = 0x00; *p++ = r->a; *p++ = r->a >> 8; *p++ = r->t;
@@ -490,7 +492,7 @@ void zb_hook_aps_rx(zb_device_t *d, const zb_evt_t *e)
         int32_t tz = (int32_t)(now - mktime(&g));
         uint8_t z[80];
         size_t n = zclf_build_time_rsp(z, sizeof(z), h.tsn, h.manuf, e->data + h.hdr_len, e->len - h.hdr_len, (int64_t)now, tz,
-                                       cJSON_IsTrue(zb_handlers_opt(d, "utcTime")));
+                                       zb_handlers_opt_true(d, "utcTime"));
         esp_err_t er = zb_core_send_zcl(d, e->src_ep, e->cluster, z, n);
         ZB_LOGI(TAG, "%s read request %04x answered: %s", d->name, e->cluster, esp_err_to_name(er));
         return;
@@ -785,7 +787,6 @@ static const zb_mqtt_core_t s_mcore = {.find = find_any, .set = m_set, .cmd = m_
 void zb_glue_init(const char *lib_url)
 {
     zb_handlers_set_tx(tx);
-    zb_handlers_set_desc_opt(desc_opt);
     zb_mqtt_set_core(&s_mcore);
     char root[64], ext[64];
     snprintf(root, sizeof(root), "%s/lib", zb_fs_root());
@@ -839,31 +840,16 @@ esp_err_t xzg_zigbee_device_json(uint64_t ieee, cJSON **out)
             cJSON_AddItemToObject(*out, "state", cJSON_Duplicate(d->state, true));
         const zb_desc_t *ds = d ? (const zb_desc_t *)d->desc : NULL;
         if (d) {
-            // generic mode: the shared generic table (same exposes as HA/HOMEd discovery)
-            cJSON *ex = ds ? cJSON_AddArrayToObject(*out, "exposes") : zb_expose_json(d);
-            if (!ds) cJSON_AddItemToObject(*out, "exposes", ex);
-            bool multi = ds && zb_fmt_multi_ep(ds);
-            for (uint16_t i = 0; ds && i < ds->n_exp; i++) { // EXP of §4 from the description, options give unit/type
-                cJSON *o = cJSON_CreateObject();
-                cJSON_AddStringToObject(o, "name", ds->exp[i].name);
-                cJSON_AddNumberToObject(o, "ep", ds->exp[i].ep);
-                char k[40];
-                cJSON_AddStringToObject(o, "key", zb_fmt_key(k, sizeof(k), ds->exp[i].name, ds->exp[i].ep, multi));
-                const cJSON *op = ds->options ? cJSON_GetObjectItem(ds->options, ds->exp[i].name) : NULL, *it;
-                cJSON_ArrayForEach(it, op) if (!strcmp(it->string, "unit") || !strcmp(it->string, "type") || !strcmp(it->string, "class") ||
-                                                !strcmp(it->string, "enum") || !strcmp(it->string, "min") || !strcmp(it->string, "max"))
-                    cJSON_AddItemToObject(o, it->string, cJSON_Duplicate(it, 1));
-                cJSON_AddItemToArray(ex, o);
-            }
-            if (ds) {
+            // generic mode: the shared generic table (same exposes as HA/HOMEd discovery); else see zb_api_device_desc()
+            if (!ds)
+                cJSON_AddItemToObject(*out, "exposes", zb_expose_json(d));
+            else {
                 cJSON *de = cJSON_AddObjectToObject(*out, "desc");
                 char h[9];
                 zb_lib_hash_str(ds->hash, h);
                 cJSON_AddStringToObject(de, "hash", h);
                 cJSON_AddStringToObject(de, "text", ds->text);
                 cJSON_AddStringToObject(de, "vendor", ds->vendor);
-                if (ds->options)
-                    cJSON_AddItemToObject(*out, "descOptions", cJSON_Duplicate(ds->options, 1));
             }
             cJSON_AddItemToObject(*out, "options", d->options ? cJSON_Duplicate(d->options, 1) : cJSON_CreateObject());
             cJSON_AddBoolToObject(*out, "online", !d->offline);
@@ -872,6 +858,55 @@ esp_err_t xzg_zigbee_device_json(uint64_t ieee, cJSON **out)
         zb_core_unlock();
     }
     return *out ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+// The part of the device object that comes from the description, written from the binary form (a tree of the options of
+// a 20-button keypad takes 110 KB). The description is held, not the core lock: the client may read slowly.
+const zb_desc_t *zb_api_device_desc(uint64_t ieee)
+{
+    zb_core_lock();
+    zb_device_t *d = zb_dev_find(ieee);
+    const zb_desc_t *ds = d ? (const zb_desc_t *)d->desc : NULL;
+    if (ds)
+        zb_lib_hold(ds);
+    zb_core_unlock();
+    return ds;
+}
+void zb_api_desc_write(const zb_desc_t *ds, zb_out_t *o) // "exposes":[...],"descOptions":{...}
+{
+    static const char *const meta[] = {"unit", "type", "class", "enum", "min", "max"};
+    bool multi = zb_fmt_multi_ep(ds);
+    zb_val_t v, m;
+    const char *k;
+    char b[40];
+    zb_out_raw(o, "\"exposes\":[");
+    for (uint16_t i = 0; i < ds->n_exp; i++) { // EXP of §4 from the description, options give unit/type
+        zb_lib_ref_t r = zb_desc_ref(ds, ZB_EXP, i);
+        zb_out_raw(o, i ? ",{\"name\":" : "{\"name\":");
+        zb_out_str(o, r.name);
+        snprintf(b, sizeof(b), ",\"ep\":%u,\"key\":", r.ep);
+        zb_out_raw(o, b);
+        zb_out_str(o, zb_fmt_key(b, sizeof(b), r.name, r.ep, multi));
+        if (zb_desc_opt(ds, r.name, &v))
+            for (int q = 0; zb_val_at(&v, q, &m, &k); q++)
+                for (size_t x = 0; k && x < sizeof(meta) / sizeof(meta[0]); x++)
+                    if (!strcmp(k, meta[x])) {
+                        zb_out_raw(o, ",");
+                        zb_out_str(o, k);
+                        zb_out_raw(o, ":");
+                        zb_val_print(o, &m);
+                    }
+        zb_out_raw(o, "}");
+    }
+    zb_out_raw(o, "]");
+    for (uint16_t i = 0; (k = zb_desc_opt_at(ds, i, &v)); i++) {
+        zb_out_raw(o, i ? "," : ",\"descOptions\":{");
+        zb_out_str(o, k);
+        zb_out_raw(o, ":");
+        zb_val_print(o, &v);
+    }
+    if (ds->n_opt)
+        zb_out_raw(o, "}");
 }
 
 esp_err_t zb_api_glue_cmd(const cJSON *j) // REST -> core queue

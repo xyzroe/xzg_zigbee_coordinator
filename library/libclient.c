@@ -950,6 +950,13 @@ const zb_desc_t *zb_lib_get(uint32_t hash)
     return d;
 }
 
+void zb_lib_hold(const zb_desc_t *cd)
+{
+    zb_mutex_lock(L.mtx);
+    ((zb_desc_t *)cd)->refs++;
+    zb_mutex_unlock(L.mtx);
+}
+
 void zb_lib_release(const zb_desc_t *cd)
 {
     if (!cd)

@@ -219,7 +219,10 @@ static void read_reporting(zb_device_t *d)
     int n = 0;
     if (ds)
         for (uint16_t i = 0; i < ds->n_rep && n < 24; i++)
-            l[n++] = (typeof(l[0])){ds->rep[i].ep, ds->rep[i].c, ds->rep[i].a};
+        {
+            zb_lib_rep_t r = zb_desc_rep(ds, i);
+            l[n++] = (typeof(l[0])){r.ep, r.c, r.a};
+        }
     else
         for (int k = 0; k < d->n_ep; k++)
             for (int j = 0; j < d->ep[k].n_in && n < 24; j++) {
@@ -275,11 +278,12 @@ void zb_diag_read_attrs(zb_device_t *d, uint8_t only_ep, uint16_t only_cl)
                 continue;
             int n = zb_attrs_known(c, ids, 24);
             for (uint16_t i = 0; ds && i < ds->n_rep && n < 24; i++) {
-                bool dup = ds->rep[i].ep != d->ep[k].ep || ds->rep[i].c != c;
+                zb_lib_rep_t r = zb_desc_rep(ds, i);
+                bool dup = r.ep != d->ep[k].ep || r.c != c;
                 for (int m = 0; m < n && !dup; m++)
-                    dup = ids[m] == ds->rep[i].a;
+                    dup = ids[m] == r.a;
                 if (!dup)
-                    ids[n++] = ds->rep[i].a;
+                    ids[n++] = r.a;
             }
             for (int i = 0; i < n; i += 8) { // homed sends one request per property; small batches keep frames short
                 int m = n - i < 8 ? n - i : 8;
@@ -454,19 +458,21 @@ cJSON *zb_diag_device_json(uint64_t ieee)
     cJSON *lb = cJSON_AddArrayToObject(j, "libBinds"), *lr = cJSON_AddArrayToObject(j, "libReporting");
     for (uint16_t i = 0; ds && i < ds->n_bind; i++) {
         cJSON *o = cJSON_CreateObject();
-        cJSON_AddNumberToObject(o, "ep", ds->bind[i].ep);
-        cJSON_AddNumberToObject(o, "cluster", ds->bind[i].c);
+        zb_lib_bind_t b = zb_desc_bind(ds, i);
+        cJSON_AddNumberToObject(o, "ep", b.ep);
+        cJSON_AddNumberToObject(o, "cluster", b.c);
         cJSON_AddItemToArray(lb, o);
     }
     for (uint16_t i = 0; ds && i < ds->n_rep; i++) {
         cJSON *o = cJSON_CreateObject();
-        cJSON_AddNumberToObject(o, "ep", ds->rep[i].ep);
-        cJSON_AddNumberToObject(o, "cluster", ds->rep[i].c);
-        cJSON_AddNumberToObject(o, "attr", ds->rep[i].a);
-        cJSON_AddNumberToObject(o, "type", ds->rep[i].t);
-        cJSON_AddNumberToObject(o, "min", ds->rep[i].min);
-        cJSON_AddNumberToObject(o, "max", ds->rep[i].max);
-        cJSON_AddNumberToObject(o, "change", ds->rep[i].ch);
+        zb_lib_rep_t r = zb_desc_rep(ds, i);
+        cJSON_AddNumberToObject(o, "ep", r.ep);
+        cJSON_AddNumberToObject(o, "cluster", r.c);
+        cJSON_AddNumberToObject(o, "attr", r.a);
+        cJSON_AddNumberToObject(o, "type", r.t);
+        cJSON_AddNumberToObject(o, "min", r.min);
+        cJSON_AddNumberToObject(o, "max", r.max);
+        cJSON_AddNumberToObject(o, "change", r.ch);
         cJSON_AddItemToArray(lr, o);
     }
     cJSON_AddBoolToObject(j, "busy", D.qn > 0);

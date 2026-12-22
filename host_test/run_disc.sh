@@ -17,5 +17,5 @@ SAN="-g -fsanitize=address,undefined"
 ${CC:-cc} -c -w $SAN "$CJSON_DIR/cJSON.c" -o "$OUT.cjson.o"
 ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter $SAN \
   -I$C/include -I$C/zcl -I$C/handlers -Ihost_test/stub -I"$CJSON_DIR" \
-  host_test/test_disc_ha.c $C/mqtt/disc_ha.c $C/mqtt/zb_mqtt.c $C/library/zb_fmt.c $C/zcl/zcl.c $C/handlers/*.c "$OUT.cjson.o" -lm -o "$OUT/test_disc"
+  host_test/test_disc_ha.c $C/mqtt/disc_ha.c $C/mqtt/zb_mqtt.c $C/library/zb_fmt.c $C/library/zb_blob.c $C/zcl/zcl.c $C/handlers/*.c "$OUT.cjson.o" -lm -o "$OUT/test_disc"
 "$OUT/test_disc" "$@"

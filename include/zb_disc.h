@@ -16,7 +16,7 @@ typedef struct {
     const char *type;   // sensor, binary, switch, toggle, select, number, button, light, cover, thermostat, lock
     const char *unit, *cls, *access, *state; // "o" of the description; access r/rw/w, state = state class
     double min, max, step;                   // 0 = absent
-    const cJSON *opt;   // whole (merged) option object, NULL = none
+    const cJSON *opt;   // whole (merged) option object, NULL = none; valid inside the callback only
     bool multi;         // keys carry "_<ep>"
 } zb_expose_t;
 typedef void (*zb_expose_cb_t)(const zb_device_t *d, const zb_expose_t *x, void *arg);
