@@ -723,6 +723,9 @@ void zb_glue_tick(void) // 100 ms, core task
         zb_device_t *d = zb_dev_at(i);
         if (d->removed)
             continue;
+        if (d->lib_state == ZB_LIB_NONE && d->lib_hash && d->interview == ZB_IV_DONE // start: more models than job slots
+            && zb_lib_request(d->lib_hash, d->manuf, d->model) == ESP_OK)
+            d->lib_state = ZB_LIB_PENDING;
         poll_tick(now, d);
         zb_handlers_reset_restore(d); // active value restored from flash / library or options loaded later: still falls back
         uint32_t seen = d->seen_ms ? d->seen_ms : s_boot_ms;

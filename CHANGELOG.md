@@ -9,6 +9,7 @@ All notable changes to this component are documented here. The format follows
 - Fix: removing a device releases its library description (it could never leave the RAM table before).
 - Fix: a duplicate device record skipped while loading the database no longer leaks its state.
 - Fix: more than 48 different models: the table of parsed descriptions grows (up to 400) instead of silently running further devices in generic mode.
+- Fix: with more than 24 different models the remaining devices never got their description after a restart (job queue full); they are requested again until a slot is free.
 
 ## [0.4.1] - 2026-12-15
 
