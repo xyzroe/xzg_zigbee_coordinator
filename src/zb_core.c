@@ -411,13 +411,15 @@ static void on_cmd(const zb_evt_t *e)
         if (!d && zb_is_group(e->ieee)) { // T/zigbee/group_<id>/set: action to the group
             if (!e->data || !zb_glue_group_set)
                 break;
-
             cJSON *v = cJSON_Parse((const char *)e->data);
             int n = cJSON_IsObject(v) ? zb_glue_group_set(zb_group_of(e->ieee), v) : -1;
             if (n <= 0)
                 ZB_LOGW(TAG, "group %u set %s: nothing sent (%d)", zb_group_of(e->ieee), (const char *)e->data, n);
             cJSON_Delete(v);
-        }
+        } else if (d && e->data && zb_glue_set)
+            zb_glue_set(d, (uint8_t)e->nwk, (const char *)e->data);
+        else
+            ZB_LOGW(TAG, "set for an unknown device %016llx dropped", (unsigned long long)e->ieee);
         break;
     }
 }
