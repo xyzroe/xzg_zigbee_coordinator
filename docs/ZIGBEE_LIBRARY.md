@@ -79,21 +79,21 @@ the firmware does not store it.
   `branch` = head of `HOMED_ZIGBEE_BRANCH`, or any sha/branch. Repository variable `DDB_TRACK=branch` makes the
   nightly run follow the branch head.
 * **Build:** `tools/dbci.py --upstream <homed-service-zigbee> --common <homed-common> --custom custom --out <db> --prev <previous db>`
-  runs `dbgen.py` and `check_handlers.py` and writes `index.json`, `m/`, `d/` (format below), `meta.json` (schema,
+  runs `dbgen.py` and `check_handlers.py` and writes `index.json`, `m/`, `d/`, `b1/` (format below), `meta.json` (schema,
   upstream and homed-common sha, models, custom count, generated, minFw, sizes, coverage), `coverage.json`, `report.md`.
   Deterministic: same input = same bytes (`generated`/`minFw` come from the upstream commit time, not the clock).
 * **custom/:** HOMEd-format files added after the import; a custom model replaces the imported description of the same
   identity (exact manufacturer + model); invalid custom files fail the build (`dbgen.py --check` rules).
 * **report.md** (also in the job summary): custom descriptions, new / changed / removed models vs the previous build,
-  handler names unknown to the HOMEd registry, models not converted, lists truncated on the device, firmware handler
+  handler names unknown to the HOMEd registry, models not converted, firmware handler
   coverage (`check_handlers.py`: names in `zb_props_*[]`/`zb_actions_*[]` of `handlers/*.c` vs the `p`/`a` lists of
   every model), sizes. `check_handlers.py --db <db>` alone prints the unsupported names with use counts.
 * **Fails (exit 1, nothing published)** on schema regressions: root `s` != 2 or changed vs the previous build, root not
-  matching `m/*.json`, a manufacturer link to a missing `d/` file, unreferenced `d/` files, unknown keys in a
+  matching `m/*.json`, a manufacturer link to a missing `d/` file, unreferenced `d/` files, a `b1/` file missing, extra or not matching its `d/` file or over 16 KB (`ZB_LIB_MAX_BLOB`), unknown keys in a
   description, root over 8 KB, manufacturer file over 12 KB, description over 32 KB (`ZB_LIB_MAX_DESC`), model count
   dropping more than 20 % (`--max-drop`), errors in `custom/`.
 * **Publishing:** the result is committed to branch `ddb` of this repository with `GITHUB_TOKEN` (`contents: write`).
-  A commit is made only when `index.json`, `m/`, `d/`, `meta.json` or `coverage.json` change. Optional overrides:
+  A commit is made only when `index.json`, `m/`, `d/`, `b1/`, `meta.json` or `coverage.json` change. Optional overrides:
   repository variables `DDB_REPO` / `DDB_BRANCH`, secret `DDB_TOKEN` (another repository).
 * **Migration from `zigbee-db`:** `ddb` was created from `zigbee-db` (history kept); the first build there reads the
   previous build from the old `v2/` (diff), removes `v1/` and `v2/` and writes the root layout. `zigbee-db` is no longer
@@ -143,9 +143,10 @@ build is byte-identical for the same input.
 
 | level | path | content |
 |---|---|---|
-| 1 root | `index.json` | `{"s":2,"u":<upstream sha>,"g":<generated>,"f":<minFw>,"c":<models>,"n":<manufacturers>,"m":"<hex6><hex6>…"}`; `m` = sorted top 24 bits of `fnv(lower(manufacturerName))`, a filter only (a false positive costs one 404) |
+| 1 root | `index.json` | `{"s":2,"b":1,"u":<upstream sha>,"g":<generated>,"f":<minFw>,"c":<models>,"n":<manufacturers>,"m":"<hex6><hex6>…"}`; `m` = sorted top 24 bits of `fnv(lower(manufacturerName))`, a filter only (a false positive costs one 404); `b` = version of the binary descriptions (directory `b1/`), absent = JSON only |
 | 2 manufacturer | `m/<fnv(lower(manufacturer))>.json` | `{"n":"<manufacturer>","l":{"<modelId>":"<content hash>",…}}`; model `""` = any model of this manufacturer (Tuya `_TZ…` names); manufacturer `""` (`811c9dc5.json`) = models valid for any manufacturer (aliases) |
 | 3 description | `d/<fnv(file)>.json` | description without identity (it comes from the chain); content-addressed, shared by all models with the same description (1215 -> 470 files), never changes |
+| 3 binary | `b1/<same hash>.xzd` | the same description in the [binary format](#binary-format-xzd1), 0.6 KB on average, max 4.9 KB; written by `tools/xzd.py`. Firmware up to v0.4.3 ignores `b` and reads `d/`; `s` stays 2 (a higher value would put that firmware into generic mode) |
 
 Lookup on interview (`libclient.c`, same order as homed): external converters (docs/CUSTOM_DEVICES.md), then the
 manufacturer file of `manufacturerName` -> exact model, else `""` (any model); then the wildcard group -> modelId. A
@@ -198,4 +199,5 @@ Little endian, no padding, sections in this order:
 A member of up to 3 bytes is stored in place, a longer one as a reference. References point backwards only, so there are
 no loops. `zb_blob_open()` checks the CRC, every offset, string id and count, at most 12 nested levels and 40000 values
 once; the accessors need no checks after that. Limits of the format: 64 KB of strings, 64 KB of values, names up to 30
-characters. A change that old readers cannot read needs a new magic.
+characters. A change that old readers cannot read (also a
+new tag) needs a new magic, directory (`b2/` next to `b1/`) and value of `b`.

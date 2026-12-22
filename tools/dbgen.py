@@ -28,9 +28,14 @@ import glob
 import json
 import os
 import re
+import struct
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import xzd  # noqa: E402
+
 SCHEMA = 2                      # manufacturer chain, see write_db() (1 was the dropped per-model index layout)
+BLOB = 1                        # binary descriptions: directory b<BLOB>/
 ROOT_HEX = 6                    # root: 24-bit manufacturer hash prefixes (a filter; false positive = one 404)
 MANUF_MAX = MODEL_MAX = 32      # zb_types.h manuf[33]/model[33]
 NAME_MAX = 30                   # ZB_LIB_NAME_MAX
@@ -62,16 +67,18 @@ def manuf_hash(manuf):
 
 def write_db(base, entries, head):
     """three small levels (docs/ZIGBEE_LIBRARY.md "Format"):
-    index.json           {"s":2,"u":upstream,"g":generated,"f":minFw,"c":<descriptions>,"n":<manufacturers>,
+    index.json           {"s":2,"b":1,"u":upstream,"g":generated,"f":minFw,"c":<descriptions>,"n":<manufacturers>,
                           "m":"<hex6><hex6>..."}  sorted 24-bit prefixes of fnv(lower(manufacturer)); "" = wildcard group
     m/<hex8>.json        {"n":"<manufacturer>","l":{"<model>":"<content hash>",...}}  "" model = any model of it;
                          the wildcard group (manufacturer "") lists models valid for any manufacturer
     d/<hex8>.json        description without s/m/n (identity comes from the chain), named by fnv(text):
-                         content-addressed, shared by every model with the same description, never changes."""
+                         content-addressed, shared by every model with the same description, never changes
+    b1/<hex8>.xzd        the same description in the binary form of tools/xzd.py ("b":1 in the root announces the directory;
+                         firmware without it ignores both). An incompatible change of the form needs b2/ next to b1/."""
     out = base
-    for sub in ("m", "d"):
+    for sub in ("m", "d", "b1"):
         os.makedirs(os.path.join(out, sub), exist_ok=True)
-        for old in glob.glob(os.path.join(out, sub, "*.json")):
+        for old in glob.glob(os.path.join(out, sub, "*.*")):
             os.remove(old)
     groups, texts, names = {}, {}, {}
     for h in sorted(entries):
@@ -86,26 +93,34 @@ def write_db(base, entries, head):
             sys.exit("manufacturer hash collision %08x %s / %s" % (mh, names[mh], manuf))
         g = groups.setdefault(mh, {"n": manuf or "", "l": {}})
         g["l"][model or ""] = "%08x" % ch
-    sizes = {"m": [], "d": []}
+    sizes = {"m": [], "d": [], "b": []}
     for ch, text in texts.items():
         raw = text.encode("utf-8")
         sizes["d"].append(len(raw))
         with open(os.path.join(out, "d", "%08x.json" % ch), "wb") as f:
             f.write(raw)
+        try:
+            blob = xzd.encode(raw)
+        except (ValueError, struct.error) as e:
+            sys.exit("%08x: does not fit the binary format: %s" % (ch, e))
+        sizes["b"].append(len(blob))
+        with open(os.path.join(out, "b1", "%08x.xzd" % ch), "wb") as f:
+            f.write(blob)
     for mh, g in groups.items():
         raw = json.dumps({"n": g["n"], "l": dict(sorted(g["l"].items()))}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         sizes["m"].append(len(raw))
         with open(os.path.join(out, "m", "%08x.json" % mh), "wb") as f:
             f.write(raw)
     pre = sorted(set(("%08x" % mh)[:ROOT_HEX] for mh in groups))
-    root = {"s": SCHEMA, "u": head["upstream"], "g": head["generated"], "f": head["minFw"], "c": len(entries),
+    root = {"s": SCHEMA, "b": BLOB, "u": head["upstream"], "g": head["generated"], "f": head["minFw"], "c": len(entries),
             "n": len(groups), "m": "".join(pre)}
     rtext = json.dumps(root, separators=(",", ":"))
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
         f.write(rtext)
     return {"root": len(rtext), "manufacturers": len(groups), "m_max": max(sizes["m"]), "m_avg": sum(sizes["m"]) // len(sizes["m"]),
             "m_total": sum(sizes["m"]), "d_files": len(texts), "d_max": max(sizes["d"]), "d_total": sum(sizes["d"]),
-            "total": len(rtext) + sum(sizes["m"]) + sum(sizes["d"])}
+            "b_max": max(sizes["b"]), "b_total": sum(sizes["b"]),
+            "total": len(rtext) + sum(sizes["m"]) + sum(sizes["d"]) + sum(sizes["b"])}
 
 
 def identity(key, model):
@@ -459,7 +474,7 @@ def main():
 
     st = dict(files=len(files), records=0, models=0, merged_models=0, descriptions=0, wildcard={}, exact=0, skipped=[],
               handlers={k: {} for _, _, k in KINDS}, exposes={}, no_props=0, polls=0, size_max=0, size_total=0, oversize=[],
-              longest_name=[0, 0, 0], over_limit=[], custom=[], custom_errors=[])
+              longest_name=[0, 0, 0], custom=[], custom_errors=[])
     entries = {}       # hash -> [identity, description]
     reasons = {}
     custom_seen = set()
@@ -547,9 +562,6 @@ def main():
         st["size_max"], st["size_total"] = max(st["size_max"], len(raw)), st["size_total"] + len(raw)
         if len(raw) > DESC_MAX:
             st["oversize"].append("%s/%s" % (d.get("m", "*"), d.get("n", "*")))
-        big = [k for k in ("e", "p", "a", "b", "r", "q") if len(d.get(k, [])) > {"e": 64, "p": 64, "a": 64, "b": 32, "r": 48, "q": 16}[k]]
-        if big:
-            st["over_limit"].append("%s/%s: %s" % (d.get("m", "*"), d.get("n", "*"), ",".join(big)))
         if implemented:
             for short, k in (("prop", "p"), ("act", "a")):
                 for item in d.get(k, []):
@@ -599,12 +611,10 @@ def main():
     print("| root index.json | %d bytes, %d manufacturers |" % (db["root"], db["manufacturers"]))
     print("| m/*.json | avg %d bytes, max %d bytes, %d total |" % (db["m_avg"], db["m_max"], db["m_total"]))
     print("| d/*.json (content-addressed) | %d files, max %d bytes, %d total; total %d bytes |" % (db["d_files"], db["d_max"], db["d_total"], db["total"]))
+    print("| b1/*.xzd (binary form) | max %d bytes, %d total |" % (db["b_max"], db["b_total"]))
     print("| descriptions with identity (before dedup) | %d bytes total, %d bytes max, %d over %d KB |" % (st["size_total"], st["size_max"], len(st["oversize"]), DESC_MAX // 1024))
     for item in st["oversize"]:
         print("|   oversized %s | |" % item)
-    print("| lists longer than the firmware limit (truncated on the device) | %d |" % len(st["over_limit"]))
-    for item in st["over_limit"]:
-        print("|   %s | |" % item)
     print("| longest manufacturer / model / handler name | %d / %d / %d (limits %d / %d / %d) |" % (st["longest_name"][0], st["longest_name"][1], st["longest_name"][2], MANUF_MAX, MODEL_MAX, NAME_MAX))
     print("| handler tables from HOMEd sources | %d bindings, %d reportings, %d polls |" % (len(homed.bind), len(homed.rep), len(homed.poll)))
     print("| records without properties/exposes | %d |" % st["no_props"])

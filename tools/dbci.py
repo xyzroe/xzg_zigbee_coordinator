@@ -6,6 +6,7 @@
 Runs dbgen.py on the pinned upstream checkout (+ the custom/ descriptions of this repository), compares with the
 previous build (default: what is already in --out), and writes into --out (replacing it):
   index.json, m/, d/  - manufacturer chain (root -> manufacturer -> description), served as <libUrl>/index.json ...
+  b1/                 - the descriptions of d/ in binary form (tools/xzd.py)
   meta.json           - schema, upstream sha, model count, generated (upstream commit time), sizes
   report.md           - new/changed/removed models, unknown handler names, unconvertible models,
                         firmware handler coverage (check_handlers.py), size statistics
@@ -17,12 +18,15 @@ import argparse, glob, json, os, shutil, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import check_handlers  # noqa: E402
+import xzd  # noqa: E402
 
 SCHEMA = 2
+BLOB = 1                 # "b" of the root: binary descriptions in b1/
 MAX_DESC = 32 * 1024     # zb_lib.h ZB_LIB_MAX_DESC
+MAX_BLOB = 16 * 1024     # zb_lib.h ZB_LIB_MAX_BLOB  (b1/<hash>.xzd)
 MAX_ROOT = 8 * 1024      # zb_lib.h ZB_LIB_MAX_ROOT  (index.json)
 MAX_MANUF = 12 * 1024    # zb_lib.h ZB_LIB_MAX_MANUF (m/<hash>.json)
-OUT_ITEMS = ("index.json", "m", "d", "meta.json", "report.md", "coverage.json",
+OUT_ITEMS = ("index.json", "m", "d", "b1", "meta.json", "report.md", "coverage.json",
              "v1", "v2")  # v1/v2: layout of the old zigbee-db branch, removed on the first build
 
 
@@ -93,10 +97,22 @@ def check(stage, proot, max_drop):
         d = json.load(open(os.path.join(stage, "d", h + ".json"), encoding="utf-8"))
         if set(d) - DESC_KEYS:
             err.append("d/%s.json: unknown keys %s" % (h, sorted(set(d) - DESC_KEYS)))
+    bfiles = set(os.path.basename(f)[:-4] for f in glob.glob(os.path.join(stage, "b1", "*.xzd")))
+    if root.get("b") != BLOB or bfiles != dfiles or len(os.listdir(os.path.join(stage, "b1"))) != len(bfiles):
+        err.append("b1/ does not match d/: %d of %d files" % (len(bfiles & dfiles), len(dfiles)))
+    bsizes = []
+    for h in sorted(bfiles & dfiles):
+        blob = open(os.path.join(stage, "b1", h + ".xzd"), "rb").read()
+        bsizes.append(len(blob))
+        if len(blob) > MAX_BLOB:
+            err.append("b1/%s.xzd over %d bytes" % (h, MAX_BLOB))
+        if blob != xzd.encode(open(os.path.join(stage, "d", h + ".json"), "rb").read()):
+            err.append("b1/%s.xzd is not the description of d/%s.json" % (h, h))
     if proot and proot.get("c") and models < proot["c"] * (1 - max_drop / 100.0):
         err.append("model count dropped %d -> %d (more than %g %%)" % (proot["c"], models, max_drop))
     st = {"root": rsize, "manufacturers": len(mfiles), "m_avg": sum(msizes) // max(1, len(msizes)), "m_max": max(msizes or [0]),
-          "descriptions": len(dfiles), "d_max": max(dsizes or [0]), "total": rsize + sum(msizes) + sum(dsizes)}
+          "descriptions": len(dfiles), "d_max": max(dsizes or [0]), "b_max": max(bsizes or [0]), "b_total": sum(bsizes),
+          "total": rsize + sum(msizes) + sum(dsizes) + sum(bsizes)}
     return err, st
 
 
@@ -167,8 +183,8 @@ def main():
               "| schema | %d |" % SCHEMA,
               "| models | %d (from %d records, %d HOMEd files; %d custom) |" % (root["c"], st["records"], st["files"], len(st["custom"])),
               "| exact / wildcard | %d / %d |" % (st["exact"], sum(st["wildcard"].values())),
-              "| sizes | root %d B, %d manufacturer files avg %d B / max %d B, %d unique descriptions max %d B, total %d B (limits %d / %d / %d) |" % (
-                  db.get("root", 0), db.get("manufacturers", 0), db.get("m_avg", 0), db.get("m_max", 0), db.get("descriptions", 0), db.get("d_max", 0), db.get("total", 0), MAX_ROOT, MAX_MANUF, MAX_DESC),
+              "| sizes | root %d B, %d manufacturer files avg %d B / max %d B, %d unique descriptions max %d B (binary: max %d B, total %d B), total %d B (limits %d / %d / %d) |" % (
+                  db.get("root", 0), db.get("manufacturers", 0), db.get("m_avg", 0), db.get("m_max", 0), db.get("descriptions", 0), db.get("d_max", 0), db.get("b_max", 0), db.get("b_total", 0), db.get("total", 0), MAX_ROOT, MAX_MANUF, MAX_DESC),
               "| vs previous build | %d new, %d changed, %d removed%s |" % (len(new), len(changed), len(gone), "" if proot else " (no previous build)"),
               "| schema regressions | %s |" % (len(err) or "none"), ""]
         if err:
@@ -176,7 +192,6 @@ def main():
         md += ["## Custom descriptions (custom/, win over the HOMEd import)", "", lst(st["custom"]), "## New models", "", lst(new), "## Changed models", "", lst(changed), "## Removed models", "", lst(gone),
                "## Handler names unknown to the HOMEd registry", "", lst(unknown),
                "## Models not converted", "", lst(sorted(set("%s / %s: %s" % (s["manufacturer"], s["model"] or "*", s["reason"]) for s in st["skipped"]))),
-               "## Lists truncated on the device", "", lst(sorted(st["over_limit"])),
                check_handlers.markdown(cov), ""]
 
         if os.path.isdir(a.out):
@@ -184,7 +199,7 @@ def main():
                 p = os.path.join(a.out, x)
                 shutil.rmtree(p) if os.path.isdir(p) else (os.remove(p) if os.path.exists(p) else None)
         os.makedirs(a.out, exist_ok=True)
-        for x in ("index.json", "m", "d"):
+        for x in ("index.json", "m", "d", "b1"):
             (shutil.copytree if x != "index.json" else shutil.copy)(os.path.join(stage, x), os.path.join(a.out, x))
         with open(os.path.join(a.out, "meta.json"), "w", encoding="utf-8") as f:
             json.dump(meta, f, indent=1, sort_keys=True)
