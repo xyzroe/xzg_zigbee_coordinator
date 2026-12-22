@@ -42,7 +42,25 @@ int main(int argc, char **argv)
     snprintf(f1, sizeof(f1), "%s/a-my.json", ext);
     snprintf(f2, sizeof(f2), "%s/b-sonoff.json", ext);
     zb_lib_cfg_t c = {.url = url, .root = root, .ext = ext, .on_done = on_done};
+    char bad[200];
+    snprintf(bad, sizeof(bad), "%s/none", url);
+    bool wrong = argc > 2 && !strcmp(argv[2], "wrong");
+    if (wrong) c.url = bad;
     if (zb_lib_init(&c)) return 1;
+    if (wrong) { // no library at the URL: not "missing", visible in the status; the right URL helps without a restart
+        zb_lib_stat_t s;
+        uint32_t gen = zb_lib_gen();
+        req("SONOFF", "S60ZBTPF", ESP_ERR_INVALID_RESPONSE);
+        zb_lib_status(&s);
+        if (s.cond != ZB_LIB_COND_NO_INDEX || s.http != 404 || s.fails != 1 || s.neg) { printf("FAIL wrong URL: cond %d http %d fails %u neg %u\n", s.cond, s.http, s.fails, s.neg); fail++; }
+        zb_lib_set_url(url);
+        if (zb_lib_gen() == gen) { printf("FAIL gen\n"); fail++; }
+        req("SONOFF", "S60ZBTPF", ESP_OK);
+        zb_lib_status(&s);
+        if (s.cond != ZB_LIB_COND_OK || s.fails || s.http != 200) { printf("FAIL right URL: cond %d http %d fails %u\n", s.cond, s.http, s.fails); fail++; }
+        printf("wrong URL -> %s\n", fail ? "FAIL" : "ok");
+        return fail;
+    }
     req("SONOFF", "S60ZBTPF", ESP_OK);              // exact: root + m/sonoff + d
     req("", "lumi.sensor_motion", ESP_OK);          // no manufacturerName: wildcard group (manufacturer "")
     req("LUMI", "lumi.sensor_motion", ESP_OK);      // LUMI is an alias: not in the root, falls back to the group

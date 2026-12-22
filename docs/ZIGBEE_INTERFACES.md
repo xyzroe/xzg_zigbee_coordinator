@@ -105,8 +105,9 @@ All JSON, auth = same as other `/api` handlers. Errors: HTTP 4xx/5xx + `{"error"
 
 | Method + path | Request | Response |
 |---|---|---|
-| GET `/api/zigbee/status` | - | `{"mode":1,"state":"up"/"starting"/"down"/"error","adapter":"zstack","fw":"...","ieee":"00124b...","channel":11,"panId":"1a62","extPanId":"dddd...","permitJoin":0,"devices":12,"maxDevices":150,"lib":{"url":"...","state":"ok"/"off"/"error","cached":34},"rxDrop":0,"uptime":3600}` (permitJoin = seconds left) |
+| GET `/api/zigbee/status` | - | `{"mode":1,"state":"up"/"starting"/"down"/"error","adapter":"zstack","fw":"...","ieee":"00124b...","channel":11,"panId":"1a62","extPanId":"dddd...","permitJoin":0,"devices":12,"maxDevices":150,"lib":{"url":"...","state":"ok"/"off"/"error"/"noIndex","cached":34},"rxDrop":0,"uptime":3600}` (permitJoin = seconds left) |
 | | | `storage` (since v0.5.1): `ok`, `noCache` (filesystem nearly full: descriptions are not cached, downloaded again after a restart), `full` (device records and groups are not saved; tried again every few minutes) |
+| | | `lib.state` (real value since v0.5.2): `error` = the last request got no answer or a server error, `noIndex` = the server answers, but `index.json` is missing or no library index. While `index.json` is not usable: `lib.fails` = attempts in a row, `lib.http` = last HTTP status (0 = no answer). Also in the MQTT status |
 | POST `/api/zigbee/permit_join` | `{"time":180,"ieee":null}` (0 = stop; ieee = via one router) | `{"ok":true,"permitJoin":180}` |
 | GET `/api/zigbee/devices` | - | `{"devices":[DEV,...]}`, chunked, built device by device; 503 `notReady` until the coordinator has started (all endpoints but `status`, `settings`, `log`) |
 | GET `/api/zigbee/device?ieee=..` | - | DEV + `"ep":[...],"exposes":[EXP...],"state":{...},"options":{...},"warnings":[...]` |

@@ -51,6 +51,10 @@ static struct {
     int schema;
     bool blob;          // the root announces binary descriptions (b1/)
     uint32_t index_due, reval_gen, reval_done[64];
+    int index_http;       // last status of index.json, 0 = no answer
+    unsigned index_fails; // refreshes in a row without a usable index
+    bool no_index;        // the server answered, but there is no library at this URL (404, other content)
+    uint32_t gen;         // counts new URLs and recoveries, zb_lib_gen()
     int n_reval_done;
     uint32_t *keep;     // n_keep hashes, room for keep_cap
     size_t n_keep, keep_cap;
@@ -380,8 +384,24 @@ static void root_refresh(void)
     int st = http_get(url, et, et_new, ZB_LIB_MAX_ROOT, &b, &len);
     L.reqs++;
     ZB_LOGI(TAG, "GET %s%s -> %d (%u B)", url, et[0] ? " (If-None-Match)" : "", st, (unsigned)len);
-    L.index_due = now_s() + (st < 0 || st >= 500 ? 30 : ZB_LIB_INDEX_TTL_S);
-    if (st == 200 && b) {
+    int schema = 0;
+    bool usable = st == 304 || (st == 200 && b && (zb_fmt_root_find(b, len, 0, &schema, NULL, NULL) || schema > ZB_LIB_SCHEMA));
+    L.index_http = st > 0 ? st : 0;
+    if (usable) {
+        if (L.index_fails) {
+            zb_mutex_lock(L.mtx);
+            zb_neg_clear(&L.neg);
+            zb_mutex_unlock(L.mtx);
+            L.gen++; // devices without a description are looked up again
+        }
+        L.index_fails = 0;
+    } else if (++L.index_fails == ZB_LIB_WARN_FAILS)
+        ZB_LOGW(TAG, "no device library at %s (index.json: %d): new devices get no description, check the library URL", L.url, st);
+    L.no_index = !usable && st > 0 && st < 500;
+    // unusable: 30 s, 1, 2 .. 32 minutes, then every hour
+    uint32_t retry = L.index_fails && L.index_fails < 8 ? 30u << (L.index_fails - 1) : 3600u;
+    L.index_due = now_s() + (usable ? ZB_LIB_INDEX_TTL_S : retry);
+    if (st == 200 && usable) {
         L.cond = ZB_LIB_COND_OK;
         bool stored = file_write(path, b, len);
         if (stored) // else the old copy keeps its old ETag
@@ -524,13 +544,16 @@ static esp_err_t manuf_lookup(const char *manuf, const char **model, bool any, u
                 return ESP_FAIL; // else offline: the cached copy is still good
         } else {
             L.cond = ZB_LIB_COND_OK;
-            if (st == 404) {
+            if (st == 404 && L.no_index) { // not an answer of a library: "unknown", not "missing", and the cached file stays
+                zb_free(nb);
+                if (!b)
+                    return ESP_ERR_INVALID_RESPONSE;
+            } else if (st == 404) {
                 zb_free(b);
                 zb_free(nb);
                 remove_cached(path);
                 return ESP_ERR_NOT_FOUND;
-            }
-            if (st == 200 && nb) {
+            } else if (st == 200 && nb) {
                 zb_free(b);
                 b = nb;
                 n = (int)len;
@@ -906,7 +929,22 @@ void zb_lib_set_url(const char *url)
     zb_neg_clear(&L.neg);
     L.index_due = now_s();
     L.cond = L.url[0] ? ZB_LIB_COND_OK : ZB_LIB_COND_OFF;
+    L.index_fails = 0;
+    L.index_http = 0;
+    L.no_index = false;
+    for (int i = 0; i < JOBS; i++) // waiting for the old server: now
+        L.jobs[i].due = L.index_due;
+    L.gen++;
     zb_mutex_unlock(L.mtx);
+    zb_sem_give(L.wake);
+}
+
+uint32_t zb_lib_gen(void) { return L.gen; }
+
+const char *zb_lib_cond_str(zb_lib_cond_t c)
+{
+    static const char *const s[] = {"off", "ok", "error", "noIndex"};
+    return s[c <= ZB_LIB_COND_NO_INDEX ? c : ZB_LIB_COND_ERROR];
 }
 
 void zb_lib_keep(const uint32_t *hashes, size_t n)
@@ -934,7 +972,11 @@ void zb_lib_keep(const uint32_t *hashes, size_t n)
 void zb_lib_status(zb_lib_stat_t *st)
 {
     memset(st, 0, sizeof(*st));
-    st->cond = L.cond;
+    st->cond = L.cond == ZB_LIB_COND_OK && L.index_fails ? ZB_LIB_COND_ERROR : L.cond;
+    if (L.no_index && L.cond != ZB_LIB_COND_OFF)
+        st->cond = ZB_LIB_COND_NO_INDEX;
+    st->http = L.index_http;
+    st->fails = L.index_fails;
     st->schema = L.schema ? L.schema : ZB_LIB_SCHEMA;
     st->reqs = L.reqs;
     st->neg = L.neg.n;

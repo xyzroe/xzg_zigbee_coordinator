@@ -24,6 +24,7 @@ files() { ls "$W/$1" | grep -c "^[0-9a-f]\{8\}\.$2\$" || true; }
 cd "$W"
 run cold cache
 run warm cache warm
+run wrong c5 wrong
 grep -q "GET .*/d/" "$W/cold.log" && { echo "libclient: FAIL JSON downloaded although b1/ exists"; exit 1; }
 [ "$(files cache xzd)" -ge 4 ] && [ "$(files cache json)" = 0 ] || { echo "libclient: FAIL cache files"; ls "$W/cache"; exit 1; }
 # cache of an older firmware (<hash>.json + side file "c<content hash>"): converted without a request

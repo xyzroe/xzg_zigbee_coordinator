@@ -401,6 +401,30 @@ static void test_queue(void)
     ticks(40);
     zb_disc_stats(&st);
     CHECK(st.published == 16 && s_nmsg == 16);
+    // reconnect, and events of the device while its configs are being sent: each config once, no topic cleared
+    msgs_clear();
+    zb_disc_on_connect();
+    ticks(12);
+    CHECK(s_nmsg > 0 && s_nmsg < 16);
+    zb_disc_publish(&d);
+    ticks(60);
+    CHECK(s_nmsg == 16);
+    for (int i = 0; i < s_nmsg; i++)
+        CHECK(s_msgs[i].data[0]);
+    // no exposes any more: 16 topics cleared; back again before they are all sent: the rest is cleared, then 16 configs
+    int n_ep = d.n_ep;
+    struct zb_desc *desc = d.desc;
+    msgs_clear();
+    d.desc = NULL;
+    d.n_ep = 0;
+    zb_disc_publish(&d);
+    ticks(8);
+    CHECK(s_nmsg > 0 && s_nmsg < 16);
+    d.desc = desc;
+    d.n_ep = n_ep;
+    zb_disc_publish(&d);
+    ticks(80);
+    CHECK(s_nmsg == 32 && !s_msgs[15].data[0] && s_msgs[16].data[0]);
     // the library changes (description gone -> generic): 16 old topics cleared (empty retained), then the generic one
     free(d.ep[0].in); // the device now has on/off only
     free(d.ep);
@@ -445,12 +469,12 @@ static void test_queue(void)
     CHECK(s_nmsg == 0);
     s_on = true;
     ticks(30);
-    CHECK(s_nmsg == 1 && s_resends == 1 && s_msgs[0].data[0] && !strcmp(s_msgs[0].topic, topic));
+    CHECK(s_nmsg == 1 && s_resends == 2 && s_msgs[0].data[0] && !strcmp(s_msgs[0].topic, topic));
     // (re)connect: the broker may be new -> every config again
     msgs_clear();
     zb_disc_on_connect();
     ticks(10);
-    CHECK(s_nmsg == 1 && s_msgs[0].data[0] && s_resends == 2 && !strcmp(s_msgs[0].topic, topic));
+    CHECK(s_nmsg == 1 && s_msgs[0].data[0] && s_resends == 3 && !strcmp(s_msgs[0].topic, topic));
     // another prefix: the old topic is cleared, the config moves under the new prefix
     msgs_clear();
     s_prefix = "ha2";
@@ -470,7 +494,7 @@ static void test_queue(void)
     if (s_nmsg == 3)
         CHECK(!strcmp(s_msgs[2].topic, topic2) && !s_msgs[2].data[0]);
     zb_disc_stats(&st);
-    CHECK(st.published == 16 + 1 + 1 + 1 + 1);
+    CHECK(st.published == 3 * 16 + 1 + 1 + 1 + 1);
     free(d.ep[0].in);
     free(d.ep);
     s_cur = NULL;

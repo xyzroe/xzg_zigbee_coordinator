@@ -59,7 +59,7 @@ Use the component as a git dependency in the `idf_component.yml` of your main co
 dependencies:
   xyzroe/xzg_zigbee_coordinator:
     git: https://github.com/xyzroe/xzg_zigbee_coordinator.git
-    version: v0.5.1   # tag, branch or commit
+    version: v0.5.2   # tag, branch or commit
 ```
 
 Enable it with `CONFIG_XZG_ZIGBEE=y` (the component compiles nothing otherwise), then start it.

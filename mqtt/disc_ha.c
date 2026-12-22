@@ -675,8 +675,8 @@ typedef struct {
     uint64_t ieee;
     const zb_device_t *d;
     uint32_t hash;
-    char prefix[24];
-    char *set, *clr; // "comp\0obj\0..." / "topic\0...", ended by an empty string
+    char prefix[24], clr_prefix[24];
+    char *set, *clr; // "comp\0obj\0...", ended by an empty string; clr = under clr_prefix
     int ns, nc, si, ci;
     bool done;
 } rec_t;
@@ -719,17 +719,6 @@ static const char *pack_at(const char *p, int i, int sub)
     }
     return "";
 }
-// i-th string of a "topic\0..." list
-static const char *pack_str(const char *p, int i)
-{
-    while (p && *p && i > 0)
-    {
-        p += strlen(p) + 1;
-        i--;
-    }
-    return p && *p ? p : "";
-}
-
 static rec_t *rec_find(uint64_t ieee, bool create)
 {
     rec_t *fr = NULL;
@@ -774,7 +763,7 @@ static uint32_t fnv_f(uint32_t h, double f)
     return ((h ^ u.u[0]) * 16777619u ^ u.u[1]) * 16777619u;
 }
 
-typedef struct { uint32_t h; int n; } hash_ctx_t;
+typedef struct { uint32_t h; int n, len; } hash_ctx_t; // len: bytes of the "comp\0obj\0..." list
 static void hash_cb(const zb_device_t *d, const zb_expose_t *x, void *arg)
 {
     hash_ctx_t *c = arg;
@@ -788,7 +777,13 @@ static void hash_cb(const zb_device_t *d, const zb_expose_t *x, void *arg)
     c->h = fnv_f(c->h, x->min);
     c->h = fnv_f(c->h, x->max);
     c->h = fnv_f(c->h, x->step);
-    c->n += zb_ha_count(d, x);
+    char comp[16], obj[48];
+    for (int i = 0; part_of(d, x, i, comp, obj); i++) // the topics too: some object ids depend on the state keys
+    {
+        c->h = fnv(fnv(c->h, comp), obj);
+        c->len += (int)strlen(comp) + (int)strlen(obj) + 2;
+        c->n++;
+    }
 }
 
 typedef struct { char *set; int len, cap, n; } set_ctx_t;
@@ -811,31 +806,44 @@ static void set_cb(const zb_device_t *d, const zb_expose_t *x, void *arg)
     }
 }
 
-// topics of the current set -> clear list (remove, prefix change, discovery off)
-static void queue_clear(rec_t *r)
+static size_t pack_len(const char *p) // bytes without the final empty string
 {
-    char rid[ZB_GROUP_ID_STR_MAX];
-    zb_group_id_str(r->ieee, rid);
-    int n = pack_count(r->set), len = 2;
-    for (int i = 0; i < n; i++)
-        len += (int)strlen(r->prefix) + (int)strlen(pack_at(r->set, i, 0)) + (int)strlen(pack_at(r->set, i, 1)) + 32; // "/"+16+"/"+"/config" + NUL
-    char *c = len > 2 ? malloc((size_t)len) : NULL;
-    if (c)
-    {
-        int o = 0;
-        for (int i = 0; i < n; i++)
-            o += 1 + snprintf(c + o, (size_t)(len - o), "%s/%s/%s/%s/config", r->prefix, pack_at(r->set, i, 0), rid, pack_at(r->set, i, 1));
-        c[o] = 0;
-    }
-    free(r->clr);
-    r->clr = c;
-    r->nc = c ? n : 0;
-    r->ci = 0;
+    const char *q = p;
+    while (q && *q) q += strlen(q) + 1;
+    return (size_t)(q - p);
 }
 
-static void drop_set(rec_t *r)
+// entities (list of the current prefix, taken over) -> clear list, behind the topics that still wait there
+static void queue_clear(rec_t *r, char *list)
 {
-    free(r->set);
+    if (!list || !*list)
+    {
+        free(list);
+        return;
+    }
+    if (r->ci < r->nc && !strcmp(r->clr_prefix, r->prefix))
+    {
+        const char *rest = pack_at(r->clr, r->ci, 0);
+        size_t a = pack_len(rest), b = pack_len(list);
+        char *m = malloc(a + b + 1);
+        if (m)
+        {
+            memcpy(m, rest, a);
+            memcpy(m + a, list, b + 1);
+            free(list);
+            list = m;
+        }
+    }
+    free(r->clr);
+    r->clr = list;
+    r->nc = pack_count(list);
+    r->ci = 0;
+    snprintf(r->clr_prefix, sizeof(r->clr_prefix), "%s", r->prefix);
+}
+
+static void clear_set(rec_t *r) // every announced entity goes (remove, prefix change, discovery off)
+{
+    queue_clear(r, r->set);
     r->set = NULL;
     r->ns = r->si = 0;
     r->hash = 0;
@@ -859,7 +867,7 @@ void zb_disc_publish(const zb_device_t *d)
         return;
     if (d->lib_state == ZB_LIB_PENDING)
         return; // description still being fetched: do not announce generic entities first
-    hash_ctx_t hc = {2166136261u, 0};
+    hash_ctx_t hc = {2166136261u, 0, 0};
     zb_expose_list(d, hash_cb, &hc);
     hc.h = fnv(hc.h, d->name);
     hc.h = fnv(hc.h, d->manuf);
@@ -868,13 +876,10 @@ void zb_disc_publish(const zb_device_t *d)
     hc.h = fnv(hc.h, d->removed ? "removed" : "");
     char prefix[24];
     snprintf(prefix, sizeof(prefix), "%s", on && s_io->ha_prefix ? s_io->ha_prefix() : "");
-    if (on && r->set && r->hash == hc.h && r->si >= r->ns && !strcmp(prefix, r->prefix))
-        return; // unchanged and on the broker
+    if (on && r->set && r->hash == hc.h && !strcmp(prefix, r->prefix))
+        return; // unchanged: on the broker or still being sent
     if (!on || d->removed || hc.n == 0 || strcmp(prefix, r->prefix))
-    {
-        queue_clear(r);
-        drop_set(r);
-    }
+        clear_set(r);
     r->d = d;
     r->ieee = d->ieee;
     r->hash = hc.h;
@@ -882,50 +887,39 @@ void zb_disc_publish(const zb_device_t *d)
     if (!on || d->removed)
         return;
     if (!hc.n)
-    {
-        r->done = true;
-        return;
-    }
-    char *old = r->set;
-    int old_n = pack_count(old);
-    set_ctx_t c = {malloc((size_t)hc.n * 68 + 2), 0, hc.n * 68 + 2, 0};
+        return; // the tick sends the topics to clear, then forgets the record
+    set_ctx_t c = {malloc((size_t)hc.len + 1), 0, hc.len + 1, 0};
     if (!c.set)
     {
-        drop_set(r);
+        r->hash = 0; // the next event tries again
         return;
     }
     zb_expose_list(d, set_cb, &c);
     c.set[c.len] = 0; // end of the list (an empty string)
-    char *fit = realloc(c.set, (size_t)c.len + 1); // sized for the longest names: give the rest back
-    if (fit)
-        c.set = fit;
-    if (old)
+    if (r->set)
     {
-        // entities that are gone (library change): clear their topics before the new ones
-        char rid[ZB_GROUP_ID_STR_MAX];
-        zb_group_id_str(r->ieee, rid);
-        int ci = 0, nc = 0;
-        char *clr = old_n ? malloc((size_t)old_n * 160 + 2) : NULL;
-        if (clr)
+        // entities that are gone (library change): clear their topics before the new ones. The old list is reduced to them in place.
+        char *w = r->set;
+        for (const char *comp = r->set; *comp;)
         {
-            for (int i = 0; i < old_n; i++)
+            const char *obj = comp + strlen(comp) + 1, *next = obj + strlen(obj) + 1;
+            bool kept = false; // same entity: the new config overwrites the retained one
+            for (const char *q = c.set; *q && !kept;)
             {
-                bool kept = false;
-                for (int j = 0; j < c.n && !kept; j++)
-                    kept = !strcmp(pack_at(old, i, 0), pack_at(c.set, j, 0)) && !strcmp(pack_at(old, i, 1), pack_at(c.set, j, 1));
-                if (kept)
-                    continue; // same entity: the new config overwrites the retained one
-                ci += 1 + snprintf(clr + ci, (size_t)(old_n * 160 + 2 - ci), "%s/%s/%s/%s/config", r->prefix, pack_at(old, i, 0), rid, pack_at(old, i, 1));
-                nc++;
+                const char *qo = q + strlen(q) + 1;
+                kept = !strcmp(comp, q) && !strcmp(obj, qo);
+                q = qo + strlen(qo) + 1;
             }
-            clr[ci] = 0;
-            free(r->clr);
-            r->clr = clr;
-            r->nc = nc;
-            r->ci = 0;
+            if (!kept)
+            {
+                memmove(w, comp, (size_t)(next - comp));
+                w += next - comp;
+            }
+            comp = next;
         }
+        *w = 0;
+        queue_clear(r, r->set);
     }
-    free(old);
     r->set = c.set;
     r->ns = c.n;
     r->si = 0;
@@ -937,8 +931,7 @@ void zb_disc_remove(uint64_t ieee)
     rec_t *r = rec_find(ieee, false);
     if (!r)
         return;
-    queue_clear(r);
-    drop_set(r);
+    clear_set(r);
 }
 
 // config #idx over all exposes of a device
@@ -989,10 +982,7 @@ void zb_disc_tick(void)
             {
                 for (int i = 0; i < s_nrecs; i++)
                     if (s_recs[i].d && s_recs[i].set)
-                    {
-                        queue_clear(&s_recs[i]);
-                        drop_set(&s_recs[i]);
-                    }
+                        clear_set(&s_recs[i]);
             }
             else
                 s_reload = true;
@@ -1028,7 +1018,10 @@ void zb_disc_tick(void)
             continue;
         if (r->ci < r->nc)
         {
-            if (pub(pack_str(r->clr, r->ci), "") < 0)
+            char topic[176], id[ZB_GROUP_ID_STR_MAX];
+            zb_group_id_str(r->ieee, id);
+            snprintf(topic, sizeof(topic), "%s/%s/%s/%s/config", r->clr_prefix, pack_at(r->clr, r->ci, 0), id, pack_at(r->clr, r->ci, 1));
+            if (pub(topic, "") < 0)
             {
                 s_backoff = 10; // not connected: retry in a second
                 return;
