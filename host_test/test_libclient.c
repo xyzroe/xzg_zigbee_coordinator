@@ -1,6 +1,6 @@
 // Host check of library/libclient.c (ddb chain root -> manufacturer -> description, external converters) against a
 // running libserver (LIB=http://127.0.0.1:8099) that serves a dbgen.py output:
-//   build/test_libclient <cache dir> [warm]
+//   build/test_libclient <cache dir> [warm|json]      json = the library has no usable b1/: descriptions are converted from d/
 // cold run (empty cache): every level is downloaded once; warm run (same cache dir, new process): root answers
 // 304, manufacturer files and descriptions come from the cache -> exactly 1 request. make libclient
 // Cold run also puts HOMEd files into <cache dir>.ext (external converters): they win over ddb, are picked up
@@ -35,6 +35,7 @@ int main(int argc, char **argv)
 {
     const char *url = getenv("LIB") ? getenv("LIB") : "http://127.0.0.1:8099";
     bool warm = argc > 2 && !strcmp(argv[2], "warm");
+    bool json = argc > 2 && !strcmp(argv[2], "json");
     const char *root = argc > 1 ? argv[1] : "/tmp/zblibtest";
     char ext[256], f1[300], f2[300];
     snprintf(ext, sizeof(ext), "%s.ext", root);
@@ -60,7 +61,7 @@ int main(int argc, char **argv)
         char hs[9], p[300];
         struct stat sb;
         zb_lib_hash_str(zb_lib_hash("IKEA of Sweden", "TRADFRI on/off switch"), hs);
-        snprintf(p, sizeof(p), "%s/%s.json", root, hs);
+        snprintf(p, sizeof(p), "%s/%s.xzd", root, hs);
         if (!stat(p, &sb)) { printf("FAIL cached on a full filesystem\n"); fail++; }
         zb_port_set_fs_free(NULL);
         zb_lib_keep(NULL, 0);
@@ -113,13 +114,18 @@ int main(int argc, char **argv)
         zb_lib_status(&st);
         if (st.cached < MANY) { printf("FAIL cached %u of %d\n", st.cached, MANY); fail++; }
         remove(f1);
-        zb_host_heap = 30000; // a description whose JSON tree does not fit is refused before parsing (ZB_HEAP_RESERVE)
-        req("Slacky-DIY", "FreePad-20K-SlD", ESP_ERR_NO_MEM);
+        zb_host_heap = 30000; // the binary form needs its own size only; a JSON tree that does not fit is refused before parsing
+        req("Slacky-DIY", "FreePad-20K-SlD", json ? ESP_ERR_NO_MEM : ESP_OK);
+        if (!json) {
+            d = zb_lib_get(zb_lib_hash("Slacky-DIY", "FreePad-20K-SlD"));
+            if (!d || zb_desc_n(d, ZB_EXP) != 141 || d->n_bind != 101) { printf("FAIL FreePad lists %u/%u\n", zb_desc_n(d, ZB_EXP), d ? d->n_bind : 0); fail++; }
+            zb_lib_release(d);
+        }
         zb_host_heap = (size_t)1 << 30;
         printf("  external: missing -> found, priority over ddb, removed -> ddb, 0 requests\n");
     }
     // cold: + d of the full filesystem check; root, m/sonoff, d, m/"" (group), d, m/tuya, d (LUMI: group file and description cached already)
-    unsigned want_max = warm ? 1 : 8;
+    unsigned want_max = warm ? 1 : json ? 14 : 8; // json: + a 404 or a damaged file per description
     if (st.reqs > want_max || st.schema != ZB_LIB_SCHEMA) { printf("FAIL reqs %lu (max %u) schema %d\n", (unsigned long)st.reqs, want_max, st.schema); fail++; }
     printf("%s: reqs %lu cached %u neg %u -> %s\n", warm ? "warm" : "cold", (unsigned long)st.reqs, st.cached, st.neg, fail ? "FAIL" : "ok");
     return fail;
