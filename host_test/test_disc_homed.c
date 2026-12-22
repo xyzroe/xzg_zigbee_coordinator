@@ -10,6 +10,7 @@
 static int fails = 0, checks = 0;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
+extern size_t zb_host_heap; // port_posix.c
 // ---- device DB stand-in (zb core API) and MQTT transport log ---------------------------------------------
 #define MAX_DEV 8
 static zb_device_t *g_dev[MAX_DEV];
@@ -322,6 +323,20 @@ int main(int argc, char **argv)
     for (int i = 0; i < 25; i++) { g_ms += 100; zb_disc_homed_tick(); }
     CHECK(g_npub == 4); // off: silent
     zb_disc_homed_set_cfg(NULL, NULL);
+
+    // ---- 7b. not enough memory for one definition: skipped, tried again after a minute
+    reset();
+    mk("a4c1382e4e29ffff", "Plug S60", "SONOFF", "S60ZBTPF", "s60zgbtpf.json", 1, NULL);
+    zb_disc_homed_configure(true, "homed");
+    size_t heap = zb_host_heap;
+    zb_host_heap = 100;
+    for (int i = 0; i < 300; i++) { g_ms += 100; zb_disc_homed_tick(); }
+    CHECK(g_npub == 0);
+    zb_host_heap = heap;
+    for (int i = 0; i < 250; i++) { g_ms += 100; zb_disc_homed_tick(); }
+    CHECK(g_npub == 0); // 55 s
+    for (int i = 0; i < 100; i++) { g_ms += 100; zb_disc_homed_tick(); }
+    CHECK(g_npub == 1 && !strcmp(g_pub[0].topic, TP) && g_pub[0].data[0] == '{');
 
     // ---- 8. generic mode follows the state handlers (Leleka AQ1: on/off is an in-cluster on ep 1 and an out-cluster on ep 2..N)
     reset();
