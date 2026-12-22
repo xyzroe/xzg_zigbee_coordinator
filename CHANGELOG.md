@@ -5,6 +5,12 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+- Less internal RAM: parsed device descriptions and the root index are allocated with `zb_malloc` (PSRAM when present); the library client's tables and the pinned hash list are no longer static data; the 8 KB eviction table exists only during the scan.
+- Fix: removing a device releases its library description (it could never leave the RAM table before).
+- Fix: a duplicate device record skipped while loading the database no longer leaks its state.
+- Fix: more than 48 different models: the table of parsed descriptions grows (up to 400) instead of silently running further devices in generic mode.
+- Fix: with more than 24 different models the remaining devices never got their description after a restart (job queue full); they are requested again until a slot is free.
+
 ## [0.4.1] - 2026-12-15
 
 - Radio: chip model of ZBOSS NCP radios (ESP32-H2/C6/...) from the Espressif ROM loader: `zb_radio_esp_identify()` (ZBOSS "bsl", host UART at 115200, SLIP SYNC + GET_SECURITY_INFO chip id, NCP baud restored, always "run"), `zb_radio_esp_chip_name()`; `zb_radio_probe(..., ZBOSS, true, ...)` fills `chip`. Host test with a simulated ROM loader.

@@ -7,8 +7,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "zb_core_int.h"
+#include "zb_lib.h"
 
 static const char *TAG = "zb_db";
+void zb_lib_release(const zb_desc_t *d) __attribute__((weak)); // optional
 static zb_device_t **s_dev;
 static uint16_t s_max, s_n;
 #define ZB_DEVDB_CAP 400 // D10 upper bound of maxDevices
@@ -208,6 +210,17 @@ int zb_ep_group_remove(zb_endpoint_t *e, uint16_t id)
     return 0;
 }
 
+// everything a record owns, then the record itself
+static void dev_free(zb_device_t *d)
+{
+    zb_dev_free_eps(d);
+    cJSON_Delete(d->options);
+    cJSON_Delete(d->state);
+    if (d->desc && zb_lib_release)
+        zb_lib_release((const zb_desc_t *)d->desc); // else the description could never leave the RAM table
+    zb_free(d);
+}
+
 void zb_devdb_remove(zb_device_t *d)
 {
     zb_group_forget(d); // no running Groups cluster request may point at it any more
@@ -220,12 +233,7 @@ void zb_devdb_remove(zb_device_t *d)
             s_n--;
             break;
         }
-    zb_dev_free_eps(d);
-    if (d->options)
-        cJSON_Delete(d->options);
-    if (d->state)
-        cJSON_Delete(d->state);
-    zb_free(d);
+    dev_free(d);
 }
 
 static cJSON *u16_array(const uint16_t *v, int n)
@@ -393,8 +401,7 @@ static zb_device_t *load_file(const char *path)
         return NULL;
     zb_device_t *d = zb_calloc(1, sizeof(*d));
     if (d && !zb_devdb_from_json(d, j)) {
-        zb_dev_free_eps(d);
-        zb_free(d);
+        dev_free(d);
         d = NULL;
     }
     cJSON_Delete(j);
@@ -423,10 +430,7 @@ int zb_devdb_load(void)
             continue;
         }
         if (s_n >= ZB_DEVDB_CAP || zb_dev_find(d->ieee)) { // known devices stay even above a lowered limit
-            zb_dev_free_eps(d);
-            if (d->options)
-                cJSON_Delete(d->options);
-            zb_free(d);
+            dev_free(d);
             continue;
         }
         d->active = false; // until heard from

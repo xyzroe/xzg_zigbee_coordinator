@@ -24,7 +24,6 @@ static const char *TAG = "zb_lib";
 #include "esp_http_client.h"
 #endif
 
-#define RAM_MAX ZB_LIB_RAM_MAX
 #define JOBS ZB_LIB_JOBS_MAX
 #define NEG_MAX 32
 
@@ -39,9 +38,11 @@ static struct {
     zb_lib_cfg_t cfg;
     zb_mutex_t *mtx;
     zb_sem_t *wake;
-    ram_ent_t ram[RAM_MAX];
-    job_t jobs[JOBS];
-    zb_neg_ent_t neg_st[NEG_MAX];
+    // tables from zb_calloc() in zb_lib_init (PSRAM when present), not static data: the internal RAM stays free
+    ram_ent_t *ram;     // ram_cap entries; replaced by a larger table (ram_grow) under mtx, by the zb_lib task only
+    int ram_cap;
+    job_t *jobs;        // JOBS
+    zb_neg_ent_t *neg_st; // NEG_MAX
     zb_neg_t neg;
     uint32_t reqs;
     zb_lib_cond_t cond;
@@ -49,7 +50,7 @@ static struct {
     int mroot_n, schema;
     uint32_t index_due, reval_gen, reval_done[64];
     int n_reval_done;
-    uint32_t keep[ZB_LIB_KEEP_MAX];
+    uint32_t *keep;     // ZB_LIB_KEEP_MAX
     size_t n_keep;
 } L;
 
@@ -237,7 +238,7 @@ static bool file_write(const char *path, const char *buf, size_t len)
 // ------------------------------------------------------------------ RAM table
 static ram_ent_t *ram_find(uint32_t hash)
 {
-    for (int i = 0; i < RAM_MAX; i++)
+    for (int i = 0; i < L.ram_cap; i++)
         if (L.ram[i].d && L.ram[i].hash == hash)
             return &L.ram[i];
     return NULL;
@@ -251,22 +252,41 @@ static void unref(zb_desc_t *d) // lock held
         zb_fmt_desc_free(d);
 }
 
-static void ram_put(uint32_t key, zb_desc_t *d)
+// every description is in use by a device: double the table, up to one entry per device (lock held)
+static ram_ent_t *ram_grow(void)
+{
+    int cap = L.ram_cap * 2 < ZB_LIB_KEEP_MAX ? L.ram_cap * 2 : ZB_LIB_KEEP_MAX;
+    ram_ent_t *t = cap > L.ram_cap ? zb_calloc(cap, sizeof(*t)) : NULL;
+    if (!t)
+        return NULL;
+    memcpy(t, L.ram, L.ram_cap * sizeof(*t));
+    ram_ent_t *e = &t[L.ram_cap];
+    zb_free(L.ram);
+    L.ram = t;
+    L.ram_cap = cap;
+    return e;
+}
+
+// takes ownership of d; false = no room (d is freed), the device runs in generic mode
+static bool ram_put(uint32_t key, zb_desc_t *d)
 {
     zb_mutex_lock(L.mtx);
     ram_ent_t *e = ram_find(key);
     if (!e)
-        for (int i = 0; i < RAM_MAX && !e; i++)
+        for (int i = 0; i < L.ram_cap && !e; i++)
             if (!L.ram[i].d)
                 e = &L.ram[i];
     if (!e) { // full: drop an unreferenced one
-        for (int i = 0; i < RAM_MAX && !e; i++)
+        for (int i = 0; i < L.ram_cap && !e; i++)
             if (L.ram[i].d->refs == 1) {
                 zb_fmt_desc_free(L.ram[i].d);
                 L.ram[i].d = NULL;
                 e = &L.ram[i];
             }
+        if (!e)
+            e = ram_grow();
     }
+    bool ok = e != NULL;
     if (e) {
         if (e->d && e->d != d)
             unref(e->d);
@@ -275,6 +295,9 @@ static void ram_put(uint32_t key, zb_desc_t *d)
     } else
         zb_fmt_desc_free(d);
     zb_mutex_unlock(L.mtx);
+    if (!ok)
+        ZB_LOGW(TAG, "%08lx: no room for the description, generic mode", (unsigned long)key);
+    return ok;
 }
 
 // ------------------------------------------------------------------ ETag side files, root, LRU eviction
@@ -359,12 +382,14 @@ static void root_refresh(void)
 // LRU over <hash>.json descriptions in the cache dir (atime = mtime, refreshed on use); pinned = joined devices
 static void evict(void)
 {
-    static zb_lru_ent_t ents[ZB_LIB_MAX_FILES + 8];
+    zb_lru_ent_t *ents = zb_malloc((ZB_LIB_MAX_FILES + 8) * sizeof(*ents)); // 8 KB, only during the scan
+    DIR *dir = ents ? opendir(L.root) : NULL;
+    if (!dir) { // out of memory: the next download tries again
+        zb_free(ents);
+        return;
+    }
     zb_lru_t lru;
     zb_lru_init(&lru, ents, ZB_LIB_MAX_FILES + 8);
-    DIR *dir = opendir(L.root);
-    if (!dir)
-        return;
     struct dirent *de;
     char p[100];
     while ((de = readdir(dir))) {
@@ -389,6 +414,7 @@ static void evict(void)
         remove_cached(p);
         zb_lru_remove(&lru, v);
     }
+    zb_free(ents);
 }
 
 // manufacturer files m_<hash>.json: at most ZB_LIB_MANUF_FILES, least recently used goes first
@@ -546,8 +572,7 @@ static esp_err_t desc_get(job_t *j, const char *manuf, const char *model, uint32
     zb_free(b);
     ZB_LOGI(TAG, "%08lx: %s \"%s\" (%s) via %s/%s", (unsigned long)j->hash, cached ? "cache" : "downloaded", d->text, d->vendor,
             manuf[0] ? manuf : "*", model[0] ? model : "*");
-    ram_put(j->hash, d);
-    return ESP_OK;
+    return ram_put(j->hash, d) ? ESP_OK : ESP_ERR_INVALID_STATE; // final: generic mode
 }
 
 // ------------------------------------------------------------------ external converters
@@ -599,7 +624,7 @@ static void ext_check(void)
     L.ext_sig = sig;
     zb_mutex_lock(L.mtx);
     zb_neg_clear(&L.neg);
-    for (int i = 0; i < RAM_MAX; i++)
+    for (int i = 0; i < L.ram_cap; i++)
         if (L.ram[i].d) {
             unref(L.ram[i].d);
             L.ram[i].d = NULL;
@@ -630,8 +655,7 @@ static esp_err_t ext_get(job_t *j)
         }
         d->external = true;
         ZB_LOGI(TAG, "%08lx: external %s \"%s\"", (unsigned long)j->hash, path, d->text);
-        ram_put(j->hash, d);
-        return ESP_OK;
+        return ram_put(j->hash, d) ? ESP_OK : ESP_ERR_INVALID_STATE;
     }
     return ESP_ERR_NOT_FOUND;
 }
@@ -643,8 +667,9 @@ static esp_err_t fetch(job_t *j)
 {
     if (j->hash != zb_lib_hash(j->manuf, j->model) || (!j->manuf[0] && !j->model[0]))
         return ESP_ERR_NOT_FOUND; // only a hash: the chain needs the names
-    if (ext_get(j) == ESP_OK)
-        return ESP_OK;
+    esp_err_t er = ext_get(j);
+    if (er != ESP_ERR_NOT_FOUND)
+        return er;
     if (!L.url[0]) // no library URL = external converters only, else generic mode (D5)
         return ESP_ERR_INVALID_STATE;
     if (L.schema > ZB_LIB_SCHEMA)
@@ -742,6 +767,19 @@ esp_err_t zb_lib_init(const zb_lib_cfg_t *cfg)
 {
     if (L.run)
         return ESP_ERR_INVALID_STATE;
+    zb_fmt_set_alloc(zb_malloc, zb_free); // parsed descriptions and the root index: PSRAM when present
+    if (!L.ram) {
+        L.ram = zb_calloc(ZB_LIB_RAM_MAX, sizeof(*L.ram));
+        L.ram_cap = L.ram ? ZB_LIB_RAM_MAX : 0;
+    }
+    if (!L.jobs)
+        L.jobs = zb_calloc(JOBS, sizeof(*L.jobs));
+    if (!L.neg_st)
+        L.neg_st = zb_calloc(NEG_MAX, sizeof(*L.neg_st));
+    if (!L.keep)
+        L.keep = zb_calloc(ZB_LIB_KEEP_MAX, sizeof(*L.keep));
+    if (!L.ram || !L.jobs || !L.neg_st || !L.keep)
+        return ESP_ERR_NO_MEM; // not running: requests are refused, no mutex yet
     L.cfg = *cfg;
     snprintf(L.url, sizeof(L.url), "%s", cfg->url ? cfg->url : "");
     size_t ul = strlen(L.url);
@@ -777,6 +815,8 @@ esp_err_t zb_lib_init(const zb_lib_cfg_t *cfg)
 
 void zb_lib_set_url(const char *url)
 {
+    if (!L.mtx)
+        return;
     zb_mutex_lock(L.mtx);
     snprintf(L.url, sizeof(L.url), "%s", url ? url : "");
     zb_neg_clear(&L.neg);
@@ -787,6 +827,8 @@ void zb_lib_set_url(const char *url)
 
 void zb_lib_keep(const uint32_t *hashes, size_t n)
 {
+    if (!L.mtx)
+        return;
     zb_mutex_lock(L.mtx);
     L.n_keep = n > ZB_LIB_KEEP_MAX ? ZB_LIB_KEEP_MAX : n;
     memcpy(L.keep, hashes, L.n_keep * sizeof(uint32_t));
@@ -800,8 +842,12 @@ void zb_lib_status(zb_lib_stat_t *st)
     st->schema = L.schema ? L.schema : ZB_LIB_SCHEMA;
     st->reqs = L.reqs;
     st->neg = L.neg.n;
-    for (int i = 0; i < RAM_MAX; i++)
+    if (!L.mtx)
+        return;
+    zb_mutex_lock(L.mtx); // the table may be replaced by ram_grow()
+    for (int i = 0; i < L.ram_cap; i++)
         st->cached += L.ram[i].d != NULL;
+    zb_mutex_unlock(L.mtx);
 }
 
 esp_err_t zb_lib_request(uint32_t hash, const char *manuf, const char *model)

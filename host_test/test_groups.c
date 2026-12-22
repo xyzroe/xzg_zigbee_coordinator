@@ -151,6 +151,10 @@ int zb_glue_group_set(uint16_t id, const cJSON *values)
     return g && cJSON_IsObject(values) ? zb_handlers_set((zb_device_t *)g, 0, values, NULL) : -1;
 }
 
+static const zb_desc_t *s_released; // library client is not linked here
+static int s_n_released;
+void zb_lib_release(const zb_desc_t *d) { s_released = d; s_n_released++; }
+
 static zb_device_t *add_dev(uint64_t ieee, const uint16_t *in, uint8_t n)
 {
     zb_device_t *d = zb_devdb_add(ieee, 0x1000 + (uint16_t)ieee);
@@ -464,6 +468,21 @@ int main(int argc, char **argv)
     b = zb_dev_find(ib);
     CHECK(b && b->ep[0].n_grp == 2 && b->ep[0].grp[0] == 1 && b->ep[0].grp[1] == 7);
     golden("groups.json 2", file(pf), "{\"groups\":[{\"id\":1,\"name\":\"Kitchen\"},{\"id\":7,\"name\":\"Hall\"}]}");
+
+    // ---- the same directory once more: known records are skipped and freed completely (LeakSanitizer where available) ----
+    CHECK(zb_devdb_load() == 2 && zb_dev_find(ib) == b);
+
+    // ---- removing a device releases its library description, exactly once ----
+    static zb_desc_t desc = { .refs = 2 };
+    const uint16_t in6[] = { 6 };
+    zb_device_t *x = add_dev(0x124b0000000099ull, in6, 1);
+    x->desc = (struct zb_desc *)&desc;
+    x->state = cJSON_CreateObject();
+    zb_devdb_remove(x);
+    CHECK(s_n_released == 1 && s_released == &desc && !zb_dev_find(0x124b0000000099ull));
+    x = add_dev(0x124b0000000099ull, in6, 1); // no description: nothing to release
+    zb_devdb_remove(x);
+    CHECK(s_n_released == 1);
 
     // ---- delete: membership records + file + retained topics cleared ----
     s_g1_avail_cleared = 0;
