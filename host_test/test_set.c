@@ -71,6 +71,8 @@ int main(void)
 
     const uint16_t in[] = {0, 3, 10, 6, 8};
     zb_device_t *d = zb_devdb_add(ieee, 0x16b6);
+    const uint16_t in2[] = {0x040d};
+    zb_dev_set_ep(d, 2, 0x0104, 0x0002, in2, 1, NULL, 0); // listed first, has no On/Off: MQTT gives no endpoint
     zb_dev_set_ep(d, 1, 0x0104, 0x0101, in, 5, NULL, 0);
     d->interview = ZB_IV_DONE;
     d->lib_state = ZB_LIB_MISSING; // generic mode
