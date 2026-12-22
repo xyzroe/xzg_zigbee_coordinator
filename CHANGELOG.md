@@ -5,6 +5,8 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: memory usage of the component (internal RAM, PSRAM, flash) with measurements and guidance: [docs/memory.md](docs/memory.md).
+
 ## [0.4.2] - 2026-12-22
 
 - Less internal RAM: parsed device descriptions and the root index are allocated with `zb_malloc` (PSRAM when present); the library client's tables and the pinned hash list are no longer static data; the 8 KB eviction table exists only during the scan.

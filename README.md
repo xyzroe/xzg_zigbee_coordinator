@@ -155,6 +155,11 @@ RAM. JSON trees (device state and options, API answers, discovery) come from cJS
 `cJSON_InitHooks()` with a PSRAM-preferring `malloc_fn` as the first thing in `app_main()`, before any other cJSON use. The hooks'
 `free_fn` must be `free` (or equivalent): printed strings are released with `free()`.
 
+**Memory footprint:** with PSRAM the internal heap stays nearly flat with the device count (40 devices / 30 models: 131-136 KB
+free on an ESP32 or ESP32-S3); without PSRAM about 6 KB internal per device, so up to about 6-10 devices. The component
+needs 142 KB of flash code and 12.5 KB of rodata (radio helpers only: 8 KB + 1.6 KB). Tables, what grows per device and
+per model, tuning knobs and how to measure: [docs/memory.md](docs/memory.md).
+
 ## 🧪 Tests
 
 Host tests need only a C compiler and a cJSON source tree (`managed_components/espressif__cjson` or `CJSON_DIR` / `CJSON`):
