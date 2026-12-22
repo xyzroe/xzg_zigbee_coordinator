@@ -30,6 +30,16 @@ for f, op in zip(fs[:3], ("drop", "edit", "add")):
     else: g["l"]["zz-extra-model"] = g["l"][k]
     json.dump(g, open(f, "w"))
 PY
+python3 - "$W/a" "$T" <<'PY'
+import glob, json, os, sys
+sys.path.insert(0, sys.argv[2])
+import xzd
+a = sys.argv[1]
+assert json.load(open(a + "/index.json"))["b"] == 1
+d, b = sorted(glob.glob(a + "/d/*.json")), sorted(glob.glob(a + "/b1/*.xzd"))
+assert [os.path.basename(x)[:8] for x in d] == [os.path.basename(x)[:8] for x in b]
+assert all(open(y, "rb").read() == xzd.encode(open(x, "rb").read()) for x, y in zip(d, b))
+PY
 run --out "$W/c" --prev "$W/p" --custom "$W/nocustom"
 grep -q ", 1 new / 1 changed / 1 removed," "$W/log" || { echo "dbci: FAIL diff"; cat "$W/log"; exit 1; }
 grep -q "^## New models" "$W/c/report.md" && grep -q "^## Handler coverage" "$W/c/report.md"
