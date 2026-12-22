@@ -8,7 +8,7 @@
 | schema | 2 |
 | models | 1215 (from 636 records, 21 HOMEd files; 0 custom) |
 | exact / wildcard | 261 / 954 |
-| sizes | root 4896 B, 796 manufacturer files avg 59 B / max 6610 B, 470 unique descriptions max 28516 B, total 616953 B (limits 8192 / 12288 / 32768) |
+| sizes | root 4902 B, 796 manufacturer files avg 59 B / max 6610 B, 470 unique descriptions max 28516 B (binary: max 4932 B, total 284705 B), total 901664 B (limits 8192 / 12288 / 32768) |
 | vs previous build | 0 new, 0 changed, 0 removed |
 | schema regressions | none |
 
@@ -36,12 +36,6 @@ none
 
 - GLEDOPTO / GL-C-007-1ID: model id is synthesized by HOMEd from the endpoint layout, the device reports GL-C-007
 - GLEDOPTO / GL-C-007-2ID: model id is synthesized by HOMEd from the endpoint layout, the device reports GL-C-007
-
-## Lists truncated on the device
-
-- Slacky-DIY/FreePad-08K-SlD: b
-- Slacky-DIY/FreePad-12K-SlD: b
-- Slacky-DIY/FreePad-20K-SlD: b
 
 ## Handler coverage
 

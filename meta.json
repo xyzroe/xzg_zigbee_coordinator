@@ -1,12 +1,14 @@
 {
  "bytes": {
+  "b_max": 4932,
+  "b_total": 284705,
   "d_max": 28516,
   "descriptions": 470,
   "m_avg": 59,
   "m_max": 6610,
   "manufacturers": 796,
-  "root": 4896,
-  "total": 616953
+  "root": 4902,
+  "total": 901664
  },
  "common": {
   "repo": "u236/homed-common",
