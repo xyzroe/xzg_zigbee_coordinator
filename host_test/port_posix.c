@@ -17,6 +17,9 @@ struct zb_queue { pthread_mutex_t m; pthread_cond_t c; size_t item, depth, head,
 static char s_root[256] = "/tmp/zbhost";
 void zb_port_set_root(const char *r) { snprintf(s_root, sizeof(s_root), "%s", r); mkdir(s_root, 0755); }
 const char *zb_fs_root(void) { return s_root; }
+static size_t (*s_fs_free)(void);
+void zb_port_set_fs_free(size_t (*fn)(void)) { s_fs_free = fn; }
+bool zb_fs_room(size_t len, size_t reserve) { return !s_fs_free || s_fs_free() >= len + reserve; }
 
 uint32_t zb_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
 uint32_t zb_unix(void) { return (uint32_t)time(NULL); }

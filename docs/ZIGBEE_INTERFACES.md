@@ -107,7 +107,7 @@ All JSON, auth = same as other `/api` handlers. Errors: HTTP 4xx/5xx + `{"error"
 |---|---|---|
 | GET `/api/zigbee/status` | - | `{"mode":1,"state":"up"/"starting"/"down"/"error","adapter":"zstack","fw":"...","ieee":"00124b...","channel":11,"panId":"1a62","extPanId":"dddd...","permitJoin":0,"devices":12,"maxDevices":150,"lib":{"url":"...","state":"ok"/"off"/"error","cached":34},"rxDrop":0,"uptime":3600}` (permitJoin = seconds left) |
 | POST `/api/zigbee/permit_join` | `{"time":180,"ieee":null}` (0 = stop; ieee = via one router) | `{"ok":true,"permitJoin":180}` |
-| GET `/api/zigbee/devices` | - | `{"devices":[DEV,...]}` |
+| GET `/api/zigbee/devices` | - | `{"devices":[DEV,...]}`, chunked, built device by device; 503 `notReady` until the coordinator has started (all endpoints but `status`, `settings`, `log`) |
 | GET `/api/zigbee/device?ieee=..` | - | DEV + `"ep":[...],"exposes":[EXP...],"state":{...},"options":{...},"warnings":[...]` |
 | POST `/api/zigbee/device/rename` | `{"ieee":"..","name":"Kitchen plug"}` | `{"ok":true}` |
 | POST `/api/zigbee/device/remove` | `{"ieee":"..","force":false}` (force = drop from DB without leave) | `{"ok":true}` |

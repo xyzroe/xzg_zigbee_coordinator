@@ -27,6 +27,7 @@ static struct {
     uint32_t permit_until, started, rx_drop, restart_at;
     uint8_t tsn;
     bool force_new;
+    volatile bool ready; // xzg_zigbee_start() is through: lock, device DB, groups and library client exist
 } c = {.state = "down"};
 
 esp_err_t zb_core_post(const zb_evt_t *e)
@@ -55,6 +56,7 @@ esp_err_t zb_cmd_post(zb_cmd_t cmd, uint64_t ieee, uint16_t arg, const void *dat
     return r;
 }
 
+bool zb_core_ready(void) { return c.ready; }
 void zb_core_lock(void) { zb_mutex_lock(c.lock); }
 void zb_core_unlock(void) { zb_mutex_unlock(c.lock); }
 const zb_adapter_ops_t *zb_core_adapter(void) { return c.a; }
@@ -131,8 +133,40 @@ cJSON *zb_dev_json(const zb_device_t *d, bool full)
     return j;
 }
 
+// snapshot of the device addresses (caller frees *ids with zb_free()), -1 = not started / no memory. With
+// xzg_zigbee_device_item_json() the list needs the memory of one device at a time instead of the whole document.
+int xzg_zigbee_device_ids(uint64_t **ids)
+{
+    *ids = NULL;
+    if (!c.ready)
+        return -1;
+    zb_core_lock();
+    int n = zb_dev_count();
+    if (n && !(*ids = zb_malloc(n * sizeof(**ids))))
+        n = -1;
+    for (int i = 0; i < n; i++)
+        (*ids)[i] = zb_dev_at(i)->ieee;
+    zb_core_unlock();
+    return n;
+}
+
+bool xzg_zigbee_device_item_json(uint64_t ieee, char **txt)
+{
+    *txt = NULL;
+    zb_core_lock();
+    zb_device_t *d = zb_dev_find(ieee);
+    cJSON *j = d ? zb_dev_json(d, false) : NULL;
+    zb_core_unlock();
+    if (j)
+        *txt = cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+    return d != NULL;
+}
+
 cJSON *zb_api_devices_json(void)
 {
+    if (!c.ready)
+        return NULL;
     cJSON *r = cJSON_CreateObject();
     cJSON *a = cJSON_AddArrayToObject(r, "devices");
     zb_core_lock();
@@ -144,6 +178,8 @@ cJSON *zb_api_devices_json(void)
 
 cJSON *zb_api_device_json(uint64_t ieee)
 {
+    if (!c.ready)
+        return NULL;
     zb_core_lock();
     zb_device_t *d = zb_dev_find(ieee);
     cJSON *j = d ? zb_dev_json(d, true) : NULL;
@@ -496,6 +532,7 @@ esp_err_t xzg_zigbee_start(const xzg_zigbee_config_t *cfg)
     if (!c.q || !c.lock)
         return ESP_ERR_NO_MEM;
     zb_port_set_root(cfg->fs_root);
+    zb_port_set_fs_free(cfg->fs_free);
     zb_devdb_init(zb_fs_root(), cfg->max_devices);
     zb_devdb_load();
     zb_groups_init();
@@ -504,6 +541,7 @@ esp_err_t xzg_zigbee_start(const xzg_zigbee_config_t *cfg)
     c.started = zb_ms();
     if (!zb_task("zb_core", core_task, NULL, 8192, 5))
         return ESP_ERR_NO_MEM;
+    c.ready = true;
     return ESP_OK;
 }
 
@@ -519,6 +557,8 @@ void zb_core_forget_network(void)
 void zb_devdb_set_max(uint16_t max_devices);
 void zb_core_set_max_devices(uint16_t n)
 {
+    if (!c.ready)
+        return; // xzg_zigbee_start() brings its own limit
     zb_core_lock();
     zb_devdb_set_max(n);
     c.cfg.max_devices = n;

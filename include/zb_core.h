@@ -21,6 +21,7 @@ typedef enum {
 } zb_cmd_t;
 esp_err_t zb_cmd_post(zb_cmd_t cmd, uint64_t ieee, uint16_t arg, const void *data, uint16_t len);
 
+bool zb_core_ready(void); // false until xzg_zigbee_start() is through: there is no lock (and no data) before that
 void zb_core_lock(void);
 void zb_core_unlock(void);
 int zb_dev_count(void);
@@ -31,7 +32,7 @@ void zb_ieee_str(uint64_t ieee, char out[17]);
 bool zb_ieee_parse(const char *s, uint64_t *out);
 const char *zb_iv_name(uint8_t iv);
 cJSON *zb_dev_json(const zb_device_t *d, bool full); // §4 DEV (+ ep list when full)
-cJSON *zb_api_devices_json(void);                     // {"devices":[DEV...]}
+cJSON *zb_api_devices_json(void);                     // {"devices":[DEV...]}, NULL before the start
 cJSON *zb_api_device_json(uint64_t ieee);             // DEV + ep, NULL if unknown
 
 // Sending from the core task (handlers, interview)

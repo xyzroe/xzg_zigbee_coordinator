@@ -69,7 +69,7 @@ the internal heap does not move.
 | 40 synthetic devices, 30 models | ESP32 + PSRAM | 459 **bytes** free (web connections reset) | 131 (7 descriptions loaded: small test file system) |
 | | ESP32-S3 | hang, abort in the library task | 136, all 40 descriptions loaded |
 | 6 devices, no PSRAM | ESP32 4 MB | – | 64, device list OK |
-| 12 devices, no PSRAM | ESP32 4 MB | 20, `/api/zigbee/devices` HTTP 500 | 29, `/api/zigbee/devices` HTTP 500 |
+| 12 devices, no PSRAM | ESP32 4 MB | 20, `/api/zigbee/devices` HTTP 500 | 29, `/api/zigbee/devices` HTTP 500; v0.4.3: 29, list OK (chunked), also with 20 devices |
 | largest description, no PSRAM | ESP32 4 MB | fails, `min` 0 | fails, `min` 0 |
 
 ## Guidance
@@ -98,7 +98,7 @@ The upper bound of 64 devices without PSRAM (`XZG_ZIGBEE_MAX_DEVICES`) is a cap,
 | cJSON parse of a description (transient) | median 4.5 KB, p90 11.8 KB, max 151 KB | interview | **C** |
 | HTTPS library fetch, up to 3 requests with a new TLS session each (transient) | 35-55 KB | interview | **E** |
 | Device save, MQTT state, SSE, HA / HOMEd discovery (transient) | 1-10 KB each | interview, state change | **E** |
-| `GET /api/zigbee/devices` tree | about 1.2 KB per device | API call | **E** |
+| `GET /api/zigbee/devices` | 1.4 KB + one device at a time (up to v0.4.2: a tree of about 1.2 KB per device) | API call | **E** |
 
 Since v0.4.2 (component) and firmware `10d82b6`/`835f4b3` the per-device and per-model rows land in PSRAM when the
 board has one: JSON trees through the firmware's cJSON hooks, descriptions and tables through `zb_malloc`. Without

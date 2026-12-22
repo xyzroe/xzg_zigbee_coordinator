@@ -219,6 +219,10 @@ static char *file_load(const char *path, size_t max, int *n)
 
 static bool file_write(const char *path, const char *buf, size_t len)
 {
+    if (!zb_fs_room(len, ZB_FS_RESERVE_CACHE)) {
+        ZB_LOGW(TAG, "%s not cached: filesystem full", path);
+        return false;
+    }
     char tmp[96];
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
     FILE *f = fopen(tmp, "wb");
@@ -359,8 +363,8 @@ static void root_refresh(void)
     L.index_due = now_s() + (st < 0 || st >= 500 ? 30 : ZB_LIB_INDEX_TTL_S);
     if (st == 200 && b) {
         L.cond = ZB_LIB_COND_OK;
-        file_write(path, b, len);
-        etag_save(path, et_new);
+        if (file_write(path, b, len)) // else the old copy keeps its old ETag
+            etag_save(path, et_new);
         L.reval_gen++;
         L.n_reval_done = 0;
         root_apply(b, len, true);
@@ -380,7 +384,7 @@ static void root_refresh(void)
 }
 
 // LRU over <hash>.json descriptions in the cache dir (atime = mtime, refreshed on use); pinned = joined devices
-static void evict(void)
+static void evict(size_t need) // need: also until a file of that size fits (0 = cache limits only)
 {
     zb_lru_ent_t *ents = zb_malloc((ZB_LIB_MAX_FILES + 8) * sizeof(*ents)); // 8 KB, only during the scan
     DIR *dir = ents ? opendir(L.root) : NULL;
@@ -405,7 +409,7 @@ static void evict(void)
             zb_lru_upsert(&lru, h, st.st_size, (uint32_t)st.st_mtime);
     }
     closedir(dir);
-    while (lru.n && (zb_lru_bytes(&lru) > ZB_LIB_MAX_BYTES || lru.n > ZB_LIB_MAX_FILES)) {
+    while (lru.n && (zb_lru_bytes(&lru) > ZB_LIB_MAX_BYTES || lru.n > ZB_LIB_MAX_FILES || (need && !zb_fs_room(need, ZB_FS_RESERVE_CACHE)))) {
         int v = zb_lru_victim(&lru, L.keep, L.n_keep);
         if (v < 0)
             break;
@@ -501,8 +505,8 @@ static esp_err_t manuf_lookup(const char *manuf, const char **model, bool any, u
                 zb_free(b);
                 b = nb;
                 n = (int)len;
-                file_write(path, b, n);
-                etag_save(path, et_new);
+                if (file_write(path, b, n))
+                    etag_save(path, et_new);
                 manuf_prune();
             } else {
                 zb_free(nb);
@@ -563,10 +567,13 @@ static esp_err_t desc_get(job_t *j, const char *manuf, const char *model, uint32
         return ESP_ERR_INVALID_RESPONSE;
     }
     if (!cached) {
-        if (!file_write(path, b, n))
+        if (!zb_fs_room(n, ZB_FS_RESERVE_CACHE)) // before the write: make room with the least recently used ones
+            evict(n);
+        if (file_write(path, b, n))
+            etag_save(path, want);
+        else
             ZB_LOGW(TAG, "cache write %s failed", path);
-        etag_save(path, want);
-        evict();
+        evict(0);
     } else
         touch_file(path);
     zb_free(b);

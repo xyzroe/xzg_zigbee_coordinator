@@ -8,6 +8,8 @@
 #include "zb_types.h"
 #include "xzg_zigbee.h"
 #include "esp_log.h"
+#include "zb_core.h"
+#include "../core/zb_port.h"
 #include "../core/zb_trace.h"
 #include "../zcl/zb_zcl.h"
 
@@ -54,7 +56,6 @@ __attribute__((weak)) esp_err_t zb_core_set_values(uint64_t ieee, uint8_t ep, co
     (void)values;
     return ESP_ERR_NOT_SUPPORTED;
 }
-__attribute__((weak)) cJSON *xzg_zigbee_devices_json(void) { return NULL; }
 __attribute__((weak)) esp_err_t xzg_zigbee_device_json(uint64_t ieee, cJSON **out)
 {
     (void)ieee;
@@ -167,11 +168,27 @@ static cJSON *cfg_json(bool *on)
     return cfg;
 }
 
+// A guard that refused has sent the answer: the handler must stop, and route() turns this into ESP_OK for the server.
+// (fail() itself returns ESP_OK once the answer is out, so its result cannot be used as "stop".)
+#define ANSWERED 0x7a01
+static esp_err_t refuse(httpd_req_t *req, int code, const char *msg)
+{
+    esp_err_t e = fail(req, code, msg);
+    return e == ESP_OK ? ANSWERED : e;
+}
+
 // every endpoint but settings answers 409 while the coordinator is off
 static esp_err_t guard(httpd_req_t *req, bool on, const cJSON *cfg)
 {
-    if (!cfg) return fail(req, 503, "notReady");
-    return on ? ESP_OK : fail(req, 409, "disabled");
+    if (!cfg) return refuse(req, 503, "notReady");
+    return on ? ESP_OK : refuse(req, 409, "disabled");
+}
+
+// everything that reads or commands the core: 503 while xzg_zigbee_start() has not finished (web server is up earlier)
+static esp_err_t guard_core(httpd_req_t *req, bool on, const cJSON *cfg)
+{
+    esp_err_t e = guard(req, on, cfg);
+    return e != ESP_OK || zb_core_ready() ? e : refuse(req, 503, "notReady");
 }
 
 static cJSON *read_body(httpd_req_t *req, esp_err_t *err)
@@ -256,12 +273,78 @@ static esp_err_t get_status(httpd_req_t *req, bool on, const cJSON *cfg)
     return reply(req, 200, status_json(cfg));
 }
 
+// {"devices":[DEV,...]} device by device: the whole document needs ~1 KB of heap per device plus one contiguous block for
+// the text, too much for boards without PSRAM. Small items are joined, one TCP write per ~1.4 KB.
+static esp_err_t send_devices(httpd_req_t *req)
+{
+    enum { BUF = 1400 };
+    uint64_t *ids;
+    int n = xzg_zigbee_device_ids(&ids);
+    char *buf = n >= 0 ? malloc(BUF) : NULL;
+    if (!buf)
+    {
+        zb_free(ids);
+        return fail(req, 500, "noMem");
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    size_t len = (size_t)snprintf(buf, BUF, "{\"devices\":[");
+    esp_err_t e = ESP_OK;
+    bool first = true;
+    for (int i = 0; i < n && e == ESP_OK; i++)
+    {
+        char *t = NULL;
+        bool known = true;
+        for (int k = 0; k < 10 && known && !t; k++) // short of memory for a moment (TLS, other requests): wait for it
+        {
+            if (k) zb_sleep(50);
+            known = xzg_zigbee_device_item_json(ids[i], &t);
+        }
+        if (!known) continue; // removed meanwhile
+        if (!t) { e = ESP_ERR_NO_MEM; break; }
+        size_t l = strlen(t);
+        if (len + 1 + l > BUF)
+        {
+            e = httpd_resp_send_chunk(req, buf, (ssize_t)len);
+            len = 0;
+        }
+        if (!first) buf[len++] = ',';
+        first = false;
+        if (len + l <= BUF)
+        {
+            memcpy(buf + len, t, l);
+            len += l;
+        }
+        else if (e == ESP_OK) // longer than the buffer
+        {
+            if (len) e = httpd_resp_send_chunk(req, buf, (ssize_t)len);
+            len = 0;
+            if (e == ESP_OK) e = httpd_resp_send_chunk(req, t, (ssize_t)l);
+        }
+        cJSON_free(t);
+    }
+    if (e == ESP_OK && len + 2 > BUF)
+    {
+        e = httpd_resp_send_chunk(req, buf, (ssize_t)len);
+        len = 0;
+    }
+    if (e == ESP_OK)
+    {
+        memcpy(buf + len, "]}", 2);
+        e = httpd_resp_send_chunk(req, buf, (ssize_t)len + 2);
+    }
+    free(buf);
+    zb_free(ids);
+    if (e == ESP_OK) return httpd_resp_send_chunk(req, NULL, 0);
+    ESP_LOGE(TAG, "device list aborted: %s", esp_err_to_name(e));
+    return ESP_FAIL; // closes the connection without the last chunk: the client sees an error, not a short list
+}
+
 static esp_err_t get_devices(httpd_req_t *req, bool on, const cJSON *cfg)
 {
-    esp_err_t e = guard(req, on, cfg);
+    esp_err_t e = guard_core(req, on, cfg);
     if (e != ESP_OK) return e;
-    cJSON *j = xzg_zigbee_devices_json();
-    return j ? reply(req, 200, j) : fail(req, 501, "notSupported");
+    return send_devices(req);
 }
 
 static esp_err_t get_device(httpd_req_t *req, bool on, const cJSON *cfg)
@@ -271,7 +354,7 @@ static esp_err_t get_device(httpd_req_t *req, bool on, const cJSON *cfg)
     if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK || httpd_query_key_value(q, "ieee", val, sizeof(val)) != ESP_OK ||
         !parse_ieee(val, &ieee))
         return fail(req, 400, "badRequest");
-    esp_err_t e = guard(req, on, cfg);
+    esp_err_t e = guard_core(req, on, cfg);
     if (e != ESP_OK) return e;
     cJSON *j = NULL;
     e = xzg_zigbee_device_json(ieee, &j);
@@ -323,6 +406,7 @@ static esp_err_t get_lib(httpd_req_t *req)
     httpd_query_key_value(q, "model", n, sizeof(n));
     url_decode(m);
     url_decode(n);
+    if (!zb_core_ready()) return fail(req, 503, "notReady");
     cJSON *j = zb_glue_lib_lookup ? zb_glue_lib_lookup(m, n) : NULL;
     return j ? reply(req, 200, j) : fail(req, 501, "notSupported");
 }
@@ -336,7 +420,7 @@ static esp_err_t get_diag(httpd_req_t *req, bool on, const cJSON *cfg)
     if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK || httpd_query_key_value(q, "ieee", val, sizeof(val)) != ESP_OK ||
         !parse_ieee(val, &ieee))
         return fail(req, 400, "badRequest");
-    esp_err_t e = guard(req, on, cfg);
+    esp_err_t e = guard_core(req, on, cfg);
     if (e != ESP_OK) return e;
     cJSON *j = zb_diag_device_json ? zb_diag_device_json(ieee) : NULL;
     return j ? reply(req, 200, j) : fail(req, 501, "notSupported");
@@ -344,7 +428,7 @@ static esp_err_t get_diag(httpd_req_t *req, bool on, const cJSON *cfg)
 
 static esp_err_t map_req(httpd_req_t *req, bool on, const cJSON *cfg, bool refresh) // GET = cached map, POST = start a scan
 {
-    esp_err_t e = guard(req, on, cfg);
+    esp_err_t e = guard_core(req, on, cfg);
     if (e != ESP_OK) return e;
     if (refresh)
     {
@@ -362,7 +446,7 @@ static esp_err_t map_req(httpd_req_t *req, bool on, const cJSON *cfg, bool refre
 // DELETE /api/zigbee/groups?id=N: delete (docs/ZIGBEE_INTERFACES.md §9)
 static esp_err_t groups_req(httpd_req_t *req, bool on, const cJSON *cfg, httpd_method_t method)
 {
-    esp_err_t e = guard(req, on, cfg);
+    esp_err_t e = guard_core(req, on, cfg);
     if (e != ESP_OK) return e;
     char q[64], val[16];
     bool one = httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK && httpd_query_key_value(q, "id", val, sizeof(val)) == ESP_OK;
@@ -402,7 +486,7 @@ static esp_err_t get_settings(httpd_req_t *req)
 
 static esp_err_t post_permit_join(httpd_req_t *req, bool on, const cJSON *cfg)
 {
-    esp_err_t e = guard(req, on, cfg);
+    esp_err_t e = guard_core(req, on, cfg);
     if (e != ESP_OK) return e;
     esp_err_t err;
     cJSON *b = read_body(req, &err);
@@ -430,7 +514,7 @@ static esp_err_t post_permit_join(httpd_req_t *req, bool on, const cJSON *cfg)
 // rename / remove / reinterview / set: {"ieee":"..", ...}
 static esp_err_t device_cmd(httpd_req_t *req, const char *what, bool on, const cJSON *cfg)
 {
-    esp_err_t e = guard(req, on, cfg);
+    esp_err_t e = guard_core(req, on, cfg);
     if (e != ESP_OK) return e;
     esp_err_t err;
     cJSON *b = read_body(req, &err);
@@ -525,6 +609,8 @@ static esp_err_t route(httpd_req_t *req)
         else if (!strcmp(ep, "groups")) e = groups_req(req, on, cfg, HTTP_GET);
         else e = fail(req, 404, "notFound");
     }
+    else if (req->method == HTTP_DELETE)
+        e = !strcmp(ep, "groups") ? groups_req(req, on, cfg, HTTP_DELETE) : fail(req, 404, "notFound");
     else
     {
         if (!strcmp(ep, "log")) e = post_log(req);
@@ -535,17 +621,14 @@ static esp_err_t route(httpd_req_t *req)
         else e = fail(req, 404, "notFound");
     }
     if (cfg) cJSON_Delete(cfg);
-    return e;
+    return e == ANSWERED ? ESP_OK : e;
 }
 
 static esp_err_t zb_get(httpd_req_t *req) { return route(req); }
 static esp_err_t zb_post(httpd_req_t *req) { return route(req); }
 static esp_err_t zb_delete(httpd_req_t *req)
 {
-    char path[40];
-    strlcpy(path, req->uri, sizeof(path));
-    if (!strncmp(path, ZB_PREFIX "groups", strlen(ZB_PREFIX "groups"))) return groups_req(req, false, NULL, HTTP_DELETE);
-    return fail(req, 404, "notFound");
+    return route(req);
 }
 
 static const httpd_uri_t s_uris[] = {

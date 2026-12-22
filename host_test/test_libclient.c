@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include "zb_lib.h"
+#include "zb_port.h"
 static int done_n; static esp_err_t last; static char text[80];
 static void on_done(uint32_t h, esp_err_t r, const zb_desc_t *d, void *c)
 {
@@ -27,6 +28,8 @@ static void req(const char *m, const char *n, esp_err_t want)
     if (!wait1() || last != want) { printf("FAIL %s/%s: %d (want %d)\n", m, n, last, want); fail++; }
     else printf("  %s/%s -> %s %s\n", m[0] ? m : "*", n, want == ESP_OK ? "ok" : "not found", text);
 }
+static size_t fs_free = 1024 * 1024;
+static size_t get_free(void) { return fs_free; }
 int main(int argc, char **argv)
 {
     const char *url = getenv("LIB") ? getenv("LIB") : "http://127.0.0.1:8099";
@@ -46,6 +49,23 @@ int main(int argc, char **argv)
     req("nobody", "nothing-xyz", ESP_ERR_NOT_FOUND);
     zb_lib_stat_t st; zb_lib_status(&st);
     unsigned long reqs = st.reqs;
+    if (!warm) { // filesystem full: the description is used, but not cached, and nothing is written
+        zb_port_set_fs_free(get_free);
+        fs_free = ZB_FS_RESERVE_CACHE;
+        const uint32_t keep[] = {zb_lib_hash("SONOFF", "S60ZBTPF"), zb_lib_hash("", "lumi.sensor_motion"), zb_lib_hash("_TZ3000_kqvb5akv", ""),
+                                 zb_lib_hash("_TZ3000_kqvb5akv", "TS0001")};
+        zb_lib_keep(keep, 4); // files of joined devices are not evicted to make room
+        req("IKEA of Sweden", "TRADFRI on/off switch", ESP_OK);
+        char hs[9], p[300];
+        struct stat sb;
+        zb_lib_hash_str(zb_lib_hash("IKEA of Sweden", "TRADFRI on/off switch"), hs);
+        snprintf(p, sizeof(p), "%s/%s.json", root, hs);
+        if (!stat(p, &sb)) { printf("FAIL cached on a full filesystem\n"); fail++; }
+        zb_port_set_fs_free(NULL);
+        zb_lib_keep(NULL, 0);
+        zb_lib_status(&st);
+        reqs = st.reqs;
+    }
     if (!warm) { // external converters: no request, win over ddb, hot reload
         FILE *f = fopen(f1, "w");
         fputs("{\"MindY\":[{\"description\":\"ext Leleka\",\"modelNames\":[\"Leleka AQ1\"],\"exposes\":[\"co2\"]}]}", f);
@@ -94,8 +114,8 @@ int main(int argc, char **argv)
         remove(f1);
         printf("  external: missing -> found, priority over ddb, removed -> ddb, 0 requests\n");
     }
-    // cold: root, m/sonoff, d, m/"" (group), d, m/tuya, d (LUMI: group file and description cached already)
-    unsigned want_max = warm ? 1 : 7;
+    // cold: + d of the full filesystem check; root, m/sonoff, d, m/"" (group), d, m/tuya, d (LUMI: group file and description cached already)
+    unsigned want_max = warm ? 1 : 8;
     if (st.reqs > want_max || st.schema != ZB_LIB_SCHEMA) { printf("FAIL reqs %lu (max %u) schema %d\n", (unsigned long)st.reqs, want_max, st.schema); fail++; }
     printf("%s: reqs %lu cached %u neg %u -> %s\n", warm ? "warm" : "cold", (unsigned long)st.reqs, st.cached, st.neg, fail ? "FAIL" : "ok");
     return fail;
