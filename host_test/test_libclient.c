@@ -68,6 +68,30 @@ int main(int argc, char **argv)
         zb_lib_release(d);
         zb_lib_status(&st);
         if (st.reqs != reqs) { printf("FAIL external lookups made %lu requests\n", (unsigned long)(st.reqs - reqs)); fail++; }
+        // more models in use than the RAM table starts with (ZB_LIB_RAM_MAX): it grows, no device falls back to generic
+        enum { MANY = ZB_LIB_RAM_MAX + 12 };
+        const zb_desc_t *held[MANY];
+        char mn[16];
+        f = fopen(f1, "w");
+        fputs("{\"Many\":[", f);
+        for (int i = 0; i < MANY; i++)
+            fprintf(f, "%s{\"description\":\"many %d\",\"modelNames\":[\"M%d\"],\"exposes\":[\"co2\"]}", i ? "," : "", i, i);
+        fputs("]}", f);
+        fclose(f);
+        for (int i = 0; i < MANY; i++) {
+            snprintf(mn, sizeof(mn), "M%d", i);
+            req("Many", mn, ESP_OK);
+            held[i] = zb_lib_get(zb_lib_hash("Many", mn));
+        }
+        for (int i = 0; i < MANY; i++) {
+            char want[16];
+            snprintf(want, sizeof(want), "many %d", i);
+            if (!held[i] || strcmp(held[i]->text, want)) { printf("FAIL model %d of %d not kept\n", i, MANY); fail++; }
+            zb_lib_release(held[i]);
+        }
+        zb_lib_status(&st);
+        if (st.cached < MANY) { printf("FAIL cached %u of %d\n", st.cached, MANY); fail++; }
+        remove(f1);
         printf("  external: missing -> found, priority over ddb, removed -> ddb, 0 requests\n");
     }
     // cold: root, m/sonoff, d, m/"" (group), d, m/tuya, d (LUMI: group file and description cached already)

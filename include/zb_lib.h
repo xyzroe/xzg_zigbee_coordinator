@@ -130,7 +130,7 @@ int  zb_neg_load(zb_neg_t *n, const char *json, size_t len, uint32_t now);
 
 // ---- client state machine (zb_libcore.c) ----
 #define ZB_LIB_JOBS_MAX   24   // pending requests
-#define ZB_LIB_RAM_MAX    48   // parsed descriptions kept in RAM
+#define ZB_LIB_RAM_MAX    48   // parsed descriptions kept in RAM; grows when all are used by devices (<= ZB_LIB_KEEP_MAX)
 #define ZB_LIB_KEEP_MAX   400  // pinned hashes (= maxDevices, D10)
 #define ZB_LIB_ETAG_MAX   39
 

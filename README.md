@@ -148,6 +148,13 @@ Tools: `dbgen.py` (also `--check` validator and `--c-tables` for `library/zb_hom
   (`zb_mqtt_set_io`, `zb_disc_set_io`, `zb_disc_homed_set_io`, ...), so the component never owns the MQTT client
 - `zb_ash_codec.h`: ASH framing and EZSP split primitives (pure C, usable by the host for radio probing)
 
+### Memory
+
+Device records, parsed library descriptions and the library client's tables are allocated in PSRAM when it exists, else in internal
+RAM. JSON trees (device state and options, API answers, discovery) come from cJSON, whose allocator is global to the firmware: call
+`cJSON_InitHooks()` with a PSRAM-preferring `malloc_fn` as the first thing in `app_main()`, before any other cJSON use. The hooks'
+`free_fn` must be `free` (or equivalent): printed strings are released with `free()`.
+
 ## 🧪 Tests
 
 Host tests need only a C compiler and a cJSON source tree (`managed_components/espressif__cjson` or `CJSON_DIR` / `CJSON`):

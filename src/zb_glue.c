@@ -624,12 +624,15 @@ void zb_glue_set(zb_device_t *d, uint8_t ep, const char *json)
 
 static void keep_hashes(void)
 {
-    static uint32_t h[ZB_LIB_KEEP_MAX];
+    uint32_t *h = zb_malloc(ZB_LIB_KEEP_MAX * sizeof(*h));
     size_t n = 0;
+    if (!h) // the previous list stays
+        return;
     for (int i = 0; i < zb_dev_count() && n < ZB_LIB_KEEP_MAX; i++)
         if (zb_dev_at(i)->lib_hash)
             h[n++] = zb_dev_at(i)->lib_hash;
     zb_lib_keep(h, n);
+    zb_free(h);
 }
 
 #define STATE_SAVE_MS 60000u
