@@ -5,6 +5,12 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-22
+
+- Fix: a `set` of a device (web API and MQTT, so also Home Assistant and HOMEd) was accepted and then dropped, nothing was sent. Only groups got their commands. In all releases since 0.1.0.
+- A `set` for an unknown device is logged as a warning.
+- Host test `test_set`: a `set` from the web API and from MQTT through the whole stack to the APS frame.
+
 ## [0.5.2] - 2026-12-22
 
 - Fix: Home Assistant discovery held 160 bytes per entity of every device after each MQTT connect until all its configs were sent (22.5 KB per 20-button keypad, for topics to clear that did not exist). With 3 such keypads a board without PSRAM had almost no free memory for a minute. The lists are now sized exactly and reused; the published configs are the same.
