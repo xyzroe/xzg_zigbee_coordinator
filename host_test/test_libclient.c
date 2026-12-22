@@ -63,7 +63,12 @@ int main(int argc, char **argv)
         zb_lib_hash_str(zb_lib_hash("IKEA of Sweden", "TRADFRI on/off switch"), hs);
         snprintf(p, sizeof(p), "%s/%s.xzd", root, hs);
         if (!stat(p, &sb)) { printf("FAIL cached on a full filesystem\n"); fail++; }
+        if (zb_fs_state() != ZB_FS_NO_CACHE) { printf("FAIL storage state %d\n", zb_fs_state()); fail++; }
+        if (zb_fs_room(100, ZB_FS_RESERVE_DB) != true || zb_fs_state() != ZB_FS_NO_CACHE) { printf("FAIL record refused\n"); fail++; }
+        fs_free = ZB_FS_RESERVE_DB;
+        if (zb_fs_room(100, ZB_FS_RESERVE_DB) || zb_fs_state() != ZB_FS_FULL) { printf("FAIL storage not full\n"); fail++; }
         zb_port_set_fs_free(NULL);
+        if (!zb_fs_room(100, ZB_FS_RESERVE_CACHE) || zb_fs_state() != ZB_FS_OK) { printf("FAIL storage not ok\n"); fail++; }
         zb_lib_keep(NULL, 0);
         zb_lib_status(&st);
         reqs = st.reqs;

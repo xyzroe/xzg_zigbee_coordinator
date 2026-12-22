@@ -326,55 +326,116 @@ static void options(bctx_t *c) // description first, device options win
     }
 }
 
-char *zb_homed_definition(const zb_device_t *d, const char *base)
+static void write_all(bctx_t *c, zb_out_t *o) // the whole document; the same bytes on every call while the device is unchanged
 {
-    if (!d || !base) return NULL;
+    const zb_device_t *d = c->d;
+    char ieee[ZB_GROUP_ID_STR_MAX], avail[160]; // c->dev (128) + "/avail"
+    c->o = o;
+    snprintf(avail, sizeof(avail), "%s/avail", c->dev);
+    sec_begin(c, SEC_EXPOSES, "{\"exposes\":[");
+    walk(c);
+    options(c);
+    sec_begin(c, SEC_BINDINGS, "},\"bindings\":{");
+    walk(c);
+    zb_out_raw(o, "},");
+    member(o, "availabilityTopic", avail);
+    zb_out_raw(o, ",");
+    member(o, "name", d->name[0] ? d->name : zb_group_id_str(d->ieee, ieee));
+    zb_out_raw(o, ",");
+    member(o, "note", c->ds && c->ds->text[0] ? c->ds->text : d->model);
+    zb_out_raw(o, "}");
+}
+static bctx_t *def_open(const zb_device_t *d, const char *base, size_t *len) // len of the document; NULL = no memory
+{
     bctx_t *c = calloc(1, sizeof(*c));
     if (!c) return NULL;
+    char ieee[ZB_GROUP_ID_STR_MAX];
     c->d = d;
     c->ds = d->desc;
-    char ieee[ZB_GROUP_ID_STR_MAX], avail[160]; // c->dev (128) + "/avail"
     zb_group_id_str(d->ieee, ieee); // group_<id> for a group
     snprintf(c->state, sizeof(c->state), "%s/zigbee/%s/state", base, ieee);
     snprintf(c->dev, sizeof(c->dev), "%s/zigbee/%s", base, ieee);
-    snprintf(avail, sizeof(avail), "%s/avail", c->dev);
-    char *txt = NULL;
-    size_t len = 0;
-    for (int pass = 0; pass < 2 && !c->nomem; pass++) // length, then text
-    {
-        zb_out_t o = { .buf = txt, .cap = len };
-        c->o = &o;
-        sec_begin(c, SEC_EXPOSES, "{\"exposes\":[");
-        walk(c);
-        options(c);
-        sec_begin(c, SEC_BINDINGS, "},\"bindings\":{");
-        walk(c);
-        zb_out_raw(&o, "},");
-        member(&o, "availabilityTopic", avail);
-        zb_out_raw(&o, ",");
-        member(&o, "name", d->name[0] ? d->name : ieee);
-        zb_out_raw(&o, ",");
-        member(&o, "note", c->ds && c->ds->text[0] ? c->ds->text : d->model);
-        zb_out_raw(&o, "}");
-        if (pass)
-        {
-            if (o.fail || o.total != len) c->nomem = true; // not reached: both passes write the same
-            else txt[len] = 0;
-        }
-        else if (!zb_heap_room(o.total + 1) || !(txt = malloc((len = o.total) + 1)))
-        {
-            ZB_LOGW(TAG, "%s: not enough memory for the HOMEd definition (%u B)", ieee, (unsigned)o.total);
-            break;
-        }
-    }
-    if (c->nomem)
-    {
-        free(txt);
-        txt = NULL;
-    }
+    zb_out_t o = { 0 }; // counts only
+    write_all(c, &o);
+    *len = o.total;
+    if (!c->nomem) return c;
     free(c->seen);
     free(c);
+    return NULL;
+}
+static void def_close(bctx_t *c)
+{
+    free(c->seen);
+    free(c);
+}
+static char *def_text(bctx_t *c, size_t len)
+{
+    char *txt = zb_heap_room(len + 1) ? malloc(len + 1) : NULL;
+    if (!txt) return NULL;
+    zb_out_t o = { .buf = txt, .cap = len };
+    write_all(c, &o);
+    if (c->nomem || o.fail || o.total != len)
+    {
+        free(txt);
+        return NULL;
+    }
+    txt[len] = 0;
     return txt;
+}
+
+char *zb_homed_definition(const zb_device_t *d, const char *base)
+{
+    size_t len;
+    bctx_t *c = d && base ? def_open(d, base, &len) : NULL;
+    char *txt = c ? def_text(c, len) : NULL;
+    if (c) def_close(c);
+    return txt;
+}
+
+// ---- large definitions: generated while they are sent (20 buttons: 49 KB; without PSRAM no free block is that large)
+#define PIECE 1024
+typedef struct { bctx_t *c; size_t len; zb_mqtt_write_fn write; void *arg; char buf[PIECE]; } gen_t;
+static bool gen_flush(zb_out_t *o)
+{
+    gen_t *g = o->ctx;
+    bool ok = g->write(g->arg, o->buf, o->len);
+    o->len = 0;
+    return ok;
+}
+static bool gen(void *ctx, zb_mqtt_write_fn write, void *arg)
+{
+    gen_t *g = ctx;
+    g->write = write;
+    g->arg = arg;
+    zb_out_t o = { .buf = g->buf, .cap = PIECE, .flush = gen_flush, .ctx = g };
+    write_all(g->c, &o); // the list of seen names has its size from counting: no allocation that could fail
+    return !o.fail && !g->c->nomem && o.total == g->len && (!o.len || gen_flush(&o));
+}
+
+enum { PUB_OK, PUB_RETRY, PUB_NOMEM };
+static int publish_def(const zb_device_t *d, const char *topic)
+{
+    size_t len = 0;
+    bctx_t *c = def_open(d, base(), &len);
+    if (!c) return PUB_NOMEM;
+    int r = PUB_NOMEM;
+    char *js = NULL;
+    if (s_io && s_io->pub_gen && (len > ZB_HOMED_STREAM_MIN || !zb_heap_room(len + 1)))
+    {
+        gen_t *g = malloc(sizeof(*g));
+        if (g)
+        {
+            g->c = c;
+            g->len = len;
+            r = s_io->pub_gen(topic, len, 1, gen, g) >= 0 ? PUB_OK : PUB_RETRY;
+        }
+        free(g);
+    }
+    else if ((js = def_text(c, len))) r = s_io && s_io->pub && s_io->pub(topic, js, (int)len, 0, 1) >= 0 ? PUB_OK : PUB_RETRY;
+    if (r == PUB_NOMEM) ZB_LOGW(TAG, "%s: not enough memory for the HOMEd definition (%u B)", topic, (unsigned)len);
+    free(js);
+    def_close(c);
+    return r;
 }
 
 // ---- change detection + rate-limited publishing (zb core task) ------------------------------------------
@@ -535,15 +596,15 @@ void zb_disc_homed_tick(void)
         if (!sl->used || !sl->pending || (sl->fails && (int32_t)(t - sl->again) < 0)) continue;
         const zb_device_t *d = dev_find(sl->ieee);
         if (!d) { sl->used = false; continue; }
-        char *js = zb_homed_definition(d, base()), topic[ZB_HOMED_TOPIC_MAX]; 
+        char topic[ZB_HOMED_TOPIC_MAX];
         zb_homed_topic(sl->ieee, topic, sizeof(topic));
-        if (!js)
+        int r = publish_def(d, topic);
+        if (r == PUB_NOMEM)
         {
             sl->again = t + (60000u << (sl->fails > 5 ? 5 : sl->fails));
-            sl->fails++;
-            if (sl->fails > 6) sl->fails = 6;
+            if (sl->fails < 6) sl->fails++;
         }
-        else if (s_io && s_io->pub && s_io->pub(topic, js, (int)strlen(js), 0, 1) >= 0)
+        else if (r == PUB_OK)
         {
             sl->fails = 0;
             sl->published = true;
@@ -551,7 +612,6 @@ void zb_disc_homed_tick(void)
             sl->pending = false;
         }
         else s_retry_ms = t + 1000; // not connected: try again in a second
-        free(js);
         s_pub_ms = t;
         return; // at most one definition per tick
     }

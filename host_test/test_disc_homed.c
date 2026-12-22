@@ -31,6 +31,27 @@ static int b_pub(const char *topic, const char *data, int len, int qos, int reta
     if (g_npub < MAX_PUB) { snprintf(g_pub[g_npub].topic, sizeof(g_pub[0].topic), "%s", topic); snprintf(g_pub[g_npub].data, sizeof(g_pub[0].data), "%s", data); g_pub[g_npub].t = g_ms; g_pub[g_npub].retain = retain; }
     return g_npub++ < MAX_PUB ? 1 : -1;
 }
+// streamed publish: the pieces must give the same text as zb_homed_definition()
+static struct { char *p; size_t n; int pieces, fail_at; } g_st;
+static int g_ngen;
+static bool st_write(void *arg, const void *data, size_t len)
+{
+    (void)arg;
+    if (++g_st.pieces == g_st.fail_at) return false;
+    g_st.p = realloc(g_st.p, g_st.n + len + 1);
+    memcpy(g_st.p + g_st.n, data, len);
+    g_st.p[g_st.n += len] = 0;
+    return true;
+}
+static int b_pub_gen(const char *topic, size_t len, int retain, zb_mqtt_gen_fn gen, void *ctx)
+{
+    free(g_st.p);
+    g_st.p = NULL; g_st.n = 0; g_st.pieces = 0;
+    g_ngen++;
+    bool ok = gen(ctx, st_write, NULL);
+    CHECK(ok == (g_st.fail_at == 0) && (!ok || g_st.n == len));
+    return ok ? b_pub(topic, g_st.p, (int)len, 0, retain) : -1;
+}
 static bool g_cfg_en;
 static const char *g_cfg_prefix = "homed";
 static bool c_en(void) { return g_cfg_en; }
@@ -337,6 +358,43 @@ int main(int argc, char **argv)
     CHECK(g_npub == 0); // 55 s
     for (int i = 0; i < 100; i++) { g_ms += 100; zb_disc_homed_tick(); }
     CHECK(g_npub == 1 && !strcmp(g_pub[0].topic, TP) && g_pub[0].data[0] == '{');
+
+    // ---- 7c. large definitions are streamed: same bytes, no buffer of their size, a broken transfer is repeated
+    {
+        static zb_mqtt_io_t gio;
+        reset();
+        gio = IO;
+        gio.pub_gen = b_pub_gen;
+        zb_disc_homed_set_io(&gio);
+        plug = mk("a4c1382e4e29ffff", "Pad", "Slacky-DIY", "Pad", NULL, 1, NULL);
+        cJSON *dj = cJSON_CreateObject(), *xs = cJSON_AddArrayToObject(dj, "e"), *os = cJSON_AddObjectToObject(dj, "o");
+        for (int i = 0; i < 140; i++)
+        {
+            char k[24];
+            snprintf(k, sizeof(k), "buttonMode_%d", i);
+            cJSON_AddItemToArray(xs, cJSON_CreateString(k));
+            cJSON_AddItemToObject(os, k, cJSON_Parse("{\"type\":\"select\",\"enum\":[\"a\",\"b\\\"c\",\"\u00e9\"],\"icon\":\"mdi:x\"}"));
+        }
+        plug->desc = zb_fmt_desc_build(dj, 1, "Slacky-DIY", "Pad", NULL);
+        cJSON_Delete(dj);
+        CHECK(plug->desc != NULL);
+        char *whole = zb_homed_definition(plug, "XZG-80");
+        CHECK(whole && strlen(whole) > 30000);
+        zb_host_heap = 30000; // less than the definition
+        g_st.fail_at = 7;
+        zb_disc_homed_configure(true, "homed");
+        zb_disc_homed_tick();
+        CHECK(g_ngen == 1 && g_npub == 0);
+        g_st.fail_at = 0;
+        for (int i = 0; i < 15; i++) { g_ms += 100; zb_disc_homed_tick(); }
+        zb_host_heap = heap;
+        CHECK(g_ngen == 2 && g_npub == 1 && g_st.pieces > 30 && whole && g_st.p && !strcmp(whole, g_st.p));
+        free(whole);
+        zb_fmt_desc_free((zb_desc_t *)plug->desc);
+        plug->desc = NULL;
+        free(g_st.p);
+        g_st.p = NULL;
+    }
 
     // ---- 8. generic mode follows the state handlers (Leleka AQ1: on/off is an in-cluster on ep 1 and an out-cluster on ep 2..N)
     reset();

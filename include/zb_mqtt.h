@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "cJSON.h"
 #include "zb_types.h"
@@ -9,12 +10,18 @@ bool zb_mqtt_on_data(const char *topic, int tlen, const char *data, int dlen); /
 void zb_mqtt_publish_state(uint64_t ieee);
 
 // ---- extensions (additive) ----
+typedef bool (*zb_mqtt_write_fn)(void *arg, const void *data, size_t len);
+typedef bool (*zb_mqtt_gen_fn)(void *ctx, zb_mqtt_write_fn write, void *arg);
 // Transport, provided by main/mqtt.c (keeps the esp_mqtt client private there).
 typedef struct {
     int (*pub)(const char *topic, const char *data, int len, int qos, int retain); // <0 = failed / not connected
     int (*sub)(const char *topic, int qos);
     const char *(*base)(void);  // mqttCfg.topic
     uint32_t (*now_ms)(void);
+    // Optional: publish (QoS 0) a payload of exactly len bytes that gen() produces piece by piece through write(arg, ..), so
+    // that a large one needs no buffer of its size. gen() runs before pub_gen() returns, in the same task; false from write() or
+    // gen() = the packet is incomplete: the connection must be closed. NULL = large payloads are built in RAM and go through pub().
+    int (*pub_gen)(const char *topic, size_t len, int retain, zb_mqtt_gen_fn gen, void *ctx);
 } zb_mqtt_io_t;
 void zb_mqtt_set_io(const zb_mqtt_io_t *io);
 
