@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | upstream | u236/homed-service-zigbee `d3a3898fb488f0f8ca70c2610a22c506589db7cd` |
-| homed-common | `2f8c7f47ef142d8b8708e899ab269aa7f26f93b7` |
+| homed-common | `4b77eef81ddc9db557bf19d520d44fb4abf6079d` |
 | generated (upstream commit time) | 2026-12-12T08:43:47Z |
 | schema | 2 |
 | models | 1215 (from 636 records, 21 HOMEd files; 0 custom) |
