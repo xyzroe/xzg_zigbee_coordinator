@@ -158,7 +158,7 @@ RAM. JSON trees (device state and options, API answers, discovery) come from cJS
 **Memory footprint:** with PSRAM the internal heap stays nearly flat with the device count (40 devices / 30 models: 131-136 KB
 free on an ESP32 or ESP32-S3); without PSRAM about 6 KB internal per device, so up to about 6-10 devices. The component
 needs 142 KB of flash code and 12.5 KB of rodata (radio helpers only: 8 KB + 1.6 KB). Tables, what grows per device and
-per model, tuning knobs and how to measure: [docs/memory.md](docs/memory.md).
+per model: [docs/memory.md](docs/memory.md).
 
 ## 🧪 Tests
 
