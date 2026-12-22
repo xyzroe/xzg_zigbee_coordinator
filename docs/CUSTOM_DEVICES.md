@@ -88,8 +88,9 @@ curl -X POST -d '{"ieee":"<ieee>"}' "http://<device>/api/zigbee/device/reintervi
 
 ## Limits
 
-* Same as for ddb descriptions: 64 exposes / properties / actions, 32 bindings, 48 reportings per device; names over
-  30 characters are dropped; a description is max 32 KB.
+* Names over 30 characters are dropped; a file is max 32 KB. The lists have no length limit.
+* The whole file is parsed for one lookup (about 5 times its size of free memory, checked before): on a board without PSRAM
+  keep one model per file.
 * A file change is detected by name, size and mtime; LittleFS without mtime support notices only name/size changes, so
   after an edit of the same size remove + put the file (or reboot).
 * Not ported from HOMEd: `polls`, the GLEDOPTO GL-C-007 endpoint-layout model names, options listed as "no" in

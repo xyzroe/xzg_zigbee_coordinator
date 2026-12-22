@@ -104,10 +104,20 @@ static int pubs_to(const char *topic)
 
 static char *def_str(const zb_device_t *d)
 {
-    cJSON *o = zb_homed_definition(d, "XZG-80");
+    char *raw = zb_homed_definition(d, "XZG-80");
+    cJSON *o = cJSON_Parse(raw);
     char *s = cJSON_PrintUnformatted(o);
+    CHECK(s && !strcmp(raw, s)); // valid JSON, written as cJSON does
     cJSON_Delete(o);
+    free(raw);
     return s;
+}
+static cJSON *def_json(const zb_device_t *d)
+{
+    char *s = def_str(d);
+    cJSON *o = cJSON_Parse(s);
+    free(s);
+    return o;
 }
 
 static void golden(const char *name, const zb_device_t *d)
@@ -142,7 +152,7 @@ int main(int argc, char **argv)
     golden("s60zgbtpf", plug);
     golden("lumi_sensor_motion", motion);
 
-    cJSON *o = zb_homed_definition(plug, "XZG-80");
+    cJSON *o = def_json(plug);
     const cJSON *b = cJSON_GetObjectItem(o, "bindings");
     CHECK(!strcmp(sv2(b, "status", "outTopic"), "XZG-80/zigbee/a4c1382e4e29ffff/set/status"));
     CHECK(!strcmp(sv2(b, "power", "inTopic"), "XZG-80/zigbee/a4c1382e4e29ffff/state"));
@@ -159,7 +169,7 @@ int main(int argc, char **argv)
     char *js = cJSON_PrintUnformatted(o);
     CHECK(!strstr(js, "/fd/") && !strstr(js, "/td/") && !strstr(js, "/expose/")); // only OUR topics are described
     free(js); cJSON_Delete(o);
-    o = zb_homed_definition(motion, "XZG-80");
+    o = def_json(motion);
     b = cJSON_GetObjectItem(o, "bindings");
     CHECK(cJSON_GetObjectItem(cJSON_GetObjectItem(b, "occupancy"), "outTopic") == NULL); // access "r"
     CHECK(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(o, "name")), "lumi.sensor_motion"));
@@ -271,7 +281,7 @@ int main(int argc, char **argv)
     reset();
     plug = mk("a4c1382e4e29ffff", "Plug S60", "SONOFF", "S60ZBTPF", "s60zgbtpf.json", 1, NULL);
     plug->options = cJSON_Parse("{\"voltageLow\":{\"type\":\"sensor\",\"access\":\"r\"}}");
-    o = zb_homed_definition(plug, "XZG-80");
+    o = def_json(plug);
     b = cJSON_GetObjectItem(o, "bindings");
     CHECK(cJSON_GetObjectItem(cJSON_GetObjectItem(b, "voltageLow"), "outTopic") == NULL);
     CHECK(!strcmp(sv3(o, "options", "power", "unit"), "W"));
@@ -358,7 +368,7 @@ int main(int argc, char **argv)
         CHECK(t->desc != NULL);
         t->lib_state = ZB_LIB_OK;
         t->state = cJSON_Parse("{\"mondayP1Hour\":6,\"mondayP1Temperature\":21,\"scheduleP2Minute\":0,\"monday\":1,\"irCode\":\"x\"}");
-        cJSON *def = t->desc ? zb_homed_definition(t, "XZG-80") : NULL;
+        cJSON *def = t->desc ? def_json(t) : NULL;
         const cJSON *bb = cJSON_GetObjectItem(def, "bindings"), *ex = cJSON_GetObjectItem(def, "exposes");
         bool has_tp = false;
         for (const cJSON *it = ex ? ex->child : NULL; it; it = it->next) has_tp |= !strcmp(it->valuestring, "thermostatProgram");

@@ -84,44 +84,30 @@ static void ep_add(zb_endpoint_t *e, uint8_t id, const uint16_t *in, int n)
     memcpy(e->in, in, (size_t)n * sizeof(uint16_t));
 }
 
-typedef struct { zb_expose_t *xs; int cap, n; } collect_t;
-static void collect_cb(const zb_device_t *d, const zb_expose_t *x, void *arg)
+typedef struct { cJSON *o; char id[17]; } configs_t;
+static void configs_cb(const zb_device_t *d, const zb_expose_t *x, void *arg) // x->opt is valid only in here
 {
-    collect_t *c = arg;
-    (void)d;
-    if (c->n < c->cap)
-        c->xs[c->n++] = *x;
+    configs_t *c = arg;
+    for (int k = 0; ; k++)
+    {
+        char comp[16], obj[48], topic[160];
+        char *j = zb_ha_build(&(zb_ha_ctx_t){"XZG-80", s_prefix, "XZG-89F7"}, d, x, k, comp, obj);
+        if (!j)
+            break;
+        snprintf(topic, sizeof(topic), "%s/%s/%s/%s/config", s_prefix, comp, c->id, obj);
+        cJSON *p = cJSON_Parse(j);
+        free(j);
+        CHECK(p != NULL);
+        cJSON_AddItemToObject(c->o, topic, p);
+    }
 }
-static void collect(const zb_device_t *d, zb_expose_t *xs, int cap, int *n)
-{
-    collect_t c = {xs, cap, 0};
-    zb_expose_list(d, collect_cb, &c);
-    *n = c.n;
-}
-
 // every config of a device, as {topic: payload}
 static cJSON *configs(const zb_device_t *d)
 {
-    cJSON *o = cJSON_CreateObject();
-    char id[17];
-    zb_expose_t xs[ZB_LIB_MAX_REF];
-    int n;
-    zb_mqtt_ieee_str(d->ieee, id);
-    collect(d, xs, ZB_LIB_MAX_REF, &n);
-    for (int i = 0; i < n; i++)
-        for (int k = 0; ; k++)
-        {
-            char comp[16], obj[48], topic[160];
-            char *j = zb_ha_build(&(zb_ha_ctx_t){"XZG-80", s_prefix, "XZG-89F7"}, d, &xs[i], k, comp, obj);
-            if (!j)
-                break;
-            snprintf(topic, sizeof(topic), "%s/%s/%s/%s/config", s_prefix, comp, id, obj);
-            cJSON *p = cJSON_Parse(j);
-            free(j);
-            CHECK(p != NULL);
-            cJSON_AddItemToObject(o, topic, p);
-        }
-    return o;
+    configs_t c = {cJSON_CreateObject(), ""};
+    zb_mqtt_ieee_str(d->ieee, c.id);
+    zb_expose_list(d, configs_cb, &c);
+    return c.o;
 }
 
 typedef struct { const char *file, *ieee, *name, *manuf, *model; } golden_t;

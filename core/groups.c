@@ -187,7 +187,7 @@ static bool group_online(const group_t *g, uint8_t *lqi)
 
 // ------------------------------------------------------------ group device: exposes = intersection of the member exposes
 typedef struct {
-    zb_lib_ref_t exp[ZB_LIB_MAX_REF];
+    char name[ZB_LIB_MAX_REF][ZB_LIB_NAME_MAX + 1];
     cJSON *opt[ZB_LIB_MAX_REF]; // metadata of the expose (type/unit/class/state...), as "o" of a description
     bool rw[ZB_LIB_MAX_REF], seen[ZB_LIB_MAX_REF];
     uint16_t n;
@@ -229,8 +229,7 @@ static void isect_cb(const zb_device_t *d, const zb_expose_t *x, void *arg)
     bool rw = x->access && strcmp(x->access, "r");
     if (c->first) {
         if (c->n < ZB_LIB_MAX_REF && strlen(x->name) <= ZB_LIB_NAME_MAX) {
-            snprintf(c->exp[c->n].name, sizeof(c->exp[c->n].name), "%s", x->name);
-            c->exp[c->n].ep = 1;
+            snprintf(c->name[c->n], sizeof(c->name[0]), "%s", x->name);
             c->opt[c->n] = o;
             c->rw[c->n] = rw;
             c->seen[c->n] = true;
@@ -240,7 +239,7 @@ static void isect_cb(const zb_device_t *d, const zb_expose_t *x, void *arg)
         return;
     }
     for (uint16_t i = 0; i < c->n; i++)
-        if (!strcmp(c->exp[i].name, x->name)) { // present here too: writable only when every member accepts it
+        if (!strcmp(c->name[i], x->name)) { // present here too: writable only when every member accepts it
             c->seen[i] = true;
             if (!rw)
                 c->rw[i] = false;
@@ -275,37 +274,11 @@ static void cl_intersect(isect_t *c, const uint16_t *in, uint8_t n)
     c->n_cl = k;
 }
 
-static int words(const char *s)
-{
-    int n = 0;
-    for (; s && *s;) {
-        while (*s == ' ') s++;
-        if (!*s) break;
-        n++;
-        while (*s && *s != ' ') s++;
-    }
-    return n;
-}
-
-static void put_ref(zb_lib_ref_t *r, const char *name) // endpoint 1: keys of the group are not suffixed
-{
-    r->ep = 1;
-    snprintf(r->name, sizeof(r->name), "%s", name);
-}
-
 static void dev_clear(zb_device_t *d)
 {
     zb_dev_free_eps(d);
-    if (d->desc) {
-        zb_desc_t *ds = (zb_desc_t *)d->desc;
-        if (ds->options)
-            cJSON_Delete(ds->options); // first: its keys point into ds->exp
-        zb_free(ds->exp);
-        zb_free(ds->act);
-        zb_free(ds->prop);
-        zb_free(ds);
-        d->desc = NULL;
-    }
+    zb_fmt_desc_free((zb_desc_t *)d->desc);
+    d->desc = NULL;
 }
 
 static void rebuild(group_t *g)
@@ -333,7 +306,8 @@ static void rebuild(group_t *g)
                     cJSON_Delete(c->opt[j]);
                     continue;
                 }
-                c->exp[k] = c->exp[j];
+                if (k != j)
+                    memcpy(c->name[k], c->name[j], sizeof(c->name[0]));
                 c->opt[k] = c->opt[j];
                 c->rw[k] = c->rw[j];
                 k++;
@@ -344,68 +318,39 @@ static void rebuild(group_t *g)
     }
     // handlers of the description (what the discovery builders look up): a plain expose is its own property/action,
     // a "special" expose (homed-common) carries the property/action entries of its state keys
-    zb_desc_t *ds = zb_calloc(1, sizeof(*ds));
-    zb_lib_ref_t *exp = c->n && ds ? zb_calloc(c->n, sizeof(*exp)) : NULL;
-    zb_lib_ref_t *act = NULL, *prop = NULL;
-    cJSON *opts = cJSON_CreateObject();
-    uint16_t n_act = 0, n_prop = 0;
-    for (uint16_t i = 0; c->n && ds && i < c->n; i++) {
-        const char *ro, *keys = zb_homed_special(c->exp[i].name, &ro);
-        if (keys) { // rw keys: action when writable, else property; ro keys: property
-            n_act = (uint16_t)(n_act + (c->rw[i] ? words(keys) : 0));
-            n_prop = (uint16_t)(n_prop + (c->rw[i] ? 0 : words(keys)) + words(ro));
-        } else {
-            n_prop++;
-            n_act = (uint16_t)(n_act + (c->rw[i] ? 1 : 0));
+    // (endpoint 1: the keys of a group are not suffixed). Built as a JSON description, kept in the binary form.
+    cJSON *root = cJSON_CreateObject(), *ex = cJSON_AddArrayToObject(root, "e"), *prop = cJSON_AddArrayToObject(root, "p");
+    cJSON *act = cJSON_AddArrayToObject(root, "a"), *opts = cJSON_AddObjectToObject(root, "o");
+    char text[32];
+    snprintf(text, sizeof(text), "Zigbee group %u", (unsigned)g->id);
+    cJSON_AddStringToObject(root, "v", "XZG");
+    cJSON_AddStringToObject(root, "d", text);
+    for (uint16_t i = 0; opts && i < c->n; i++) {
+        const char *ro, *keys = zb_homed_special(c->name[i], &ro);
+        cJSON_AddItemToArray(ex, cJSON_CreateString(c->name[i]));
+        cJSON_AddItemToObject(opts, c->name[i], c->opt[i]);
+        c->opt[i] = NULL;
+        if (!keys) {
+            cJSON_AddItemToArray(prop, cJSON_CreateString(c->name[i]));
+            if (c->rw[i])
+                cJSON_AddItemToArray(act, cJSON_CreateString(c->name[i]));
+            continue;
         }
-    }
-    act = ds ? zb_calloc(n_act ? n_act : 1, sizeof(*act)) : NULL;
-    prop = ds ? zb_calloc(n_prop ? n_prop : 1, sizeof(*prop)) : NULL;
-    bool ok = ds && opts && act && prop && (!c->n || exp);
-    n_act = n_prop = 0;
-    if (ok) {
-        for (uint16_t i = 0; i < c->n; i++) {
-            exp[i] = c->exp[i];
-            cJSON_AddItemToObject(opts, exp[i].name, c->opt[i]); // cJSON keeps the key pointer: it must live as long as opts
-            c->opt[i] = NULL;
-            const char *ro, *keys = zb_homed_special(exp[i].name, &ro);
-            if (!keys) {
-                put_ref(&prop[n_prop++], exp[i].name);
-                if (c->rw[i])
-                    put_ref(&act[n_act++], exp[i].name);
-                continue;
+        // rw keys: action when writable, else property; ro keys: property
+        for (int pass = 0; pass < 2; pass++, keys = ro)
+            for (const char *p = keys; p && *p;) {
+                char k[ZB_LIB_NAME_MAX + 1];
+                int w = 0;
+                if (sscanf(p, "%30s%n", k, &w) != 1)
+                    break;
+                p += w;
+                cJSON_AddItemToArray(pass || !c->rw[i] ? prop : act, cJSON_CreateString(k));
             }
-            for (int pass = 0; pass < 2; pass++, keys = ro) // rw keys, then ro keys
-                for (const char *p = keys; p && *p;) {
-                    char k[ZB_LIB_NAME_MAX + 1];
-                    int w = 0;
-                    if (sscanf(p, "%30s%n", k, &w) != 1)
-                        break;
-                    p += w;
-                    if (pass || !c->rw[i])
-                        put_ref(&prop[n_prop++], k);
-                    else
-                        put_ref(&act[n_act++], k);
-                }
-        }
-        if (!opts->child) {
-            cJSON_Delete(opts);
-            opts = NULL;
-        }
-        ds->n_exp = c->n;
-        ds->exp = exp;
-        ds->n_act = n_act;
-        ds->act = act;
-        ds->n_prop = n_prop;
-        ds->prop = prop;
-        ds->options = opts;
-        opts = NULL; // committed to the description
-        ds->hash = 0x47520000u | g->id; // part of the signature of the HOMEd definition
-        snprintf(ds->manuf, sizeof(ds->manuf), "XZG");
-        snprintf(ds->model, sizeof(ds->model), "Group");
-        snprintf(ds->vendor, sizeof(ds->vendor), "XZG");
-        snprintf(ds->text, sizeof(ds->text), "Zigbee group %u", (unsigned)g->id);
-
+    }
+    zb_desc_t *ds = opts ? zb_fmt_desc_build(root, 0, "XZG", "Group", NULL) : NULL;
+    cJSON_Delete(root);
+    if (ds) {
+        ds->hash = 0x47520000u | g->id;
         cJSON *st = dev->state; // kept across rebuilds
         dev_clear(dev);
         memset(dev, 0, sizeof(*dev));
@@ -422,23 +367,15 @@ static void rebuild(group_t *g)
         dev->desc = ds;
         dev->state = st;
         zb_dev_set_ep(dev, 1, 0x0104, 0, c->cl, c->n_cl, NULL, 0);
-        act = prop = NULL;
         for (cJSON *it = st ? st->child : NULL; it;) { // state keys that are no longer exposed
             cJSON *next = it->next;
-            if (!zb_fmt_ref_find(ds->prop, ds->n_prop, 1, it->string) && !zb_fmt_ref_find(ds->act, ds->n_act, 1, it->string))
+            if (!zb_desc_has(ds, ZB_PROP, 1, it->string) && !zb_desc_has(ds, ZB_ACT, 1, it->string))
                 cJSON_Delete(cJSON_DetachItemViaPointer(st, it));
             it = next;
         }
     }
     for (uint16_t i = 0; i < c->n; i++)
         cJSON_Delete(c->opt[i]);
-    if (!ok) {
-        zb_free(exp);
-        zb_free(act);
-        zb_free(prop);
-        zb_free(ds);
-    }
-    cJSON_Delete(opts);
     zb_free(c);
 }
 
@@ -486,7 +423,7 @@ static bool sync_state(zb_device_t *d, group_t *g)
         return false;
     bool changed = false;
     for (uint16_t i = 0; i < ds->n_exp; i++) {
-        const char *name = ds->exp[i].name, *ro;
+        const char *name = zb_desc_ref(ds, ZB_EXP, i).name, *ro;
         const char *keys = zb_homed_special(name, &ro);
         if (!keys) {
             sync_t s = {g, mask, false, name};

@@ -26,4 +26,9 @@ esp_err_t zb_core_set_values(uint64_t ieee, uint8_t ep, const cJSON *values);
 cJSON *xzg_zigbee_devices_json(void);                                   // {"devices":[DEV,...]}, NULL = not available
 int xzg_zigbee_device_ids(uint64_t **ids);                              // addresses of the list (zb_free()), -1 = not available
 bool xzg_zigbee_device_item_json(uint64_t ieee, char **txt);            // one DEV as text (cJSON_free()), NULL = no memory; false = gone
-esp_err_t xzg_zigbee_device_json(uint64_t ieee, cJSON **out);           // DEV + ep/exposes/state/options/warnings
+esp_err_t xzg_zigbee_device_json(uint64_t ieee, cJSON **out);           // DEV + ep/state/options/desc; exposes only in generic mode
+// "exposes" and "descOptions" of a device with a description: held (zb_lib_release()), NULL = none; written without a tree
+struct zb_desc;
+struct zb_out;
+const struct zb_desc *zb_api_device_desc(uint64_t ieee);
+void zb_api_desc_write(const struct zb_desc *ds, struct zb_out *o);

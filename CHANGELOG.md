@@ -5,6 +5,12 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+- Library descriptions are kept as one binary block instead of a cJSON tree: 0.6 KB instead of 4.4 KB on average, 4.9 KB instead of 110 KB for the largest one ([format](docs/ZIGBEE_LIBRARY.md#binary-format-xzd1)). `zb_desc_t` has accessors (`zb_desc_ref()`, `zb_desc_opt()`, `zb_val_*()`) instead of the `exp`/`prop`/`act`/`bind`/`rep`/`poll`/`options` members.
+- Fix: long lists are no longer cut (64 exposes / properties / actions, 32 bindings, 48 reportings): all buttons of the FreePad keypads are bound and shown.
+- `GET /api/zigbee/device` and the HOMEd device definition are written directly from the binary description, without a copy of the options tree.
+- A description, manufacturer list or external file whose JSON does not fit into the free memory is refused with a log message (generic mode, tried again later) instead of exhausting the heap; the manufacturer and root files are scanned without a cJSON tree.
+- Smaller library tables without PSRAM; the HA discovery list is shrunk to its real length.
+
 ## [0.4.3] - 2026-12-22
 
 - Fix: opening `/api/zigbee/devices` (or another endpoint that reads the core) before `xzg_zigbee_start()` has finished crashed on a missing lock; these endpoints answer 503 `notReady` until then (`zb_core_ready()`), `/api/zigbee/status` works all the time.

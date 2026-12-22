@@ -9,6 +9,7 @@
 // Split (everything except libclient.c is IDF-free and covered by host_test):
 //   include/zb_lib.h     - public API + data model (this file)
 //   library/zb_fmt.c     - hash, root/manufacturer/description parser, warnings
+//   library/zb_blob.c    - binary description: encoder, checked reader, JSON writer
 //   library/zb_homed.c   - HOMEd library file -> description (external converters, docs/CUSTOM_DEVICES.md)
 //   library/zb_lru.c     - LRU table, negative cache
 //   library/zb_libcore.c - client state machine (cache, ETag, backoff), I/O through hooks
@@ -29,41 +30,62 @@
 #define ZB_LIB_REQ_GAP_S   1u                // max 1 request/s
 #define ZB_LIB_URL_MAX     127               // zbLibUrl[128]
 
-// Field limits of zb_desc_t (longer strings/lists are truncated, "trunc" marks it).
+// Field limits
 #define ZB_LIB_MANUF_MAX 32
 #define ZB_LIB_MODEL_MAX 32
 #define ZB_LIB_TEXT_MAX  63
-#define ZB_LIB_NAME_MAX  30 // zb_lib_ref_t stays 32 bytes (aligned)
-#define ZB_LIB_MAX_REF   64  // entries in each of exp/prop/act
-#define ZB_LIB_MAX_BIND  32
-#define ZB_LIB_MAX_REP   48
-#define ZB_LIB_MAX_POLL  16
+#define ZB_LIB_NAME_MAX  30 // handler / expose name; longer ones are dropped ("bad")
+#define ZB_LIB_MAX_REF   64 // handler names of one endpoint, exposes of a group
 
-typedef struct { uint8_t ep; char name[ZB_LIB_NAME_MAX + 1]; } zb_lib_ref_t;       // (ep, name)
+enum { ZB_EXP, ZB_PROP, ZB_ACT }; // reference lists: exposes, properties, actions
+typedef struct { uint8_t ep; const char *name; } zb_lib_ref_t;                     // (ep, name)
 typedef struct { uint8_t ep; uint16_t c; } zb_lib_bind_t;                         // binding
 typedef struct { uint8_t ep; uint16_t c, a; } zb_lib_poll_t;                     // poll: read attribute (homed PollObject)
 typedef struct { uint8_t ep; uint16_t c, a; uint8_t t; uint16_t min, max; int32_t ch; } zb_lib_rep_t; // reporting
 
-// Parsed description of one manufacturer+model pair (shared per hash, refcounted).
+// Description of one manufacturer+model pair (shared per hash, refcounted). The data stays in the binary block it was
+// loaded as (zb_blob.c, about 0.6 KB; a cJSON tree of the options took 4 KB on average and up to 110 KB); lists and
+// options are read through the functions below. Strings returned point into the block.
 typedef struct zb_desc {
   uint32_t hash, refs;            // hash = hash of the FILE (wildcard entries: see ZIGBEE_LIBRARY.md)
-  char manuf[ZB_LIB_MANUF_MAX + 1], model[ZB_LIB_MODEL_MAX + 1]; // "m", "n"; "" = wildcard
-  char vendor[ZB_LIB_NAME_MAX + 1], text[ZB_LIB_TEXT_MAX + 1];   // "v", "d"
+  const char *manuf, *model;      // identity matched in the chain; "" = wildcard
+  const char *vendor, *text;      // "v", "d"
+  const uint8_t *blob;
+  uint32_t blob_len;
+  uint16_t n_exp, n_prop, n_act, n_bind, n_rep, n_poll, n_opt; // "e", "p", "a", "b", "r", "q", "o"
+  uint16_t bad;                   // converted from JSON: bit 0..5 = an item of that list was dropped (bad shape/long name)
   bool multi;                     // "ep" lists were expanded from an endpoint array (homed "multiple")
   bool external;                  // from an external converter file (zb_lib_cfg_t.ext), not from ddb
-  uint16_t n_exp, n_prop, n_act;
-  zb_lib_ref_t *exp, *prop, *act; // "e", "p", "a"
-  uint16_t n_bind, n_rep;
-  zb_lib_bind_t *bind;            // "b"
-  zb_lib_rep_t *rep;              // "r"
-  uint16_t n_poll;
-  zb_lib_poll_t *poll;            // "q" (homed polls, read on setup and every pollInterval)
-  cJSON *options;                 // "o" (kept as-is, NULL when absent)
-  uint16_t trunc;                 // bit 0..5: exp/prop/act/bind/rep/poll had more items than the limit
-  uint16_t bad;                   // bit 0..5: an item of that list was dropped (bad shape/long name)
 } zb_desc_t;
 
-enum { ZB_FMT_OK = 0, ZB_FMT_E_ARG, ZB_FMT_E_JSON, ZB_FMT_E_SCHEMA, ZB_FMT_E_MISMATCH, ZB_FMT_E_NOMEM };
+uint32_t zb_desc_crc(const zb_desc_t *d);                              // changes with the content
+uint16_t zb_desc_n(const zb_desc_t *d, int kind);                       // entries of a reference list, 0 for d = NULL
+zb_lib_ref_t zb_desc_ref(const zb_desc_t *d, int kind, uint16_t i);     // i < zb_desc_n()
+bool zb_desc_has(const zb_desc_t *d, int kind, uint8_t ep, const char *name);
+zb_lib_bind_t zb_desc_bind(const zb_desc_t *d, uint16_t i);             // i < n_bind
+zb_lib_rep_t zb_desc_rep(const zb_desc_t *d, uint16_t i);
+zb_lib_poll_t zb_desc_poll(const zb_desc_t *d, uint16_t i);
+
+// Option values, read in place. Valid as long as the description.
+typedef struct { const zb_desc_t *d; const uint8_t *p; } zb_val_t;
+bool zb_desc_opt(const zb_desc_t *d, const char *key, zb_val_t *v);     // false = no such option (or d = NULL)
+const char *zb_desc_opt_at(const zb_desc_t *d, uint16_t i, zb_val_t *v); // key of option i, NULL past the end
+int zb_val_type(const zb_val_t *v);                                     // cJSON_NULL/True/False/Number/String/Array/Object
+int zb_val_count(const zb_val_t *v);                                    // members of an array/object, else 0
+bool zb_val_at(const zb_val_t *v, int i, zb_val_t *out, const char **key); // member i (key = NULL in an array)
+bool zb_val_get(const zb_val_t *v, const char *key, zb_val_t *out);     // member of an object
+const char *zb_val_str(const zb_val_t *v);                              // NULL unless a string
+double zb_val_number(const zb_val_t *v);                                // 0 unless a number
+cJSON *zb_val_json(const zb_val_t *v);                                  // copy as a cJSON tree (strings are references into the block)
+
+// JSON text without a tree: counts (buf NULL), fills a buffer, or passes full buffers on (flush sets len = 0, false = stop)
+typedef struct zb_out { char *buf; size_t cap, len, total; bool fail; bool (*flush)(struct zb_out *o); void *ctx; } zb_out_t;
+void zb_out(zb_out_t *o, const char *s, size_t n);
+void zb_out_raw(zb_out_t *o, const char *s);
+void zb_out_str(zb_out_t *o, const char *s); // quoted, escaped
+void zb_val_print(zb_out_t *o, const zb_val_t *v);
+
+enum { ZB_FMT_OK = 0, ZB_FMT_E_ARG, ZB_FMT_E_JSON, ZB_FMT_E_SCHEMA, ZB_FMT_E_MISMATCH, ZB_FMT_E_NOMEM, ZB_FMT_E_FORMAT /* binary description damaged, too large or of another version */ };
 
 // ---- hash / parser (zb_fmt.c) ----
 uint32_t zb_lib_hash(const char *manuf, const char *model); // FNV-1a32(lower(manuf)+0x1f+model)
@@ -72,12 +94,14 @@ int zb_fmt_hash_parse(const char *s, uint32_t *out);        // 8 hex chars -> ha
 // chain (docs/ZIGBEE_LIBRARY.md "Format"): FNV-1a32(lower(manuf)); FNV-1a32 of a file body
 uint32_t zb_lib_manuf_hash(const char *manuf);
 uint32_t zb_lib_text_hash(const char *text, size_t len);
-// index.json -> sorted array of manufacturer hash prefixes (top 4*ZB_LIB_ROOT_HEX bits), NULL unless "s" == ZB_LIB_SCHEMA
-uint32_t *zb_fmt_root_load(const char *json, size_t len, int *schema, int *count);
-bool zb_fmt_root_test(const uint32_t *sorted, int count, uint32_t manuf_hash);
+// The next two scan the text in place (no cJSON tree).
+// index.json: number of manufacturers (0 = unusable or "s" != ZB_LIB_SCHEMA); *found = its prefix list has manuf_hash
+int zb_fmt_root_find(const char *json, size_t len, uint32_t manuf_hash, int *schema, bool *found);
 // m/<hash>.json: content hash of model ("" = any model of manuf) -> OK; E_MISMATCH = not listed or other
 // manufacturer (hash collision); E_JSON
 int zb_fmt_manuf_find(const char *json, size_t len, const char *manuf, const char *model, uint32_t *desc);
+// heap a cJSON tree of this text takes on a 32-bit target (checked before a description is parsed)
+size_t zb_fmt_tree_size(const char *json, size_t len);
 
 // Parse a description (d/<hash>.json): manuf/model = the identity matched in the chain ("" = wildcard part, not
 // both), copied into the result. Error codes in *err (if non-NULL): E_SCHEMA (a file of the dropped per-model
@@ -90,7 +114,12 @@ void zb_fmt_desc_free(zb_desc_t *d); // only when refs == 1 (the callers use zb_
 zb_desc_t *zb_homed_parse(const char *json, size_t len, const char *manuf, const char *model, const char *vendor, int *err);
 // homed DeviceList::identityHandler: library key (manufacturer) and model name to look up
 void zb_homed_identity(const char *manuf, const char *model, const char **key, const char **mdl);
-const zb_lib_ref_t *zb_fmt_ref_find(const zb_lib_ref_t *list, uint16_t n, uint8_t ep, const char *name);
+// Description from a cJSON object of the same layout; src = content hash stored in the block
+zb_desc_t *zb_fmt_desc_build(const cJSON *root, uint32_t src, const char *manuf, const char *model, int *err);
+// Binary description (zb_fmt_alloc block, ownership passes also on failure). src: expected content hash, NULL = any.
+zb_desc_t *zb_blob_open(void *blob, size_t len, const uint32_t *src, const char *manuf, const char *model, int *err);
+// cJSON description -> block for zb_blob_open(); E_FORMAT = does not fit the format (64 KB of values, nesting)
+uint8_t *zb_blob_encode(const cJSON *root, uint32_t src, size_t *len, uint16_t *bad, int *err);
 // true when keys are suffixed "_<ep>" (homed "multiple" or more than one endpoint in "e")
 bool zb_fmt_multi_ep(const zb_desc_t *d);
 // writes name or name_<ep> into out, returns out
@@ -206,4 +235,5 @@ void zb_lib_keep(const uint32_t *hashes, size_t n);
 void zb_lib_status(zb_lib_stat_t *st);
 esp_err_t zb_lib_request(uint32_t hash, const char *manuf, const char *model);
 const zb_desc_t *zb_lib_get(uint32_t hash);
+void zb_lib_hold(const zb_desc_t *d); // one more reference to a description in use
 void zb_lib_release(const zb_desc_t *d);

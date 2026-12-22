@@ -13,12 +13,17 @@ typedef struct { const char *name; zb_action_fn fn; uint16_t cluster; const char
 extern const zb_prop_entry_t zb_props_common[], zb_props_tuya[], zb_props_lumi[], zb_props_ptvo[], zb_props_other[];
 extern const zb_action_entry_t zb_actions_common[], zb_actions_tuya[], zb_actions_lumi[], zb_actions_ptvo[], zb_actions_other[];
 
-// options: d->options[key] then description options[key]
+// Options: d->options[key], then the description's; "<key>_<ep>" of the endpoint being handled wins. A cJSON result may be a
+// copy that lives until zb_handlers_rx() / zb_handlers_set() returns, or until zbh_opt_release(); do not keep it.
 const cJSON *zbh_opt(const zb_device_t *d, const char *key);
 const cJSON *zbh_opt_sub(const zb_device_t *d, const char *name, const char *key); // options[name][key]
 double zbh_opt_num(const zb_device_t *d, const char *key, double def);
 double zbh_opt_sub_num(const zb_device_t *d, const char *name, const char *key, double def);
 bool zbh_opt_bool(const zb_device_t *d, const char *key);
+int zbh_opt_type(const zb_device_t *d, const char *key);                         // cJSON type of the option, cJSON_Invalid = none
+const cJSON *zbh_opt_child(const zb_device_t *d, const char *key, int i);        // options[key], member i (a large option is not copied as a whole)
+void *zbh_opt_mark(void);                                                        // loops: free the copies of each round
+void zbh_opt_release(void *mark);
 
 // state writers (replace existing key)
 void zbh_set_num(cJSON *st, const char *key, double v);  // rounded to 3 decimals

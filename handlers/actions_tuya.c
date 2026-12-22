@@ -20,10 +20,11 @@ static int dp_send(zb_device_t *d, uint8_t ep, uint8_t cmd, uint8_t dp, uint8_t 
 static int a_tuya_dp(zb_device_t *d, uint8_t ep, const cJSON *v)
 {
     const char *name = zb_handlers_cur_key();
-    const cJSON *map = zbh_opt(d, "tuyaDataPoints");
     uint8_t cmd = zbh_opt_bool(d, "tuyaCustomCommand") ? 0x04 : 0x00;
-    if (!cJSON_IsObject(map)) return -1;
-    for (const cJSON *it = map->child; it; it = it->next)
+    if (zbh_opt_type(d, "tuyaDataPoints") != cJSON_Object) return -1;
+    const cJSON *it;
+    void *m = zbh_opt_mark();
+    for (int i = 0; (it = zbh_opt_child(d, "tuyaDataPoints", i)); i++, zbh_opt_release(m))
     {
         const cJSON *n = cJSON_GetObjectItemCaseSensitive(it, "name"), *t = cJSON_GetObjectItemCaseSensitive(it, "type");
         if (!cJSON_IsString(n) || strcmp(n->valuestring, name) || !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(it, "action")) || !cJSON_IsString(t))

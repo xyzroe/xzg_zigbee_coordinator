@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include "zb_http.h"
 #include "zb_types.h"
+#include "zb_lib.h"
 #include "xzg_zigbee.h"
 #include "esp_log.h"
 #include "zb_core.h"
@@ -55,6 +56,16 @@ __attribute__((weak)) esp_err_t zb_core_set_values(uint64_t ieee, uint8_t ep, co
     (void)ep;
     (void)values;
     return ESP_ERR_NOT_SUPPORTED;
+}
+__attribute__((weak)) const struct zb_desc *zb_api_device_desc(uint64_t ieee)
+{
+    (void)ieee;
+    return NULL;
+}
+__attribute__((weak)) void zb_api_desc_write(const struct zb_desc *ds, struct zb_out *o)
+{
+    (void)ds;
+    (void)o;
 }
 __attribute__((weak)) esp_err_t xzg_zigbee_device_json(uint64_t ieee, cJSON **out)
 {
@@ -347,6 +358,40 @@ static esp_err_t get_devices(httpd_req_t *req, bool on, const cJSON *cfg)
     return send_devices(req);
 }
 
+static bool flush_chunk(zb_out_t *o)
+{
+    bool ok = httpd_resp_send_chunk(o->ctx, o->buf, (ssize_t)o->len) == ESP_OK;
+    o->len = 0;
+    return ok;
+}
+// {tree members, "exposes", "descOptions"}: the last two straight from the binary description. Consumes j and ds.
+static esp_err_t send_device(httpd_req_t *req, cJSON *j, const zb_desc_t *ds)
+{
+    enum { BUF = 1400 };
+    char *txt = cJSON_PrintUnformatted(j), *buf = malloc(BUF);
+    cJSON_Delete(j);
+    size_t n = txt ? strlen(txt) : 0;
+    if (n < 3 || !buf)
+    {
+        cJSON_free(txt);
+        free(buf);
+        zb_lib_release(ds);
+        return fail(req, 500, "noMem");
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    zb_out_t o = { .buf = buf, .cap = BUF, .flush = flush_chunk, .ctx = req };
+    zb_out(&o, txt, n - 1); // without the last brace
+    cJSON_free(txt);
+    zb_out(&o, ",", 1);
+    zb_api_desc_write(ds, &o);
+    zb_out(&o, "}", 1);
+    if (o.len && !o.fail) o.fail = !flush_chunk(&o);
+    free(buf);
+    zb_lib_release(ds);
+    return o.fail ? ESP_FAIL : httpd_resp_send_chunk(req, NULL, 0); // ESP_FAIL closes the connection
+}
+
 static esp_err_t get_device(httpd_req_t *req, bool on, const cJSON *cfg)
 {
     char q[64], val[40];
@@ -357,9 +402,16 @@ static esp_err_t get_device(httpd_req_t *req, bool on, const cJSON *cfg)
     esp_err_t e = guard_core(req, on, cfg);
     if (e != ESP_OK) return e;
     cJSON *j = NULL;
+    const zb_desc_t *ds = zb_api_device_desc(ieee);
     e = xzg_zigbee_device_json(ieee, &j);
-    if (e != ESP_OK) return core_fail(req, e);
-    return reply(req, 200, j);
+    if (e != ESP_OK)
+    {
+        if (ds) zb_lib_release(ds);
+        return core_fail(req, e);
+    }
+    if (!ds) return reply(req, 200, j);
+    if (cJSON_HasObjectItem(j, "exposes")) cJSON_DeleteItemFromObject(j, "exposes"); // description dropped between the two calls
+    return send_device(req, j, ds);
 }
 
 __attribute__((weak)) esp_err_t zb_api_glue_cmd(const cJSON *j);

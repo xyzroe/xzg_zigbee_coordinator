@@ -88,7 +88,7 @@ static void attr_cb(const zcl_attr_t *a, void *arg)
 
 bool zbh_custom_any(const zb_device_t *d)
 {
-    return cJSON_IsObject(zbh_opt(d, "customAttributes")) || cJSON_IsObject(zbh_opt(d, "customCommands"));
+    return zbh_opt_type(d, "customAttributes") == cJSON_Object || zbh_opt_type(d, "customCommands") == cJSON_Object;
 }
 
 void zbh_custom_rx(zb_device_t *d, uint16_t cluster, const uint8_t *zcl, uint16_t len, cJSON *st)
@@ -96,12 +96,14 @@ void zbh_custom_rx(zb_device_t *d, uint16_t cluster, const uint8_t *zcl, uint16_
     zcl_frame_t f;
     if (!zcl_parse(zcl, len, &f)) return;
     const cJSON *it;
-    cJSON_ArrayForEach(it, zbh_opt(d, "customCommands"))
-        if (zcl_is_cluster_cmd(&f) && (uint16_t)num(it, "clusterId", -1) == cluster) zbh_set_enum(d, st, it->string, it->string, f.cmd);
-    if (zcl_is_cluster_cmd(&f) || (f.cmd != ZCL_CMD_REPORT && f.cmd != ZCL_CMD_READ_RSP)) return;
-    cJSON_ArrayForEach(it, zbh_opt(d, "customAttributes"))
+    void *m = zbh_opt_mark();
+    bool cmd = zcl_is_cluster_cmd(&f);
+    if (!cmd && f.cmd != ZCL_CMD_REPORT && f.cmd != ZCL_CMD_READ_RSP) return;
+    for (int i = 0; (it = zbh_opt_child(d, cmd ? "customCommands" : "customAttributes", i)); i++, zbh_opt_release(m))
     {
-        if ((uint16_t)num(it, "clusterId", -1) != cluster || !num(it, "dataType", 0)) continue;
+        if ((uint16_t)num(it, "clusterId", -1) != cluster) continue;
+        if (cmd) { zbh_set_enum(d, st, it->string, it->string, f.cmd); continue; }
+        if (!num(it, "dataType", 0)) continue;
         attr_ctx_t c = { d, it->string, it, st };
         zcl_foreach_attr(&f, attr_cb, &c);
     }
@@ -113,7 +115,7 @@ const cJSON *zbh_custom_action(const zb_device_t *d, const char *key, bool *comm
     const char *kind[] = { "customAttributes", "customCommands" };
     for (int i = 0; i < 2; i++)
     {
-        const cJSON *o = cJSON_GetObjectItemCaseSensitive(zbh_opt(d, kind[i]), key);
+        const cJSON *o = zbh_opt_sub(d, kind[i], key);
         if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "action"))) continue;
         if (!i && !num(o, "dataType", 0)) continue;
         *command = i == 1;

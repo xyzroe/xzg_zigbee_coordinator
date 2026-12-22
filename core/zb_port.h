@@ -29,6 +29,10 @@ void zb_task_exit(void);          // call at the end of a task function
 void *zb_malloc(size_t n);          // PSRAM on ESP
 void *zb_calloc(size_t n, size_t s);
 void zb_free(void *p);
+// n more bytes in small blocks leave ZB_HEAP_RESERVE for TLS, web server and discovery (with PSRAM: always room there).
+// Checked before a JSON tree is built, so that a large one is refused instead of taking the last byte.
+#define ZB_HEAP_RESERVE (24 * 1024)
+bool zb_heap_room(size_t n);
 // Small persistent key/value blobs (NVS on ESP, files on host)
 bool zb_kv_get(const char *key, void *buf, size_t len);
 bool zb_kv_set(const char *key, const void *buf, size_t len);

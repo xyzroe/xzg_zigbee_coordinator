@@ -5,10 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "handlers_priv.h"
+#include "zb_lib.h"
 #include "zb_power.h"
 
 static zb_tx_fn s_tx;
-static zb_desc_opt_fn s_desc_opt;
 static const char *s_cur_key;
 static uint8_t s_tsn = 1;
 static const char *const *s_cur_props; // description properties of the frame being parsed
@@ -19,7 +19,6 @@ static struct { const char *base, *val; uint32_t ms; } s_ovr[4]; // zbh_reset_se
 static int s_novr;
 
 void zb_handlers_set_tx(zb_tx_fn fn) { s_tx = fn; }
-void zb_handlers_set_desc_opt(zb_desc_opt_fn fn) { s_desc_opt = fn; }
 const char *zb_handlers_cur_key(void) { return s_cur_key ? s_cur_key : ""; }
 uint8_t zbh_tsn(void) { return s_tsn++; }
 
@@ -48,17 +47,78 @@ zb_prop_fn zb_prop_find(const char *name) { const zb_prop_entry_t *e = prop_entr
 zb_action_fn zb_action_find(const char *name) { const zb_action_entry_t *e = action_entry(name); return e ? e->fn : NULL; }
 
 // ---- options ----
-static const cJSON *opt_raw(const zb_device_t *d, const char *key)
+// An option is a cJSON value (device options) or a value inside the binary description. Numbers, flags and members are read
+// in place; a handler that wants a cJSON value gets a copy, which lives until zbh_opt_release().
+typedef struct { const cJSON *j; zb_val_t v; } opt_t;
+typedef struct opt_copy { struct opt_copy *next; const uint8_t *src; cJSON *j; } opt_copy_t;
+static __thread opt_copy_t *s_copies; // newest first; per task, so no lock is needed
+
+static bool opt_raw(const zb_device_t *d, const char *key, opt_t *o)
 {
-    const cJSON *v = d && d->options ? cJSON_GetObjectItemCaseSensitive(d->options, key) : NULL;
-    if (!v && s_desc_opt && d)
-    {
-        const cJSON *o = s_desc_opt(d);
-        if (o) v = cJSON_GetObjectItemCaseSensitive(o, key);
-    }
-    return v;
+    if (!d) return false;
+    o->j = d->options ? cJSON_GetObjectItemCaseSensitive(d->options, key) : NULL;
+    return o->j || zb_desc_opt(d->desc, key, &o->v);
 }
-const cJSON *zb_handlers_opt(const zb_device_t *d, const char *key) { return opt_raw(d, key); }
+static bool opt_get(const zb_device_t *d, const char *key, opt_t *o) // "<key>_<ep>" of the current endpoint first
+{
+    char k[64];
+    if (s_cur_ep)
+    {
+        snprintf(k, sizeof(k), "%s_%u", key, s_cur_ep);
+        if (opt_raw(d, k, o)) return true;
+    }
+    return opt_raw(d, key, o);
+}
+static bool opt_member(const opt_t *o, const char *key, opt_t *out)
+{
+    if (!o->j) { out->j = NULL; return zb_val_get(&o->v, key, &out->v); }
+    out->j = cJSON_IsObject(o->j) ? cJSON_GetObjectItemCaseSensitive(o->j, key) : NULL;
+    return out->j != NULL;
+}
+static int opt_type(const opt_t *o) { return o->j ? o->j->type & 0xFF : zb_val_type(&o->v); }
+static const cJSON *opt_json(const opt_t *o, const char *key) // key: name of a member (constant while the description lives)
+{
+    if (o->j) return o->j;
+    for (opt_copy_t *c = s_copies; c; c = c->next)
+        if (c->src == o->v.p && (!key || c->j->string == key)) return c->j;
+    opt_copy_t *c = malloc(sizeof(*c));
+    cJSON *j = c ? zb_val_json(&o->v) : NULL;
+    if (!j) { free(c); return NULL; }
+    if (key) { j->string = (char *)key; j->type |= cJSON_StringIsConst; }
+    *c = (opt_copy_t){ s_copies, o->v.p, j };
+    s_copies = c;
+    return j;
+}
+static bool opt_num(const opt_t *o, double *out)
+{
+    if (o->j) return zbh_num(o->j, out);
+    int t = zb_val_type(&o->v);
+    if (t == cJSON_Number) *out = zb_val_number(&o->v);
+    else if (t == cJSON_True || t == cJSON_False) *out = t == cJSON_True;
+    else if (t == cJSON_String)
+    {
+        cJSON s = { .type = cJSON_String, .valuestring = (char *)zb_val_str(&o->v) };
+        return zbh_num(&s, out);
+    }
+    else return false;
+    return true;
+}
+void *zbh_opt_mark(void) { return s_copies; }
+void zbh_opt_release(void *mark)
+{
+    while (s_copies && s_copies != mark)
+    {
+        opt_copy_t *c = s_copies;
+        s_copies = c->next;
+        cJSON_Delete(c->j);
+        free(c);
+    }
+}
+bool zb_handlers_opt_true(const zb_device_t *d, const char *key)
+{
+    opt_t o;
+    return opt_raw(d, key, &o) && opt_type(&o) == cJSON_True;
+}
 
 static long ver_part(const char **s) // QString::toInt of one '.' part: not a number -> 0
 {
@@ -82,31 +142,45 @@ int zb_fw_version_cmp(const char *fw, const char *version)
 
 const cJSON *zbh_opt(const zb_device_t *d, const char *key)
 {
-    if (s_cur_ep)
-    {
-        char k[64];
-        snprintf(k, sizeof(k), "%s_%u", key, s_cur_ep);
-        const cJSON *v = opt_raw(d, k);
-        if (v) return v;
-    }
-    return opt_raw(d, key);
+    opt_t o;
+    return opt_get(d, key, &o) ? opt_json(&o, NULL) : NULL;
+}
+int zbh_opt_type(const zb_device_t *d, const char *key)
+{
+    opt_t o;
+    return opt_get(d, key, &o) ? opt_type(&o) : cJSON_Invalid;
+}
+const cJSON *zbh_opt_child(const zb_device_t *d, const char *key, int i)
+{
+    opt_t o, m = { 0 };
+    const char *k = NULL;
+    if (!opt_get(d, key, &o)) return NULL;
+    if (o.j) return cJSON_GetArrayItem(o.j, i);
+    return zb_val_at(&o.v, i, &m.v, &k) ? opt_json(&m, k) : NULL;
+}
+static bool opt_sub(const zb_device_t *d, const char *name, const char *key, opt_t *out)
+{
+    opt_t o;
+    return opt_get(d, name, &o) && opt_member(&o, key, out);
 }
 const cJSON *zbh_opt_sub(const zb_device_t *d, const char *name, const char *key)
 {
-    const cJSON *o = zbh_opt(d, name);
-    return cJSON_IsObject(o) ? cJSON_GetObjectItemCaseSensitive(o, key) : NULL;
+    opt_t o;
+    return opt_sub(d, name, key, &o) ? opt_json(&o, NULL) : NULL;
 }
 double zbh_opt_num(const zb_device_t *d, const char *key, double def)
 {
+    opt_t o;
     double v;
-    return zbh_num(zbh_opt(d, key), &v) ? v : def;
+    return opt_get(d, key, &o) && opt_num(&o, &v) ? v : def;
 }
 double zbh_opt_sub_num(const zb_device_t *d, const char *name, const char *key, double def)
 {
+    opt_t o;
     double v;
-    return zbh_num(zbh_opt_sub(d, name, key), &v) ? v : def;
+    return opt_sub(d, name, key, &o) && opt_num(&o, &v) ? v : def;
 }
-bool zbh_opt_bool(const zb_device_t *d, const char *key) { return cJSON_IsTrue(zbh_opt(d, key)); }
+bool zbh_opt_bool(const zb_device_t *d, const char *key) { return zbh_opt_type(d, key) == cJSON_True; }
 
 // ---- state writers ----
 double zbh_round(double v, int decimals)
@@ -189,12 +263,15 @@ int zbh_enum_index(const cJSON *v, const char *const *list)
 // homed PropertyObject::enumValue / ActionObject::enumIndex: option[name]["enum"] is a list or a {"<index>":"label"} map
 const cJSON *zbh_enum_label(const zb_device_t *d, const char *name, int index)
 {
-    const cJSON *en = zbh_opt_sub(d, name, "enum");
-    if (cJSON_IsArray(en)) return cJSON_GetArrayItem(en, index);
-    if (!cJSON_IsObject(en)) return NULL;
-    char k[8];
+    opt_t en, l = { 0 };
+    char k[12];
+    if (!opt_sub(d, name, "enum", &en)) return NULL;
+    int t = opt_type(&en);
     snprintf(k, sizeof(k), "%d", index);
-    return cJSON_GetObjectItemCaseSensitive(en, k);
+    if (t == cJSON_Object) return opt_member(&en, k, &l) ? opt_json(&l, NULL) : NULL;
+    if (t != cJSON_Array) return NULL;
+    if (en.j) return cJSON_GetArrayItem(en.j, index);
+    return zb_val_at(&en.v, index, &l.v, NULL) ? opt_json(&l, NULL) : NULL;
 }
 int zbh_enum_opt_index(const zb_device_t *d, const char *name, const cJSON *v)
 {
@@ -381,8 +458,8 @@ static bool ep_has(const zb_endpoint_t *e, uint16_t cluster)
 }
 static bool multi_ep(const zb_device_t *d, uint16_t cluster)
 {
-    const cJSON *o = zbh_opt(d, "multiEp");
-    if (cJSON_IsBool(o)) return cJSON_IsTrue(o);
+    int t = zbh_opt_type(d, "multiEp");
+    if (t == cJSON_True || t == cJSON_False) return t == cJSON_True;
     int n = 0;
     for (int i = 0; i < d->n_ep; i++) if (ep_has(&d->ep[i], cluster)) n++;
     return n > 1;
@@ -397,13 +474,13 @@ static bool is_event_key(const char *k)
     return !strncmp(k, "action", 6) || !strncmp(k, "event", 5) || !strncmp(k, "scene", 5);
 }
 
-int zb_handlers_rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *zcl, uint16_t len, const char *const *props)
+static int rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *zcl, uint16_t len, const char *const *props)
 {
     if (!d || !zcl) return 0;
     const zb_generic_t *gen = props ? NULL : zb_generic_find(d, cluster);
     const char *const *list = props ? props : gen ? gen->props : NULL;
     s_cur_ep = ep;
-    if (len >= 3 && cJSON_IsTrue(opt_raw(d, "checkTransactionId"))) // homed: a repeated transaction id is not parsed again
+    if (len >= 3 && zb_handlers_opt_true(d, "checkTransactionId")) // homed: a repeated transaction id is not parsed again
     {
         static struct { uint64_t ieee; uint16_t cluster; uint8_t ep, tsn; } s_tid[16];
         static unsigned s_tid_i;
@@ -464,6 +541,13 @@ int zb_handlers_rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *
     cJSON_Delete(tmp);
     return changed;
 }
+int zb_handlers_rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *zcl, uint16_t len, const char *const *props)
+{
+    void *m = zbh_opt_mark();
+    int n = rx(d, ep, cluster, zcl, len, props);
+    zbh_opt_release(m);
+    return n;
+}
 
 // ---- property reset timers: homed option "<property>ResetTimeout" (seconds) for ANY property (device.cpp
 // setTimeout, updateEndpoints -> resetValue). Every report touching the key re-arms it (zigbee.cpp setTime).
@@ -480,7 +564,8 @@ static double opt_ep_num(const zb_device_t *d, const char *name, uint8_t ep) // 
 {
     char k[64];
     double v;
-    if (ep) { snprintf(k, sizeof(k), "%s_%u", name, ep); if (zbh_num(zbh_opt(d, k), &v)) return v; }
+    opt_t o;
+    if (ep) { snprintf(k, sizeof(k), "%s_%u", name, ep); if (opt_get(d, k, &o) && opt_num(&o, &v)) return v; }
     return zbh_opt_num(d, name, 0);
 }
 static uint32_t rst_timeout(const zb_device_t *d, const char *base, uint8_t ep)
@@ -666,6 +751,7 @@ int zb_handlers_set(zb_device_t *d, uint8_t ep, const cJSON *values, const char 
         uint8_t kep = ep;
         split_key(it->string, base, sizeof(base), &kep);
         const zb_action_entry_t *found = NULL, *wild = NULL;
+        void *m = zbh_opt_mark();
         for (const char *const *a = actions ? actions : s_generic_actions; *a && !found; a++)
         {
             const zb_action_entry_t *e = action_entry(*a);
@@ -689,6 +775,7 @@ int zb_handlers_set(zb_device_t *d, uint8_t ep, const cJSON *values, const char 
         }
         s_cur_key = NULL;
         s_cur_ep = 0;
+        zbh_opt_release(m);
     }
     return tried ? sent : -1;
 }

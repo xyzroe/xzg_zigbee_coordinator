@@ -99,7 +99,7 @@ static void notify_status(void)
 cJSON *zb_dev_json(const zb_device_t *d, bool full)
 {
     static const char *types[] = {"coord", "router", "end"};
-    static const char *libs[] = {"none", "pending", "ok", "missing", "generic"};
+    static const char *libs[] = {"none", "pending", "ok", "missing", "generic", "nomem"};
     char s[ZB_GROUP_ID_STR_MAX], n[5];
     cJSON *j = cJSON_CreateObject();
     zb_group_id_str(d->ieee, s); // "group_<id>" for a group device
@@ -119,7 +119,7 @@ cJSON *zb_dev_json(const zb_device_t *d, bool full)
     cJSON_AddNumberToObject(j, "lqi", d->lqi);
     cJSON_AddNumberToObject(j, "lastSeen", d->last_seen);
     cJSON_AddStringToObject(j, "interview", d->interview == ZB_IV_DONE ? "done" : zb_iv_name(d->interview));
-    cJSON_AddStringToObject(j, "lib", libs[d->lib_state <= ZB_LIB_GENERIC ? d->lib_state : 0]);
+    cJSON_AddStringToObject(j, "lib", libs[d->lib_state <= ZB_LIB_NOMEM ? d->lib_state : 0]);
     if (d->desc && ((const zb_desc_t *)d->desc)->external) // homed device.cpp: "external": true
         cJSON_AddBoolToObject(j, "external", true);
     cJSON_AddBoolToObject(j, "active", d->active);
@@ -377,7 +377,7 @@ static void on_cmd(const zb_evt_t *e)
                         zb_lib_release((const zb_desc_t *)x->desc);
                         x->desc = NULL;
                     }
-                    x->lib_state = e->nwk == 2 ? ZB_LIB_MISSING : ZB_LIB_GENERIC;
+                    x->lib_state = e->nwk == 2 ? ZB_LIB_MISSING : e->nwk == 4 ? ZB_LIB_NOMEM : ZB_LIB_GENERIC;
                 }
                 zb_core_notify(x, "library");
             }

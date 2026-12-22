@@ -165,3 +165,37 @@ manufacturer files have the same format as before.
 | description files / total | 1215 / 1.32 MB | 470 / 565 KB (+ 796 manufacturer files 47 KB, root 4.9 KB) |
 | device work buffer | 64 KB while the index refreshes, 32.5 KB per fetch | none: allocation = file size (S60: 579 B + 2413 B) |
 | requests, 4 devices cold / warm | 1 + up to 3 per device / 1 | 7 / 1 (`run_libclient.sh`) |
+
+## Binary format (`XZD1`)
+
+A description is kept in RAM as one binary block (`library/zb_blob.c`), never as a cJSON tree: the options of the
+largest description (20-button FreePad) take 110 KB as a tree and 4.9 KB as a block; the average is 0.6 KB instead of
+4.4 KB. Lists are complete (up to v0.4.3: 64 exposes / properties / actions, 32 bindings, 48 reportings).
+Handlers and discovery read values in place (`zb_desc_*()`, `zb_val_*()` in `zb_lib.h`); JSON for the API and the HOMEd
+definition is written directly from the block. A JSON description (`d/<hash>.json`, external converters, groups) is
+converted on the device by `zb_blob_encode()`; `tools/xzd.py` is the same encoder and gives the same bytes.
+
+Little endian, no padding, sections in this order:
+
+| Section | Content |
+|---|---|
+| Header, 36 B | `"XZD1"`; u32 content hash of the source JSON (`fnv`, the name of `d/<hash>.json`); u16: number of strings, size of the string section, string id of the vendor `v`, string id of the text `d`, counts of exposes, properties, actions, bindings, reportings, polls, options, flags (bit 0 = `multi`); u32 CRC32 of the header without this field + everything behind it |
+| Options | per key: u16 string id, u16 offset of the value in the value section |
+| Strings | u16 offset per string, then the strings with NUL; every string is stored once |
+| Lists | exposes, properties, actions: u8 endpoint, u16 string id; bindings: u8 endpoint, u16 cluster; reportings (14 B): u8 endpoint, u16 cluster, u16 attribute, u8 type, u16 min, u16 max, i32 change; polls: u8 endpoint, u16 cluster, u16 attribute |
+| Values | tag byte + data, equal values are stored once |
+
+| Tag | Value | Data |
+|---|---|---|
+| 0, 1, 2 | null, true, false | - |
+| 3 | integer (32 bit) | zigzag varint (7 bits per byte, low bits first) |
+| 4 | other number | IEEE 754 double |
+| 5 | string | varint string id |
+| 6 | array | varint count, then the members |
+| 7 | object | varint count, then per member: varint string id of the key, the member |
+| 8 | reference | u16 offset of a value stored earlier |
+
+A member of up to 3 bytes is stored in place, a longer one as a reference. References point backwards only, so there are
+no loops. `zb_blob_open()` checks the CRC, every offset, string id and count, at most 12 nested levels and 40000 values
+once; the accessors need no checks after that. Limits of the format: 64 KB of strings, 64 KB of values, names up to 30
+characters. A change that old readers cannot read needs a new magic.

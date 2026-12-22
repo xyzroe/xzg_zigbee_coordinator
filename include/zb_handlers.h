@@ -19,10 +19,8 @@ bool zb_action_serves(const char *name, const char *key);
 // Core sends a ZCL frame (APS data request, profile 0x0104, src ep 1). Return 0 = queued.
 typedef int (*zb_tx_fn)(const zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *zcl, uint16_t len);
 void zb_handlers_set_tx(zb_tx_fn fn);
-// Description options object ("o" in §3.1) for a device, NULL if none. Device options (d->options) win.
-typedef const cJSON *(*zb_desc_opt_fn)(const zb_device_t *d);
-void zb_handlers_set_desc_opt(zb_desc_opt_fn fn);
-const cJSON *zb_handlers_opt(const zb_device_t *d, const char *key); // device option, else description option, else NULL
+// Options: device options (d->options) win over the options of the description (d->desc).
+bool zb_handlers_opt_true(const zb_device_t *d, const char *key); // the option is present and true
 // homed DeviceObject::checkVersion: firmware (Basic SW build id) vs "a.b.c" numerically per dot part -> -1/0/1
 int zb_fw_version_cmp(const char *fw, const char *version);
 

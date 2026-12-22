@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include "zb_avail.h"
+#include "zb_lib.h"
 
 uint32_t zb_avail_timeout_ms(const cJSON *options, bool rx_on_idle)
 {
@@ -20,17 +21,16 @@ bool zb_avail_need_ping(uint32_t now, uint32_t seen, bool rx_on_idle, bool activ
     return !removed && active && rx_on_idle && now - seen >= ZB_AVAIL_PING_MS;
 }
 
-uint32_t zb_poll_interval_ms(const cJSON *dev_opt, const cJSON *desc_opt, uint8_t ep, bool multi)
+uint32_t zb_poll_interval_ms(const cJSON *dev_opt, const struct zb_desc *desc, uint8_t ep)
 {
     char key[24];
-    if (multi)
+    if (desc && desc->multi)
         snprintf(key, sizeof(key), "pollInterval_%u", ep);
     else
         snprintf(key, sizeof(key), "pollInterval");
-    const cJSON *v = dev_opt ? cJSON_GetObjectItemCaseSensitive(dev_opt, key) : NULL;
-    if (!v && desc_opt)
-        v = cJSON_GetObjectItemCaseSensitive(desc_opt, key);
-    double s = cJSON_IsNumber(v) ? v->valuedouble : 0;
+    const cJSON *o = dev_opt ? cJSON_GetObjectItemCaseSensitive(dev_opt, key) : NULL;
+    zb_val_t v;
+    double s = cJSON_IsNumber(o) ? o->valuedouble : !o && zb_desc_opt(desc, key, &v) ? zb_val_number(&v) : 0;
     return s > 0 && s < 4000000 ? (uint32_t)(s * 1000 + 0.5) : 0; // homed round(value * 1000)
 }
 

@@ -49,6 +49,7 @@ void *zb_calloc(size_t n, size_t s)
     return p ? p : calloc(n, s);
 }
 void zb_free(void *p) { free(p); }
+bool zb_heap_room(size_t n) { return heap_caps_get_free_size(MALLOC_CAP_8BIT) >= n + ZB_HEAP_RESERVE; } // internal RAM + PSRAM
 
 #define ZB_NVS_NS "xzg_zb"
 bool zb_kv_get(const char *key, void *buf, size_t len)

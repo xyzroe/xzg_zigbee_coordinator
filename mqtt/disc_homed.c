@@ -6,6 +6,9 @@
 #include "disc_homed.h"
 #include "zb_handlers.h" // in include/: used by zb_mqtt.c and main/zigbee_glue.c
 #include "zb_lib.h"
+#include "../core/zb_port.h"
+
+static const char *TAG = "zb_homed";
 
 // zb core API (zb_core.h): used from the zb core task only (zb_mqtt_tick <- zb_glue_tick, D6)
 extern int zb_dev_count(void);
@@ -40,7 +43,10 @@ static const special_t SPECIAL[] = {
 // Generic mode (no library description): exposes of the shared generic table (zb_generic_find = homed recognizeDevice).
 
 #define KEY_MAX (ZB_LIB_NAME_MAX + 5)
-typedef struct { cJSON *ex, *opt, *bind; char state[128], dev[128]; bool multi; const zb_device_t *d; } bctx_t;
+// The definition is written section by section directly as text: as a cJSON tree that of a 20-button keypad takes over
+// 150 KB. seen = names already written in the current section (NUL separated).
+enum { SEC_EXPOSES, SEC_BINDINGS };
+typedef struct { zb_out_t *o; int sec; char *seen; size_t n_seen, cap; bool nomem; char state[128], dev[128]; bool multi; const zb_device_t *d; const zb_desc_t *ds; } bctx_t;
 typedef struct { char key[KEY_MAX], base[KEY_MAX]; } zb_ukey_t; // key = as published in our state (maybe "_<ep>")
 
 static const special_t *special_find(const char *name)
@@ -61,38 +67,56 @@ const char *zb_homed_special(const char *name, const char **ro)
     return sp->rw;
 }
 
-static bool has_expose(const bctx_t *c, const char *key)
+static void sec_begin(bctx_t *c, int sec, const char *text)
 {
-    for (const cJSON *it = c->ex->child; it; it = it->next)
-        if (cJSON_IsString(it) && !strcmp(it->valuestring, key)) return true;
-    return false;
+    c->sec = sec;
+    c->n_seen = 0;
+    zb_out_raw(c->o, text);
 }
-
-static void set_key(cJSON *o, const char *key, cJSON *item) // replace or add (cJSON_Replace* does not add)
+static bool first_time(bctx_t *c, const char *key) // remembers key; false = already written
 {
-    cJSON_Delete(cJSON_DetachItemFromObjectCaseSensitive(o, key));
-    cJSON_AddItemToObject(o, key, item);
+    size_t l = strlen(key) + 1;
+    for (size_t i = 0; i < c->n_seen; i += strlen(c->seen + i) + 1)
+        if (!strcmp(c->seen + i, key)) return false;
+    if (c->n_seen + l > c->cap)
+    {
+        char *n = realloc(c->seen, c->cap + l + 256);
+        if (!n) { c->nomem = true; return false; }
+        c->seen = n;
+        c->cap += l + 256;
+    }
+    memcpy(c->seen + c->n_seen, key, l);
+    if (c->n_seen) zb_out_raw(c->o, ",");
+    c->n_seen += l;
+    return true;
+}
+static void member(zb_out_t *o, const char *key, const char *value) // "key":"value"
+{
+    zb_out_str(o, key);
+    zb_out_raw(o, ":");
+    zb_out_str(o, value);
 }
 
 static void add_expose(bctx_t *c, const char *key)
 {
-    if (!has_expose(c, key)) cJSON_AddItemToArray(c->ex, cJSON_CreateString(key));
+    if (c->sec == SEC_EXPOSES && first_time(c, key)) zb_out_str(c->o, key);
 }
 
-// option object of an expose: by full key, then by the base name (before "_<ep>"), as homed-custom does
-static const cJSON *opt_of(const bctx_t *c, const zb_ukey_t *k)
+// string `field` of the option object of an expose: by full key, then by the base name (before "_<ep>"), as homed-custom
+// does; a device option replaces the one of the description
+static const char *opt_str(const bctx_t *c, const zb_ukey_t *k, const char *field)
 {
-    const cJSON *o = cJSON_GetObjectItemCaseSensitive(c->opt, k->key);
-    if (cJSON_IsObject(o)) return o;
-    o = cJSON_GetObjectItemCaseSensitive(c->opt, k->base);
-    return cJSON_IsObject(o) ? o : NULL;
+    for (int i = 0; i < 2; i++)
+    {
+        const char *name = i ? k->base : k->key;
+        const cJSON *j = cJSON_GetObjectItemCaseSensitive(c->d->options, name);
+        zb_val_t v, f;
+        if (cJSON_IsObject(j)) return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, field));
+        if (!j && zb_desc_opt(c->ds, name, &v) && zb_val_type(&v) == cJSON_Object) return zb_val_get(&v, field, &f) ? zb_val_str(&f) : NULL;
+    }
+    return NULL;
 }
-
-static bool opt_is(const cJSON *o, const char *name, const char *value)
-{
-    const cJSON *v = o ? cJSON_GetObjectItemCaseSensitive(o, name) : NULL;
-    return cJSON_IsString(v) && !strcmp(v->valuestring, value);
-}
+static bool is(const char *s, const char *value) { return s && !strcmp(s, value); }
 
 // The device state has the last word: the state handlers suffix a key "_<ep>" when the cluster sits on several
 // endpoints (as in- or out-cluster) or the device option multiEp is set. If the computed form is not in the state but
@@ -118,31 +142,42 @@ static bool ep_has(const zb_endpoint_t *e, uint16_t c)
 // binding of one state key: reads T/zigbee/<ieee>/state; "out" adds T/zigbee/<ieee>/set/<key> (raw value)
 static void add_binding(bctx_t *c, const char *key, bool out, const char *out_pattern)
 {
-    if (cJSON_GetObjectItemCaseSensitive(c->bind, key)) return;
-    cJSON *b = cJSON_AddObjectToObject(c->bind, key);
-    char pat[64], topic[160];
+    if (c->sec != SEC_BINDINGS || !first_time(c, key)) return;
+    char pat[64], topic[176];
     snprintf(pat, sizeof(pat), "{{ json.%s }}", key);
-    cJSON_AddStringToObject(b, "inTopic", c->state);
-    cJSON_AddStringToObject(b, "inPattern", pat);
-    if (!out) return;
-    snprintf(topic, sizeof(topic), "%s/set/%s", c->dev, key);
-    cJSON_AddStringToObject(b, "outTopic", topic);
-    cJSON_AddStringToObject(b, "outPattern", out_pattern ? out_pattern : "{{ value }}");
+    zb_out_str(c->o, key);
+    zb_out_raw(c->o, ":{");
+    member(c->o, "inTopic", c->state);
+    zb_out_raw(c->o, ",");
+    member(c->o, "inPattern", pat);
+    if (out)
+    {
+        snprintf(topic, sizeof(topic), "%s/set/%s", c->dev, key);
+        zb_out_raw(c->o, ",");
+        member(c->o, "outTopic", topic);
+        zb_out_raw(c->o, ",");
+        member(c->o, "outPattern", out_pattern ? out_pattern : "{{ value }}");
+    }
+    zb_out_raw(c->o, "}");
 }
 
-static bool writable(const bctx_t *c, const zb_desc_t *ds, uint8_t ep, const zb_ukey_t *k)
+static bool action_serves(const zb_desc_t *ds, uint8_t ep, const char *key) // an action of the endpoint sets this state key
 {
-    const cJSON *o = opt_of(c, k);
-    const cJSON *t = cJSON_GetObjectItemCaseSensitive(o, "type");
-    bool ro_type = cJSON_IsString(t) && (!strcmp(t->valuestring, "sensor") || !strcmp(t->valuestring, "binary") || !strcmp(t->valuestring, "binary_sensor"));
+    for (uint16_t i = 0; i < zb_desc_n(ds, ZB_ACT); i++)
+    {
+        zb_lib_ref_t r = zb_desc_ref(ds, ZB_ACT, i);
+        if (r.ep == ep && zb_action_serves(r.name, key)) return true;
+    }
+    return false;
+}
+static bool writable(const bctx_t *c, uint8_t ep, const zb_ukey_t *k)
+{
+    const char *t = opt_str(c, k, "type");
     // an action of the same name makes any expose writable; an action that sets the key under another handler name
     // (tuyaIRCode -> irCode, as homed matches action->actions()) does unless the option says read-only
-    if (ds && zb_fmt_ref_find(ds->act, ds->n_act, ep, k->base)) return true;
-    if (opt_is(o, "access", "r") || ro_type) return false;
-    for (uint16_t i = 0; ds && i < ds->n_act; i++)
-        if (ds->act[i].ep == ep && zb_action_serves(ds->act[i].name, k->base)) return true;
-    if (!cJSON_IsString(t)) return false;
-    return true;
+    if (zb_desc_has(c->ds, ZB_ACT, ep, k->base)) return true;
+    if (is(opt_str(c, k, "access"), "r") || is(t, "sensor") || is(t, "binary") || is(t, "binary_sensor")) return false;
+    return action_serves(c->ds, ep, k->base) || t;
 }
 
 // homed "thermostatProgram": one expose, state keys "<day|type>P<n>Hour|Minute|Temperature" (zigbee.cpp
@@ -156,19 +191,13 @@ static bool program_key(const char *s)
     l = strspn(s, "0123456789");
     return l && (!strcmp(s + l, "Hour") || !strcmp(s + l, "Minute") || !strcmp(s + l, "Temperature"));
 }
-static void add_program(bctx_t *c, const zb_desc_t *ds, uint8_t ep)
+static void add_program(bctx_t *c, uint8_t ep)
 {
-    for (const cJSON *it = c->d && c->d->state ? c->d->state->child : NULL; it; it = it->next)
-    {
-        if (!it->string || !program_key(it->string)) continue;
-        bool out = false;
-        for (uint16_t i = 0; ds && i < ds->n_act && !out; i++)
-            out = ds->act[i].ep == ep && zb_action_serves(ds->act[i].name, it->string);
-        add_binding(c, it->string, out, NULL);
-    }
+    for (const cJSON *it = c->d->state ? c->d->state->child : NULL; it; it = it->next)
+        if (it->string && program_key(it->string)) add_binding(c, it->string, action_serves(c->ds, ep, it->string), NULL);
 }
 
-static void add_one(bctx_t *c, const zb_desc_t *ds, const char *name, uint8_t ep)
+static void add_one(bctx_t *c, const char *name, uint8_t ep)
 {
     zb_ukey_t k;
     snprintf(k.key, sizeof(k.key), "%s", name);
@@ -180,16 +209,16 @@ static void add_one(bctx_t *c, const zb_desc_t *ds, const char *name, uint8_t ep
     add_expose(c, k.key);
     if (!strcmp(k.base, "thermostatProgram")) // homed special expose: the program keys of the state (zigbee.cpp regex)
     {
-        add_program(c, ds, ep);
+        add_program(c, ep);
         return;
     }
     const special_t *sp = special_find(k.base);
     if (!sp)
     {
-        add_binding(c, k.key, writable(c, ds, ep, &k), NULL);
+        add_binding(c, k.key, writable(c, ep, &k), NULL);
         return;
     }
-    bool ro = opt_is(opt_of(c, &k), "access", "r");
+    bool ro = is(opt_str(c, &k, "access"), "r");
     for (int pass = 0; pass < 2; pass++)
         for (const char *p = pass ? sp->ro : sp->rw; p && *p;)
         {
@@ -204,31 +233,35 @@ static void add_one(bctx_t *c, const zb_desc_t *ds, const char *name, uint8_t ep
         }
 }
 
-cJSON *zb_homed_definition(const zb_device_t *d, const char *base)
+static bool gen_multi(const zb_device_t *d, uint16_t cl) // the suffix rule of the state handlers -> keys "_<ep>"
 {
-    if (!d || !base) return NULL;
-    const zb_desc_t *ds = d->desc;
-    bctx_t c = {.multi = false, .d = d};
-    char ieee[ZB_GROUP_ID_STR_MAX];
-    zb_group_id_str(d->ieee, ieee); // group_<id> for a group
-    snprintf(c.state, sizeof(c.state), "%s/zigbee/%s/state", base, ieee);
-    snprintf(c.dev, sizeof(c.dev), "%s/zigbee/%s", base, ieee);
+    int n = 0; // endpoints with this cluster as in- or out-cluster
+    for (int q = 0; q < d->n_ep; q++) n += ep_has(&d->ep[q], cl) != 0;
+    return n > 1 || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d->options, "multiEp"));
+}
 
-    cJSON *root = cJSON_CreateObject();
-    c.ex = cJSON_AddArrayToObject(root, "exposes");
-    c.opt = cJSON_AddObjectToObject(root, "options");
-    c.bind = cJSON_AddObjectToObject(root, "bindings");
-    // options: description first, device options win (zb_handlers::desc_opt convention)
-    for (int pass = 0; pass < 2; pass++)
+// generic mode: homed option light_<ep> of an endpoint with On/Off, when the device is a light; caps = color capabilities
+static bool gen_light(const zb_device_t *d, int k, char key[KEY_MAX], uint16_t *caps)
+{
+    bool onoff = false;
+    for (int j = 0; d->ep[k].in && j < d->ep[k].n_in; j++) onoff = onoff || d->ep[k].in[j] == 0x0006;
+    *caps = zb_generic_find(d, 0x0300) ? zb_generic_color_caps(d, d->ep[k].ep) : 0;
+    if (!onoff || !zb_generic_light(d) || (!ep_has(&d->ep[k], 0x0008) && !*caps)) return false;
+    snprintf(key, KEY_MAX, gen_multi(d, 0x0006) ? "light_%u" : "light", (unsigned)d->ep[k].ep);
+    return true;
+}
+
+static void walk(bctx_t *c) // every expose of the device: exposes or bindings, depending on the section
+{
+    const zb_device_t *d = c->d;
+    if (c->ds)
     {
-        const cJSON *src = pass ? d->options : (const cJSON *)(ds ? ds->options : NULL);
-        for (const cJSON *it = src ? src->child : NULL; it; it = it->next)
-            if (it->string) set_key(c.opt, it->string, cJSON_Duplicate(it, true));
-    }
-    if (ds)
-    {
-        c.multi = zb_fmt_multi_ep(ds);
-        for (uint16_t i = 0; i < ds->n_exp; i++) add_one(&c, ds, ds->exp[i].name, ds->exp[i].ep);
+        c->multi = zb_fmt_multi_ep(c->ds);
+        for (uint16_t i = 0; i < c->ds->n_exp; i++)
+        {
+            zb_lib_ref_t r = zb_desc_ref(c->ds, ZB_EXP, i);
+            add_one(c, r.name, r.ep);
+        }
     }
     else
     {
@@ -239,38 +272,109 @@ cJSON *zb_homed_definition(const zb_device_t *d, const char *base)
                 uint16_t cl = d->ep[k].in[j];
                 const zb_generic_t *g = zb_generic_find(d, cl);
                 if (!g || !g->exposes) continue;
-                int n = 0; // endpoints with this cluster as in- or out-cluster (the suffix rule of the state handlers)
-                for (int q = 0; q < d->n_ep; q++) n += ep_has(&d->ep[q], cl) != 0;
-                c.multi = n > 1 || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d->options, "multiEp")); // -> keys "_<ep>"
-                uint16_t caps = zb_generic_find(d, 0x0300) ? zb_generic_color_caps(d, d->ep[k].ep) : 0;
-                if (cl == 0x0006 && light && (ep_has(&d->ep[k], 0x0008) || caps)) // homed options light_<ep>
-                {
-                    char ok[KEY_MAX];
-                    snprintf(ok, sizeof(ok), c.multi ? "light_%u" : "light", (unsigned)d->ep[k].ep);
-                    cJSON *l = cJSON_CreateArray();
-                    if (ep_has(&d->ep[k], 0x0008))
-                        cJSON_AddItemToArray(l, cJSON_CreateString("level"));
-                    if (caps & 0x0009)
-                        cJSON_AddItemToArray(l, cJSON_CreateString("color"));
-                    if (caps & 0x0010)
-                        cJSON_AddItemToArray(l, cJSON_CreateString("colorTemperature"));
-                    if ((caps & 0x0009) && (caps & 0x0010))
-                        cJSON_AddItemToArray(l, cJSON_CreateString("colorMode"));
-                    set_key(c.opt, ok, l);
-                }
+                c->multi = gen_multi(d, cl);
                 for (const char *const *e = g->exposes; *e; e++)
-                    add_one(&c, NULL, cl == 0x0006 && light ? "light" : *e, d->ep[k].ep);
+                    add_one(c, cl == 0x0006 && light ? "light" : *e, d->ep[k].ep);
             }
     }
-    if (!has_expose(&c, "linkQuality")) add_expose(&c, "linkQuality"); // always in our state (§5)
-    add_binding(&c, "linkQuality", false, NULL);
-    char avail[160]; // c.dev (128) + "/avail"
-    snprintf(avail, sizeof(avail), "%s/avail", c.dev);
-    cJSON_AddStringToObject(root, "availabilityTopic", avail);
-    cJSON_AddStringToObject(root, "name", d->name[0] ? d->name : ieee);
-    const char *note = ds && ds->text[0] ? ds->text : d->model;
-    cJSON_AddStringToObject(root, "note", note ? note : "");
-    return root;
+    add_expose(c, "linkQuality"); // always in our state (§5)
+    add_binding(c, "linkQuality", false, NULL);
+}
+
+static void options(bctx_t *c) // description first, device options win
+{
+    const zb_device_t *d = c->d;
+    char key[KEY_MAX];
+    const char *k;
+    uint16_t caps;
+    zb_val_t v;
+    zb_out_t *o = c->o;
+    sec_begin(c, SEC_EXPOSES, "],\"options\":{");
+    for (uint16_t i = 0; (k = zb_desc_opt_at(c->ds, i, &v)); i++)
+        if (!cJSON_GetObjectItemCaseSensitive(d->options, k) && first_time(c, k))
+        {
+            zb_out_str(o, k);
+            zb_out_raw(o, ":");
+            zb_val_print(o, &v);
+        }
+    for (const cJSON *it = d->options ? d->options->child : NULL; it; it = it->next)
+    {
+        bool gen = false;
+        for (int e = 0; !c->ds && e < d->n_ep && !gen; e++) gen = gen_light(d, e, key, &caps) && !strcmp(key, it->string);
+        if (gen || !first_time(c, it->string)) continue;
+        char *t = cJSON_PrintUnformatted(it);
+        zb_out_str(o, it->string);
+        zb_out_raw(o, ":");
+        zb_out_raw(o, t ? t : "null");
+        if (!t) c->nomem = true;
+        cJSON_free(t);
+    }
+    for (int e = 0; !c->ds && e < d->n_ep; e++)
+    {
+        if (!gen_light(d, e, key, &caps) || !first_time(c, key)) continue;
+        const char *l[] = { ep_has(&d->ep[e], 0x0008) ? "level" : NULL, caps & 0x0009 ? "color" : NULL, caps & 0x0010 ? "colorTemperature" : NULL,
+                            (caps & 0x0009) && (caps & 0x0010) ? "colorMode" : NULL };
+        zb_out_str(o, key);
+        zb_out_raw(o, ":[");
+        for (int i = 0, n = 0; i < 4; i++)
+        {
+            if (!l[i]) continue;
+            if (n++) zb_out_raw(o, ",");
+            zb_out_str(o, l[i]);
+        }
+        zb_out_raw(o, "]");
+    }
+}
+
+char *zb_homed_definition(const zb_device_t *d, const char *base)
+{
+    if (!d || !base) return NULL;
+    bctx_t *c = calloc(1, sizeof(*c));
+    if (!c) return NULL;
+    c->d = d;
+    c->ds = d->desc;
+    char ieee[ZB_GROUP_ID_STR_MAX], avail[160]; // c->dev (128) + "/avail"
+    zb_group_id_str(d->ieee, ieee); // group_<id> for a group
+    snprintf(c->state, sizeof(c->state), "%s/zigbee/%s/state", base, ieee);
+    snprintf(c->dev, sizeof(c->dev), "%s/zigbee/%s", base, ieee);
+    snprintf(avail, sizeof(avail), "%s/avail", c->dev);
+    char *txt = NULL;
+    size_t len = 0;
+    for (int pass = 0; pass < 2 && !c->nomem; pass++) // length, then text
+    {
+        zb_out_t o = { .buf = txt, .cap = len };
+        c->o = &o;
+        sec_begin(c, SEC_EXPOSES, "{\"exposes\":[");
+        walk(c);
+        options(c);
+        sec_begin(c, SEC_BINDINGS, "},\"bindings\":{");
+        walk(c);
+        zb_out_raw(&o, "},");
+        member(&o, "availabilityTopic", avail);
+        zb_out_raw(&o, ",");
+        member(&o, "name", d->name[0] ? d->name : ieee);
+        zb_out_raw(&o, ",");
+        member(&o, "note", c->ds && c->ds->text[0] ? c->ds->text : d->model);
+        zb_out_raw(&o, "}");
+        if (pass)
+        {
+            if (o.fail || o.total != len) c->nomem = true; // not reached: both passes write the same
+            else txt[len] = 0;
+        }
+        else if (!zb_heap_room(o.total + 1) || !(txt = malloc((len = o.total) + 1)))
+        {
+            ZB_LOGW(TAG, "%s: not enough memory for the HOMEd definition (%u B)", ieee, (unsigned)o.total);
+            break;
+        }
+    }
+    if (c->nomem)
+    {
+        free(txt);
+        txt = NULL;
+    }
+    free(c->seen);
+    free(c);
+    return txt;
 }
 
 // ---- change detection + rate-limited publishing (zb core task) ------------------------------------------
@@ -295,7 +399,7 @@ static uint32_t sig_of(const zb_device_t *d)
     uint32_t h = fnv(d->manuf, fnv(d->model, fnv(d->name, 2166136261u)));
     for (const cJSON *it = d->state ? d->state->child : NULL; it; it = it->next) h = fnv(it->string, h); // key names only
     return h ^ d->lib_hash ^ ((uint32_t)d->lib_state << 8) ^ ((uint32_t)(uintptr_t)d->options << 16)
-        ^ ((uint32_t)cJSON_GetArraySize(d->options) * 31u) ^ (ds ? ds->hash * 2654435761u ^ (uint32_t)(uintptr_t)ds->options : 0u);
+        ^ ((uint32_t)cJSON_GetArraySize(d->options) * 31u) ^ (ds ? ds->hash * 2654435761u ^ zb_desc_crc(ds) : 0u);
 }
 
 static void clear(uint64_t ieee);
@@ -424,9 +528,7 @@ void zb_disc_homed_tick(void)
         if (!sl->used || !sl->pending) continue;
         const zb_device_t *d = dev_find(sl->ieee);
         if (!d) { sl->used = false; continue; }
-        cJSON *def = zb_homed_definition(d, base());
-        char *js = def ? cJSON_PrintUnformatted(def) : NULL, topic[ZB_HOMED_TOPIC_MAX];
-        cJSON_Delete(def);
+        char *js = zb_homed_definition(d, base()), topic[ZB_HOMED_TOPIC_MAX]; // NULL (memory): next try after a change or reconnect
         zb_homed_topic(sl->ieee, topic, sizeof(topic));
         if (!js || (s_io && s_io->pub && s_io->pub(topic, js, (int)strlen(js), 0, 1) >= 0))
         {

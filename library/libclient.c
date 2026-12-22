@@ -28,7 +28,8 @@ static const char *TAG = "zb_lib";
 #define NEG_MAX 32
 
 typedef struct { uint32_t hash; zb_desc_t *d; } ram_ent_t;
-typedef struct { uint32_t hash; uint32_t due; uint32_t fails; char manuf[ZB_LIB_MANUF_MAX + 1], model[ZB_LIB_MODEL_MAX + 1]; } job_t;
+typedef struct { uint32_t hash; uint32_t due; uint32_t fails; char *names; } job_ent_t; // names: manuf NUL model NUL (zb_malloc)
+typedef struct { uint32_t hash; char manuf[ZB_LIB_MANUF_MAX + 1], model[ZB_LIB_MODEL_MAX + 1]; } job_t; // the one being done
 
 static struct {
     bool run;
@@ -41,17 +42,17 @@ static struct {
     // tables from zb_calloc() in zb_lib_init (PSRAM when present), not static data: the internal RAM stays free
     ram_ent_t *ram;     // ram_cap entries; replaced by a larger table (ram_grow) under mtx, by the zb_lib task only
     int ram_cap;
-    job_t *jobs;        // JOBS
+    job_ent_t *jobs;    // JOBS
     zb_neg_ent_t *neg_st; // NEG_MAX
     zb_neg_t neg;
     uint32_t reqs;
     zb_lib_cond_t cond;
-    uint32_t *mroot; // sorted manufacturer hash prefixes of index.json, NULL = unknown (no filtering)
-    int mroot_n, schema;
+    bool root_ok;       // root.json in the cache dir is the current manufacturer index; false = unknown (no filtering)
+    int schema;
     uint32_t index_due, reval_gen, reval_done[64];
     int n_reval_done;
-    uint32_t *keep;     // ZB_LIB_KEEP_MAX
-    size_t n_keep;
+    uint32_t *keep;     // n_keep hashes, room for keep_cap
+    size_t n_keep, keep_cap;
 } L;
 
 static uint32_t now_s(void) { return zb_ms() / 1000u; }
@@ -330,22 +331,31 @@ static void remove_cached(const char *path)
     etag_save(path, "");
 }
 
-static void root_apply(const char *buf, size_t n, bool fresh)
+// stored: the text is root.json in the cache dir. The index itself is not kept in RAM (3 KB): a lookup scans the file.
+static void root_apply(const char *buf, size_t n, bool fresh, bool stored)
 {
-    int schema = 0, cnt = 0;
-    uint32_t *ix = zb_fmt_root_load(buf, n, &schema, &cnt);
+    int schema = 0, cnt = zb_fmt_root_find(buf, n, 0, &schema, NULL);
     L.schema = schema;
-    if (!ix) {
+    L.root_ok = cnt && stored;
+    if (!cnt) {
         if (schema > ZB_LIB_SCHEMA)
             ZB_LOGW(TAG, "library schema %d > %d: incompatible, generic mode", schema, ZB_LIB_SCHEMA);
         return;
     }
-    zb_mutex_lock(L.mtx);
-    zb_fmt_free(L.mroot);
-    L.mroot = ix;
-    L.mroot_n = cnt;
-    zb_mutex_unlock(L.mtx);
     ZB_LOGI(TAG, "root: %d manufacturers (%s)", cnt, fresh ? "new" : "unchanged");
+}
+
+// false only when the index is known and does not list the manufacturer
+static bool root_lists(uint32_t manuf_hash)
+{
+    char path[80];
+    side_path("root", ".json", path, sizeof(path));
+    int n = 0;
+    bool found = false;
+    char *b = L.root_ok ? file_load(path, ZB_LIB_MAX_ROOT, &n) : NULL;
+    int cnt = b ? zb_fmt_root_find(b, n, manuf_hash, NULL, &found) : 0;
+    zb_free(b);
+    return !cnt || found;
 }
 
 // GET index.json (If-None-Match). New content -> each cached manufacturer file is revalidated once on next use.
@@ -363,21 +373,22 @@ static void root_refresh(void)
     L.index_due = now_s() + (st < 0 || st >= 500 ? 30 : ZB_LIB_INDEX_TTL_S);
     if (st == 200 && b) {
         L.cond = ZB_LIB_COND_OK;
-        if (file_write(path, b, len)) // else the old copy keeps its old ETag
+        bool stored = file_write(path, b, len);
+        if (stored) // else the old copy keeps its old ETag
             etag_save(path, et_new);
         L.reval_gen++;
         L.n_reval_done = 0;
-        root_apply(b, len, true);
+        root_apply(b, len, true, stored);
     } else {
         if (st == 304)
             L.cond = ZB_LIB_COND_OK;
         else if (st < 0 || st >= 500)
             L.cond = ZB_LIB_COND_ERROR;
-        if (!L.mroot) { // 304 or offline: the cached copy
+        if (!L.root_ok) { // 304 or offline: the cached copy
             zb_free(b);
             int n = 0;
             if ((b = file_load(path, ZB_LIB_MAX_ROOT, &n)))
-                root_apply(b, n, false);
+                root_apply(b, n, false, true);
         }
     }
     zb_free(b);
@@ -466,7 +477,7 @@ static void touch_file(const char *path)
 static esp_err_t manuf_lookup(const char *manuf, const char **model, bool any, uint32_t *ch)
 {
     uint32_t mh = zb_lib_manuf_hash(manuf);
-    if (L.mroot && !zb_fmt_root_test(L.mroot, L.mroot_n, mh))
+    if (!root_lists(mh))
         return ESP_ERR_NOT_FOUND; // not in the root index: no request
     char hs[9], path[80], url[ZB_LIB_URL_MAX + 32], et[ZB_LIB_ETAG_MAX + 1] = "", et_new[ZB_LIB_ETAG_MAX + 1];
     zb_lib_hash_str(mh, hs);
@@ -557,8 +568,18 @@ static esp_err_t desc_get(job_t *j, const char *manuf, const char *model, uint32
         }
         n = (int)len;
     }
+    size_t tree = zb_fmt_tree_size(b, n);
+    if (!zb_heap_room(tree)) {
+        ZB_LOGW(TAG, "%s: not enough memory (%u B needed), generic mode", path, (unsigned)tree);
+        zb_free(b);
+        return ESP_ERR_NO_MEM;
+    }
     int err = 0;
     zb_desc_t *d = zb_fmt_desc_parse(b, n, manuf, model, &err);
+    if (!d && err == ZB_FMT_E_NOMEM) {
+        zb_free(b);
+        return ESP_ERR_NO_MEM;
+    }
     if (!d) {
         ZB_LOGW(TAG, "%s: parse error %d", path, err);
         if (cached)
@@ -652,6 +673,12 @@ static esp_err_t ext_get(job_t *j)
             ZB_LOGW(TAG, "%s: unreadable or over %d bytes", path, ZB_LIB_MAX_DESC);
             continue;
         }
+        size_t tree = 2 * zb_fmt_tree_size(b, len); // the file + the converted record
+        if (!zb_heap_room(tree)) {
+            ZB_LOGW(TAG, "%s: not enough memory (%u B needed), split the file", path, (unsigned)tree);
+            zb_free(b);
+            return ESP_ERR_NO_MEM;
+        }
         names[i][strlen(names[i]) - 5] = 0; // vendor = file name without .json (dbgen)
         zb_desc_t *d = zb_homed_parse(b, (size_t)len, j->manuf, j->model, names[i], &err);
         zb_free(b);
@@ -729,7 +756,10 @@ static void lib_task(void *arg)
             for (int i = 0; i < JOBS; i++)
                 if (L.jobs[i].hash && (int32_t)(now - L.jobs[i].due) >= 0) {
                     idx = i;
-                    j = L.jobs[i];
+                    const char *m = L.jobs[i].names, *n = m + strlen(m) + 1;
+                    j.hash = L.jobs[i].hash;
+                    snprintf(j.manuf, sizeof(j.manuf), "%s", m);
+                    snprintf(j.model, sizeof(j.model), "%s", n);
                     break;
                 }
             zb_mutex_unlock(L.mtx);
@@ -756,8 +786,11 @@ static void lib_task(void *arg)
             if (r == ESP_FAIL || r == ESP_ERR_NO_MEM) {
                 L.jobs[idx].fails++;
                 L.jobs[idx].due = now + zb_fmt_backoff_s(L.jobs[idx].fails);
-            } else
+            } else {
                 L.jobs[idx].hash = 0;
+                zb_free(L.jobs[idx].names);
+                L.jobs[idx].names = NULL;
+            }
             if (r == ESP_ERR_NOT_FOUND)
                 zb_neg_add(&L.neg, j.hash, now);
             zb_mutex_unlock(L.mtx);
@@ -783,9 +816,7 @@ esp_err_t zb_lib_init(const zb_lib_cfg_t *cfg)
         L.jobs = zb_calloc(JOBS, sizeof(*L.jobs));
     if (!L.neg_st)
         L.neg_st = zb_calloc(NEG_MAX, sizeof(*L.neg_st));
-    if (!L.keep)
-        L.keep = zb_calloc(ZB_LIB_KEEP_MAX, sizeof(*L.keep));
-    if (!L.ram || !L.jobs || !L.neg_st || !L.keep)
+    if (!L.ram || !L.jobs || !L.neg_st)
         return ESP_ERR_NO_MEM; // not running: requests are refused, no mutex yet
     L.cfg = *cfg;
     snprintf(L.url, sizeof(L.url), "%s", cfg->url ? cfg->url : "");
@@ -837,8 +868,20 @@ void zb_lib_keep(const uint32_t *hashes, size_t n)
     if (!L.mtx)
         return;
     zb_mutex_lock(L.mtx);
-    L.n_keep = n > ZB_LIB_KEEP_MAX ? ZB_LIB_KEEP_MAX : n;
-    memcpy(L.keep, hashes, L.n_keep * sizeof(uint32_t));
+    if (n > ZB_LIB_KEEP_MAX)
+        n = ZB_LIB_KEEP_MAX;
+    if (n > L.keep_cap) { // grows with the number of devices
+        uint32_t *k = zb_malloc((n + 16) * sizeof(uint32_t));
+        if (k) {
+            zb_free(L.keep);
+            L.keep = k;
+            L.keep_cap = n + 16;
+        } else
+            n = L.keep_cap;
+    }
+    L.n_keep = n;
+    if (n)
+        memcpy(L.keep, hashes, n * sizeof(uint32_t));
     zb_mutex_unlock(L.mtx);
 }
 
@@ -875,10 +918,18 @@ esp_err_t zb_lib_request(uint32_t hash, const char *manuf, const char *model)
         zb_mutex_unlock(L.mtx);
         return ESP_ERR_NO_MEM;
     }
-    job_t *j = &L.jobs[free_i];
-    memset(j, 0, sizeof(*j));
-    snprintf(j->manuf, sizeof(j->manuf), "%s", manuf ? manuf : "");
-    snprintf(j->model, sizeof(j->model), "%s", model ? model : "");
+    job_ent_t *j = &L.jobs[free_i];
+    int ml = (int)strnlen(manuf ? manuf : "", ZB_LIB_MANUF_MAX), nl = (int)strnlen(model ? model : "", ZB_LIB_MODEL_MAX);
+    j->names = zb_malloc((size_t)(ml + nl + 2));
+    if (!j->names) {
+        zb_mutex_unlock(L.mtx);
+        return ESP_ERR_NO_MEM;
+    }
+    memcpy(j->names, manuf ? manuf : "", ml);
+    j->names[ml] = 0;
+    memcpy(j->names + ml + 1, model ? model : "", nl);
+    j->names[ml + 1 + nl] = 0;
+    j->fails = 0;
     j->due = now_s();
     j->hash = hash;
     zb_mutex_unlock(L.mtx);
@@ -897,6 +948,13 @@ const zb_desc_t *zb_lib_get(uint32_t hash)
         d->refs++;
     zb_mutex_unlock(L.mtx);
     return d;
+}
+
+void zb_lib_hold(const zb_desc_t *cd)
+{
+    zb_mutex_lock(L.mtx);
+    ((zb_desc_t *)cd)->refs++;
+    zb_mutex_unlock(L.mtx);
 }
 
 void zb_lib_release(const zb_desc_t *cd)
