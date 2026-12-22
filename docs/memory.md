@@ -1,7 +1,6 @@
 # Memory usage (RAM, PSRAM, flash)
 
-How much RAM and flash the coordinator needs, what grows with the device count, and how to measure it on your
-own board. Numbers are for component **v0.4.2** (v0.4.1 where noted) in the XZG firmware
+How much RAM and flash the coordinator needs, and what grows with the device count. Numbers are for component **v0.4.2** (v0.4.1 where noted) in the XZG firmware
 (`XZG_esp-idf` `835f4b3`, 2026-12-22).
 
 Every number is tagged:
