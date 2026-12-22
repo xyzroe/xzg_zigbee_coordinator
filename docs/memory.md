@@ -91,12 +91,14 @@ With MQTT, Home Assistant **and** HOMEd discovery on (**M**, firmware `9b9563f`;
 | 3 FreePads | 95 / 11 | **1 of 3** | 95 / 11 | 3 of 3 |
 | 5 FreePads | 86 / 20 | **1 of 5** | 87 / 16 | 5 of 5 |
 
+- **v0.5.2** (same board, HA + HOMEd on, diagnostic firmware, whole run of about 4 minutes incl. a broker restart): 3 FreePads 96 / **73**, 5 FreePads 88 / **65**, largest free block
+  80 and 76 KB. The previous version in this setup went down to 24 **bytes** with 3 FreePads.
 - 12 devices of different models: 83 / 53 (v0.5.0, firmware `c488c13`).
 - The HOMEd definition of a FreePad is one 49 KB message, the largest free block with 3 or more of them is 23-28 KB. Since v0.5.1 definitions over
   4 KB are generated while they are sent (1 KB buffer), when the host has `zb_mqtt_io_t.pub_gen`; otherwise a definition that does not
   fit is skipped with a log message and tried again after 1, 2, 4 .. 32 minutes. The published bytes are the same.
-- The low minimum with 3 and 5 FreePads (11-20 KB) comes from another step after the connect, not from the HOMEd definitions: it is the same
-  in both versions. More than 3-5 such keypads with both discoveries on are not recommended without PSRAM.
+- The low minimum with 3 and 5 FreePads up to v0.5.1 came from the HA discovery: after each connect it reserved 160 bytes per entity of every device (22.5 KB per
+  FreePad) for topics to clear, and kept them until all configs of that device were sent. Fixed in v0.5.2.
 
 ### Device count with PSRAM
 
@@ -108,7 +110,7 @@ Not repeated with v0.5.0.
 | Board | Devices | Notes |
 |---|---|---|
 | With PSRAM | up to `XZG_ZIGBEE_MAX_DEVICES` (400) | internal RAM barely grows: 40 devices / 30 models leave 131-136 KB free, the same as idle. The limit is PSRAM (about 0.6 KB per model, **C**) and the radio stack, not internal RAM |
-| Without PSRAM | about 30 (12 before v0.5.0) | about 1.8 KB per device incl. its description (**M**, 12 to 31 devices; 7.5 KB with v0.4.3). Plan fewer with MQTT discovery and several 20-button keypads |
+| Without PSRAM | about 30 (12 before v0.5.0) | about 1.8 KB per device incl. its description (**M**, 12 to 31 devices; 7.5 KB with v0.4.3). With v0.5.1 and older plan fewer when MQTT discovery and several 20-button keypads are used |
 
 The upper bound of 64 devices without PSRAM (`XZG_ZIGBEE_MAX_DEVICES`) is a cap, not a recommendation.
 
@@ -125,7 +127,7 @@ The upper bound of 64 devices without PSRAM (`XZG_ZIGBEE_MAX_DEVICES`) is a cap,
 | Device `state` / `options` JSON tree | about 68 B per attribute key: 1.4-2.7 KB for 20-40 attributes | per device | **C** |
 | Diagnostic caches (bindings, reporting, attributes, neighbours), kept until reboot | 0.3-0.4 KB per entry | per device | **E** |
 | Library description, binary form (v0.4.3: 2.6 / 8.4 / 110 KB as a parse tree) | median 0.5 KB, p90 1.1 KB, max 4.9 KB | per **model** | **M** (library files) |
-| HA discovery | 68 B per config | per entity | **C** |
+| HA discovery | component + object id, about 20-30 B per config (up to v0.5.1 also 160 B per config after a connect) | per entity | **C** |
 | cJSON parse of a description (transient): only a library without `b1/` and external HOMEd files; checked against the free memory first | median 4.5 KB, p90 11.8 KB, max 151 KB | interview | **C** |
 | HTTPS library fetch, up to 3 requests with a new TLS session each (transient) | 35-55 KB | interview | **E** |
 | Device save, MQTT state, SSE, HA / HOMEd discovery (transient) | 1-10 KB each | interview, state change | **E** |

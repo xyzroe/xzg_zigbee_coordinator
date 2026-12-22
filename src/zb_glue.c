@@ -678,8 +678,31 @@ void zb_glue_cmd(const char *json)
     cJSON_Delete(j);
 }
 
+static void lib_watch(void) // every tick, core task
+{
+    static uint32_t gen, was;
+    zb_lib_stat_t st;
+    zb_lib_status(&st);
+    uint32_t g = zb_lib_gen(), v = (uint32_t)st.cond << 16 | (st.fails > 0xffff ? 0xffff : st.fails);
+    if (g != gen) { // new library URL, or the library answers again
+        gen = g;
+        for (int i = 0; i < zb_dev_count(); i++) {
+            zb_device_t *d = zb_dev_at(i);
+            if (!d->desc && (d->lib_state == ZB_LIB_MISSING || d->lib_state == ZB_LIB_GENERIC || d->lib_state == ZB_LIB_NOMEM))
+                d->lib_state = ZB_LIB_NONE; // requested again by the tick
+        }
+    }
+    if (v != was) {
+        was = v;
+        zb_mqtt_publish_status();
+        if (zb_sse_send)
+            sse("zb_status", xzg_zigbee_status_json());
+    }
+}
+
 void zb_glue_tick(void) // 100 ms, core task
 {
+    lib_watch();
     zb_mqtt_tick();
     zb_diag_tick();
     if (zb_disc_tick)

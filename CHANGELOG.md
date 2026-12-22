@@ -5,6 +5,13 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-22
+
+- Fix: Home Assistant discovery held 160 bytes per entity of every device after each MQTT connect until all its configs were sent (22.5 KB per 20-button keypad, for topics to clear that did not exist). With 3 such keypads a board without PSRAM had almost no free memory for a minute. The lists are now sized exactly and reused; the published configs are the same.
+- Fix: topics to clear were lost when a device had no entities left, or changed again while they were being cleared.
+- A library URL without a usable `index.json` (404, another website, no answer) is visible: `lib` in the status has the real `state` (`ok`, `off`, `error`, `noIndex`), `fails` (attempts in a row) and `http` (last HTTP status). It is tried again after 30 s, 1, 2 .. 32 minutes, then every hour, instead of after a day, and logged as a warning.
+- With such a URL a new device gets the generic mode instead of `missing` for 24 hours. A new library URL, and a library that works again, look up all devices without a description again, without a restart (`zb_lib_gen()`).
+
 ## [0.5.1] - 2026-12-22
 
 - HOMEd definitions over 4 KB are generated while they are sent, when the host provides the new optional `zb_mqtt_io_t.pub_gen`: 1 KB of buffer instead of one block of the size of the definition (49 KB for a 20-button keypad). Several such keypads work without PSRAM; the published bytes are the same.

@@ -234,6 +234,15 @@ cJSON *xzg_zigbee_status_json(void)
         cJSON_AddNumberToObject(t, "errors", in.tr.errors);
         cJSON_AddItemToObject(j, "transport", t);
     }
+    zb_lib_stat_t ls;
+    zb_lib_status(&ls);
+    cJSON *lib = cJSON_AddObjectToObject(j, "lib"); // the web API adds "url"
+    cJSON_AddStringToObject(lib, "state", zb_lib_cond_str(ls.cond));
+    cJSON_AddNumberToObject(lib, "cached", ls.cached);
+    if (ls.fails) { // index.json not usable: how often in a row, last HTTP status (0 = no answer)
+        cJSON_AddNumberToObject(lib, "fails", ls.fails);
+        cJSON_AddNumberToObject(lib, "http", ls.http);
+    }
     return j;
 }
 

@@ -28,6 +28,7 @@
 #define ZB_LIB_MAX_FILES   500
 #define ZB_LIB_NEG_TTL_S   (24u * 3600u)     // negative cache: 24 h
 #define ZB_LIB_INDEX_TTL_S (24u * 3600u)     // index refresh: once per day
+#define ZB_LIB_WARN_FAILS  2                 // index.json unusable this many times in a row: log warning
 #define ZB_LIB_REQ_GAP_S   1u                // max 1 request/s
 #define ZB_LIB_URL_MAX     127               // zbLibUrl[128]
 
@@ -203,8 +204,8 @@ typedef struct {
 
 typedef struct zb_libcore zb_libcore_t;
 
-typedef enum { ZB_LIB_COND_OFF, ZB_LIB_COND_OK, ZB_LIB_COND_ERROR } zb_lib_cond_t; // "off"/"ok"/"error"
-typedef struct { zb_lib_cond_t cond; uint16_t cached; uint16_t neg; uint32_t reqs; int schema; } zb_lib_stat_t;
+typedef enum { ZB_LIB_COND_OFF, ZB_LIB_COND_OK, ZB_LIB_COND_ERROR, ZB_LIB_COND_NO_INDEX } zb_lib_cond_t; // "off"/"ok"/"error"/"noIndex" (the URL is no library)
+typedef struct { zb_lib_cond_t cond; uint16_t cached; uint16_t neg; uint32_t reqs; int schema; int http; unsigned fails; } zb_lib_stat_t; // http: last status of index.json (0 = no answer), fails: in a row
 
 // Allocates the core (zb_fmt_alloc), scans the cache dir, loads neg.json. NULL = no memory.
 zb_libcore_t *zb_libcore_start(const zb_lib_io_t *io, const char *url, uint32_t now);
@@ -235,6 +236,7 @@ esp_err_t zb_lib_init(const zb_lib_cfg_t *cfg); // starts the zb_lib task; call 
 void zb_lib_set_url(const char *url);              // live change of libUrl
 void zb_lib_keep(const uint32_t *hashes, size_t n);
 void zb_lib_status(zb_lib_stat_t *st);
+uint32_t zb_lib_gen(void); // changes with a new URL and when a library works again: look up devices without a description again
 esp_err_t zb_lib_request(uint32_t hash, const char *manuf, const char *model);
 const zb_desc_t *zb_lib_get(uint32_t hash);
 void zb_lib_hold(const zb_desc_t *d); // one more reference to a description in use
