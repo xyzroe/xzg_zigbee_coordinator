@@ -5,6 +5,8 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-22
+
 - Less internal RAM: parsed device descriptions and the root index are allocated with `zb_malloc` (PSRAM when present); the library client's tables and the pinned hash list are no longer static data; the 8 KB eviction table exists only during the scan.
 - Fix: removing a device releases its library description (it could never leave the RAM table before).
 - Fix: a duplicate device record skipped while loading the database no longer leaks its state.
