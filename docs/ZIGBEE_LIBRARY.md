@@ -103,7 +103,7 @@ the firmware does not store it.
   then `python3 tools/libserver.py --dir ~/xzg_development/ddb-local` (zbLibUrl = `http://<host>:8099`).
   Host tests: `host_test/run_dbci.sh` (determinism, diff, regression exit code, migration, custom priority + validator)
   and `host_test/run_libclient.sh` (the C client against libserver: cold cache <= 7 requests for 4 devices, warm cache
-  1 request, external converters), both in `host_test/run.sh`.
+  1 request, external converters, cache of an older firmware, damaged / missing `b1/`, library without `b1/`), both in `host_test/run.sh`.
 * **Firmware tables:** `library/zb_homed_tab.c` (HOMEd binding/reporting tables and expose.json metadata for the
   external converter) is generated with `python3 tools/dbgen.py --c-tables library/zb_homed_tab.c`; regenerate it when
   the upstream pin moves.
@@ -117,7 +117,7 @@ tuyaDailyThermostatProgram 39, switchMode 35, tuyaOperationMode 24).
 
 The library is served from the public branch `ddb` of https://github.com/xyzroe/xzg_zigbee_coordinator via `raw.githubusercontent.com` (no token needed).
 Set `zbLibUrl = https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/ddb` (no trailing slash, max 127 chars);
-the client fetches `<zbLibUrl>/index.json`, `m/<hash>.json`, `d/<hash>.json`.
+the client fetches `<zbLibUrl>/index.json`, `m/<hash>.json`, `b1/<hash>.xzd` (or `d/<hash>.json`).
 
 ### TLS, limits, cache
 
@@ -128,7 +128,7 @@ the client fetches `<zbLibUrl>/index.json`, `m/<hash>.json`, `d/<hash>.json`.
   Not yet verified on the device itself.
 * GitHub raw answers with a strong `ETag` and `Cache-Control: max-age=300`; the client sends `If-None-Match`
   (304 = cached copy kept). New content is visible up to ~5 min after a publish (CDN cache).
-* Client limits (`zb_lib.h`): description ≤ 32 KB, root ≤ 8 KB, manufacturer file ≤ 12 KB; descriptions ≤ 256 KB /
+* Client limits (`zb_lib.h`): binary description ≤ 16 KB, JSON description ≤ 32 KB, root ≤ 8 KB, manufacturer file ≤ 12 KB; descriptions ≤ 256 KB /
   500 files LRU in `/fs_data/zb/lib` (joined devices pinned), manufacturer files ≤ 32 (least recently used removed), root
   refresh once per day, negative cache 24 h, max 1 request/s. No work buffer: each level allocates exactly its file
   (Content-Length / file size) and frees it before the next (the first-stage client held 64 KB during the index refresh). GitHub raw has no published
@@ -152,13 +152,24 @@ Lookup on interview (`libclient.c`, same order as homed): external converters (d
 manufacturer file of `manufacturerName` -> exact model, else `""` (any model); then the wildcard group -> modelId. A
 manufacturer not in the root is skipped without a request.
 Cache in `/fs_data/zb/lib`: `root.json` (+`.etag`), `m_<hash>.json` (+`.etag`), descriptions as `<hash of the matched
-manufacturer+model>.json` whose side file holds `c<content hash>` instead of an ETag. Revalidation: the root with
+manufacturer+model>.xzd` (binary form, contains the content hash; up to v0.4.3 `.json` + a side file `c<content hash>`). Revalidation: the root with
 If-None-Match once a day; after a new root each cached manufacturer file once with If-None-Match (304 = kept); a
 description is downloaded again only when its manufacturer file points to another content hash, and is checked against
 that hash (integrity). Cold interview of a device = 3 requests (root shared), warm = 0 (root 304 once a day).
 Cache of older firmware in the same directory: the old `index.json` is deleted on start, per-model files of the old
 layout have an ETag side file (not `c<hash>`) and a `"s"` key, so they are downloaded again and replaced; root and
 manufacturer files have the same format as before.
+
+Which form is loaded (`desc_get()` in `libclient.c`):
+
+| Firmware | Library | Description |
+|---|---|---|
+| up to v0.4.3 | with or without `b1/` | `d/`, as before |
+| since v0.5.0 | `"b"` in the root | `b1/`; when the file is missing or damaged: `d/` |
+| since v0.5.0 | no `"b"` (older mirror) | `d/`, converted on the device; the JSON tree must fit into the free memory (max 151 KB), else "not enough memory" in the log, generic mode, tried again after 1, 5, 30 minutes |
+
+A cached `.json` of an older firmware is converted to `.xzd` on first use, without a request. After a downgrade the old
+firmware ignores the `.xzd` files and downloads the JSON again.
 
 | | first stage (per-model index, removed) | chain |
 |---|---|---|
