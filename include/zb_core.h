@@ -45,8 +45,17 @@ uint8_t zb_core_permit_left(void);
 esp_err_t zb_permit_join(uint8_t seconds);   // any task; 0 = close
 void zb_core_set_max_devices(uint16_t n);     // live, any task (no new joins above the limit)
 void zb_core_force_new_network(void);        // before xzg_zigbee_start(): discard zbNet, form a new network
-bool zb_core_request_new_network(uint8_t channel); // explicit user request, kept over a restart: the next start forms a NEW network on
-                                                   // this channel (all devices must be paired again). false = bad channel / not saved
+// Parameters of a network to form; 0 = generate (channel 0 = that of xzg_zigbee_config_t). Kept over a restart, used at the
+// next start. overwrite: replace the network the radio holds (all devices must be paired again; only on an explicit user
+// request). Without it they are used only when the radio has no network, else the network of the radio is adopted.
+typedef struct { uint8_t channel; uint16_t pan_id; uint64_t ext_pan_id; uint8_t net_key[16]; bool overwrite; } zb_net_req_t;
+// Hex text of a form ("" or NULL = 0 = generate; separators : - space allowed) -> r (channel and overwrite untouched).
+// NULL = ok, else "badPanId" (0001..FFFD) | "badExtPanId" (16 digits) | "badNetKey" (32 digits); all 0 / all F are refused.
+const char *zb_net_req_parse(const char *pan, const char *ext, const char *key, zb_net_req_t *r);
+bool zb_core_request_network(const zb_net_req_t *r); // false = bad value / not saved
+// Saved network. exists = it was up (else a request that is not done yet); key_known false: the NCP does not tell its key
+typedef struct { bool exists, key_known; uint8_t channel; uint16_t pan_id; uint64_t ext_pan_id; uint8_t net_key[16]; } zb_net_info_t;
+bool zb_core_network_info(zb_net_info_t *o); // false = nothing saved
 void zb_core_forget_network(void);           // radio changed (adapter/port/URL): drop zbNet, next start adopts the NCP network
 
 // Optional hooks implemented by other modules of the component (weak; NULL when not linked)

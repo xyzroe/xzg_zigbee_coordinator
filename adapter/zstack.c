@@ -597,6 +597,19 @@ static esp_err_t zs_start(const zb_network_cfg_t *n)
         ZB_LOGE(TAG, "network state not readable, retry later");
         return ESP_FAIL; // never form because of a lost answer
     }
+    // "Clear state" of the startup option (another tool, an interrupted formation) wipes the key at the reset and leaves
+    // the NIB until the next start: such a rest is not a network, resuming it would run without a key
+    uint8_t ki[17], kl = sizeof(ki);
+    if (re == ESP_OK) {
+        esp_err_t ke = nv_read(ZCD_NV_NWK_ACTIVE_KEY_INFO, 0, ki, &kl);
+        if (ke != ESP_OK && ke != ESP_ERR_NOT_FOUND)
+            return ESP_FAIL;
+        static const uint8_t no_key[16];
+        if (ke == ESP_OK && kl >= 17 && !memcmp(ki + 1, no_key, 16)) {
+            ZB_LOGW(TAG, "channel %u pan %04x without a key: the radio was cleared", ch, pan);
+            re = ESP_ERR_NOT_FOUND;
+        }
+    }
     bool have = re == ESP_OK;
     bool match = have && !n->reset_nwk && (!n->channel || ch == n->channel) && (!n->pan_id || pan == n->pan_id) &&
                  (!n->ext_pan_id || ext == n->ext_pan_id);
@@ -660,7 +673,7 @@ static esp_err_t zs_start(const zb_network_cfg_t *n)
     if (sreq(MT_UTIL_GET_DEVICE_INFO, NULL, 0, &f) == ESP_OK && f.len >= 9 && !f.data[0])
         z.info.ieee = mt_le64(f.data + 1);
     z.info.ext_pan_id = ext;
-    uint8_t ki[17], kl = sizeof(ki);
+    kl = sizeof(ki);
     if (nv_read(ZCD_NV_NWK_ACTIVE_KEY_INFO, 0, ki, &kl) == ESP_OK && kl >= 17)
         memcpy(z.info.net_key, ki + 1, 16);
     z.info.up = true;

@@ -624,7 +624,7 @@ static esp_err_t ez_start(const zb_network_cfg_t *n)
     }
     bool have = re == ESP_OK;
     bool adopt = !n->pan_id && !n->ext_pan_id && !n->reset_nwk;
-    bool match = have && !adopt && (!n->channel || ch == n->channel) && (!n->pan_id || pan == n->pan_id) &&
+    bool match = have && !adopt && !n->reset_nwk && (!n->channel || ch == n->channel) && (!n->pan_id || pan == n->pan_id) &&
                  (!n->ext_pan_id || ext == n->ext_pan_id);
     if (have)
         ZB_LOGI(TAG, "existing network: channel %u pan %04x ext %016llx -> %s", ch, pan, (unsigned long long)ext,

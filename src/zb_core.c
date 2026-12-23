@@ -581,7 +581,8 @@ esp_err_t xzg_zigbee_start(const xzg_zigbee_config_t *cfg)
 
 esp_err_t zb_permit_join(uint8_t seconds) { return zb_cmd_post(ZB_CMD_PERMIT, 0, seconds, NULL, 0); }
 void zb_core_force_new_network(void) { c.force_new = true; }
-bool zb_core_request_new_network(uint8_t channel) { return zb_network_request_new(channel); }
+bool zb_core_request_network(const zb_net_req_t *r) { return zb_network_request(r); }
+bool zb_core_network_info(zb_net_info_t *o) { return zb_network_info(o); }
 void zb_core_forget_network(void)
 {
     zb_net_params_t p;

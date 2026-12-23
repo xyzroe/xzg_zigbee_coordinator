@@ -118,6 +118,7 @@ All JSON, auth = same as other `/api` handlers. Errors: HTTP 4xx/5xx + `{"error"
 | POST `/api/zigbee/device/set` | `{"ieee":"..","ep":1,"values":{"status":"on"}}` | `{"ok":true}` |
 | GET `/api/zigbee/lib` | `?manuf=..&model=..` | library lookup for one model; without a query: cluster name catalog `{"clusters":{"0":"Basic","6":"On/Off","64704":"Lumi",...}}` (keys = cluster id in decimal; single list in `zcl/zcl_names.c`, standard ZCL names after homed `zcl.h` plus vendor clusters; ids not in the catalog are shown as hex) |
 | GET `/api/zigbee/settings` | - | ZCFG (saving: the common `POST /saveParams` with `pageId=13`, form fields = ZCFG keys, answer `ok`/`restart`, errors 400 text `badRequest`/`uartBusy`) |
+| GET `/api/zigbee/network` | `?key=1` with the key | `{"exists":true,"channel":15,"panId":"472b","extPanId":"..","keyKnown":true,"key":".."}`; the saved network (NVS `zbNet`), `exists` false while a request waits for its start. `keyKnown` false: the NCP does not tell it |
 | GET `/api/zigbee/map` | - | `{"ts":unix,"busy":false,"nodes":[{"ieee","nwk","type","name","online"}],"links":[{"from":"<nwk>","to":"<nwk>","toIeee","toType","lqi","rel","kind":"lqi"}, {"from","to","cluster","kind":"bind"}]}` (cached Mgmt_Lqi_req tables) |
 | POST `/api/zigbee/map` | `{}` | `{"ok":true}`, starts a scan of the coordinator + all routers (sequential, 4 s timeout each) |
 | GET `/api/zigbee/diag?ieee=..` | - | `{"binds":[{"ep","cluster","dst","dstEp"}/{"ep","cluster","group"}],"reporting":[{"ep","cluster","attr","status","type","min","max","change","src"}],"neighbors":[..],"libBinds":[..],"libReporting":[..],"ts":{"binds","reporting"},"busy"}` |
@@ -211,7 +212,18 @@ Shared files (`main/api.c`, `main/mqtt.c`, `main/uarts.c`, `main/main.c`, compon
 - Callbacks handled: stackStatusHandler, trustCenterJoinHandler, incomingMessageHandler (header 19 B before v14, 31 B from v14 with ieee/timestamp), messageSentHandler (17 B / 21 B with a 4-byte status first); parsers `ezsp_parse_incoming/ezsp_parse_sent` in ash.h, golden tests in host_test/test_ezsp.c.
 - Versions: v19 (EmberZNet 9.1.0, Sonoff Dongle-M .82, TCP): checked on S3 .80: form ch20, permit join, full interview of a router (MindY Leleka AQ1), generic exposes/state, binds to the coordinator, attribute reports, reboot resumes the network without re-pairing. v13 (EmberZNet 7.4.5.0, ZB-GW03 .86, TCP): checked with the host harness: reset/version, endpoints, leave + form ch25, permit join open/close; device interview on v13 not yet checked (needs a device in pairing mode).
 - v13 (EmberZNet 7.4.5.0, ZB-GW03 .86, TCP): checked on S3 .80: form ch25, permit join, full interview of the Leleka AQ1, generic state (co2/temperature/humidity/pressure), bind + configure reporting (status 0), MQTT `XZG-80/zigbee/<ieee>/state|avail`, web /zigbee table + map (LQI table), reboot resumes the network, HA/HOMEd discovery publish + clear. Real v13 frames are golden tests in `host_test/test_ezsp.c`.
-- The network of the radio always wins (since v0.5.7, `core/network.c`): each start first resumes what the radio holds, saves it to zbNet and reports the channel through `on_network`. Forming: radio answers "no network" (saved zbNet is restored, else a new one on `channel`), or `zb_core_request_new_network(channel)`.
+- The network of the radio always wins (since v0.5.7, `core/network.c`): each start first resumes what the radio holds, saves it to zbNet and reports the channel through `on_network`. Forming: radio answers "no network" (saved zbNet is restored, else a new one on `channel`), or `zb_core_request_network()` with `overwrite`.
+- What makes up a network (`core/network.c`, all of it is adopted and saved in NVS `zbNet`; own values through `zb_core_request_network()`):
+
+  | | Z-Stack | EZSP | ZBOSS |
+  |---|---|---|---|
+  | Channel, PAN ID, extended PAN ID | read from the NIB; set | getNetworkParameters; set | read; set |
+  | Network key | read from NV; set | exportKey / getKey; set | cannot be read from the ESP32-H2 NCP (placeholder), known only when formed here; set |
+  | Frame counter | stays in the radio; 0x01000000 when a network is formed or restored | stays in the NCP; starts again when formed | stays in the NCP; not settable |
+  | Security level 5, key sequence 0 | fixed | fixed | fixed |
+  | Trust center link key | ZigBeeAlliance09 (stack default) | random, hashed per device, stays in the NCP; joining with ZigBeeAlliance09 | NCP default |
+
+  The last three rows are never changed for a network that is adopted. They are not in `zbNet`: after a restore to an emptied EZSP or ZBOSS radio some devices may have to be paired again.
 - Switching the radio (zbAdapter/zbUart/zbUrl) drops the saved zbNet (`zb_core_forget_network`): the next start adopts the network the new NCP holds, so two NCPs keep their own networks (before: the previous radio's params did not match -> re-form). The device list is shared; devices of the other network go offline by availability.
 - Limits: no multicast/group tables beyond homed's, no NCP firmware update, no source-route table export; the TCP bridge allows one client on 6638.
 
