@@ -5,6 +5,15 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-23
+
+First test of the network parameters on an EZSP radio (EFR32MG24, EmberZNet 7.4.5, EZSP v13).
+
+- Fix: the key of an adopted network was not read with EZSP v13 (the answer of exportKey carries the status after the key, its first key byte was taken for the status) and was wrong with v8-12 (offset in the answer of getKey). Without the key, an emptied radio got the old network back with a new key: all devices had to be paired again.
+- Fix: a local UART returned every answer of the radio up to 200 ms late, because the read waited for a full buffer. The start of an EZSP radio (after its reset, to network up) takes 0.2 s instead of 6 s.
+- Fix: EZSP v14 and later report "network down" with another status code (0x16): it was not noticed, and leaving the old network before a new one is formed waited 5 s. Host test only.
+- EZSP: the start fails and is repeated when the stack profile cannot be set. With another profile the NCP says "not joined" although it holds a network, and a new one would have been formed over it.
+
 ## [0.6.0] - 2026-12-23
 
 - New: own network parameters (channel, PAN ID, extended PAN ID, network key) with `zb_core_request_network()`; what is not given is generated. Used when the radio has no network, or with `overwrite` instead of the one it holds. `zb_net_req_parse()` checks the text of a form.

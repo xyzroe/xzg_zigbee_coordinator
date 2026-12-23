@@ -21,8 +21,6 @@ static const char *TAG = "ezsp";
 #define RETRIES 3
 #define ZB_EP_HA 1
 #define ZB_EP_GP 242
-#define STACK_UP 0x90
-#define STACK_DOWN 0x91
 #define ZDO_DEVICE_ANNCE 0x0013
 #define EZSP_CONFIG_PACKET_BUFFER_COUNT 0x01
 
@@ -166,7 +164,7 @@ static void on_handler(const ash_frame_t *f)
             break;
         z.stack_status = d[0];
         ZB_LOGI(TAG, "stack status 0x%02x", d[0]);
-        if (d[0] == STACK_DOWN && z.info.up) {
+        if (ezsp_stack_down(z.ver, d[0]) && z.info.up) {
             z.info.up = false;
             e.type = ZB_EVT_NET_DOWN;
             post(&e);
@@ -407,10 +405,10 @@ static void read_eui64(uint64_t *out)
         *out = mt_le64(f.data + f.off);
 }
 
-static void set_config(uint8_t id, uint8_t set_id, uint16_t value)
+static esp_err_t set_config(uint8_t id, uint8_t set_id, uint16_t value)
 {
     uint8_t d[3] = {id, (uint8_t)value, (uint8_t)(value >> 8)};
-    req_st(set_id, d, 3, SREQ_TIMEOUT);
+    return req_st(set_id, d, 3, SREQ_TIMEOUT);
 }
 
 static void set_value(uint8_t id, const uint8_t *value, uint8_t len)
@@ -438,7 +436,7 @@ static esp_err_t add_endpoint(uint8_t ep, uint16_t profile, uint16_t device, con
 }
 
 // NCP configuration of homed (EZSP::startCoordinator): stack settings, policies, concentrator, endpoints
-static void ncp_setup(void)
+static esp_err_t ncp_setup(void)
 {
     static const struct { uint8_t id; uint16_t v; } cfg[] = {
         {0x38, 0x005A}, // TC_REJOINS_WELL_KNOWN_KEY_TIMEOUT_S
@@ -448,7 +446,6 @@ static void ncp_setup(void)
         {0x12, 0x1E00}, // INDIRECT_TRANSMISSION_TIMEOUT
         {0x13, 0x000E}, // END_DEVICE_POLL_TIMEOUT
         {0x0D, 0x0005}, // SECURITY_LEVEL
-        {0x0C, 0x0002}, // STACK_PROFILE
         {0x1C, 0x0001}, // FRAGMENT_WINDOW_SIZE
         {0x34, 0x0010}, // RETRY_QUEUE_SIZE
     };
@@ -458,6 +455,12 @@ static void ncp_setup(void)
         {0x05, 0x0051}, // TC_KEY_REQUEST
         {0x00, 0x0003}, // TRUST_CENTER
     };
+    // STACK_PROFILE: with another value networkInit answers "not joined" (0x93) although the NCP holds a network (EmberZNet
+    // 7.4.5), and a new one would be formed over it. So it must be set.
+    if (set_config(0x0C, EZSP_ID_SET_CONFIGURATION_VALUE, 0x0002) != ESP_OK) {
+        ZB_LOGE(TAG, "stack profile not set");
+        return ESP_FAIL;
+    }
     for (size_t i = 0; i < sizeof(cfg) / sizeof(cfg[0]); i++)
         set_config(cfg[i].id, EZSP_ID_SET_CONFIGURATION_VALUE, cfg[i].v);
     if (z.ver < 12)
@@ -485,6 +488,7 @@ static void ncp_setup(void)
     add_endpoint(ZB_EP_GP, 0xA1E0, 0x0061, &gp, 1, &gp, 1); // green power proxy
     mt_put16(conc, 0x1049);                                 // Silicon Labs
     req_st(EZSP_ID_SET_MANUFACTURER_CODE, conc, 2, SREQ_TIMEOUT);
+    return ESP_OK;
 }
 
 // ---------------------------------------------------------------- ops
@@ -523,8 +527,7 @@ static esp_err_t ez_init(const zb_transport_cfg_t *t)
         ZB_LOGE(TAG, "adapter does not answer (reset/version)");
         return e;
     }
-    ncp_setup();
-    return ESP_OK;
+    return ncp_setup();
 }
 
 static esp_err_t read_key(uint8_t *key)
@@ -534,10 +537,11 @@ static esp_err_t read_key(uint8_t *key)
     esp_err_t e = z.ver < 13 ? req(EZSP_ID_GET_KEY, &k3, 1, &f) : req(EZSP_ID_EXPORT_KEY, ex, sizeof(ex), &f);
     if (e != ESP_OK)
         return e;
-    // v13 answers the key before the status, v14+ status (4) then key (as homed reads it)
-    const uint8_t *b = z.ver == 13 ? f.data + f.off : ezsp_body(&f, z.ver);
-    if (ezsp_status(&f) != 0 || (long)(f.data + f.len - b) < 16)
+    const uint8_t *b = ezsp_key(&f, z.ver);
+    if (!b) {
+        ZB_LOGW(TAG, "network key not readable");
         return ESP_FAIL;
+    }
     memcpy(key, b, 16);
     return ESP_OK;
 }
@@ -582,7 +586,7 @@ static esp_err_t form_net(const zb_network_cfg_t *n)
     if (req(EZSP_ID_NETWORK_STATUS, NULL, 0, &f) == ESP_OK && ezsp_status(&f) == 0x02) { // 0x02 = joined
         z.stack_status = 0; // leave, then wait for stackStatusHandler (homed: NETWORK_DOWN before forming)
         if (req_st(EZSP_ID_LEAVE_NETWORK, opts, z.ver < 14 ? 0 : 1, SREQ_TIMEOUT) == ESP_OK)
-            for (int i = 0; i < 100 && z.stack_status != STACK_DOWN; i++)
+            for (int i = 0; i < 100 && !ezsp_stack_down(z.ver, z.stack_status); i++)
                 zb_sleep(50);
         ZB_LOGI(TAG, "left old network: stack status 0x%02x", z.stack_status);
     }

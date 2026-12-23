@@ -38,7 +38,14 @@ static int u_read(uint8_t *buf, size_t len, uint32_t ms)
 {
     if (s_uart < 0)
         return -1;
-    int n = uart_read_bytes(s_uart, buf, len, pdMS_TO_TICKS(ms));
+    // uart_read_bytes() waits until all of len has arrived: every answer of the radio would come ms late. So wait for the
+    // first byte only, then take what is there (as recv() on the TCP line).
+    int n = len ? uart_read_bytes(s_uart, buf, 1, pdMS_TO_TICKS(ms)) : 0;
+    size_t more = 0;
+    if (n == 1 && len > 1 && uart_get_buffered_data_len(s_uart, &more) == ESP_OK && more) {
+        int m = uart_read_bytes(s_uart, buf + 1, more < len - 1 ? more : len - 1, 0);
+        n += m > 0 ? m : 0;
+    }
     if (n > 0)
         s_stats.rx_bytes += n;
     return n < 0 ? -1 : n;
