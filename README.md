@@ -59,7 +59,7 @@ Use the component as a git dependency in the `idf_component.yml` of your main co
 dependencies:
   xyzroe/xzg_zigbee_coordinator:
     git: https://github.com/xyzroe/xzg_zigbee_coordinator.git
-    version: v0.5.5   # tag, branch or commit
+    version: v0.5.6   # tag, branch or commit
 ```
 
 Enable it with `CONFIG_XZG_ZIGBEE=y` (the component compiles nothing otherwise), then start it.
@@ -159,7 +159,7 @@ RAM. JSON trees (device state and options, API answers, discovery) come from cJS
 `free_fn` must be `free` (or equivalent): printed strings are released with `free()`.
 
 **Memory footprint:** with PSRAM the internal heap stays nearly flat with the device count (40 devices / 30 models: 131-136 KB
-free on an ESP32 or ESP32-S3); without PSRAM about 6 KB internal per device, so up to about 6-10 devices. The component
+free on an ESP32 or ESP32-S3); without PSRAM about 1.5-2.5 KB internal per device, up to 24 devices (docs/memory.md). The component
 needs 142 KB of flash code and 12.5 KB of rodata (radio helpers only: 8 KB + 1.6 KB). Tables, what grows per device and
 per model: [docs/memory.md](docs/memory.md).
 

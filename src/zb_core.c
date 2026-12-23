@@ -220,6 +220,8 @@ cJSON *xzg_zigbee_status_json(void)
     cJSON_AddNumberToObject(j, "permitJoin", zb_core_permit_left());
     cJSON_AddNumberToObject(j, "devices", zb_dev_count());
     cJSON_AddNumberToObject(j, "maxDevices", c.cfg.max_devices);
+    if (zb_devdb_skipped()) // saved devices above the limit: not loaded, their records stay on the flash
+        cJSON_AddNumberToObject(j, "skipped", zb_devdb_skipped());
     cJSON_AddNumberToObject(j, "rxDrop", c.rx_drop);
     static const char *const fs[] = {"ok", "noCache", "full"};
     cJSON_AddStringToObject(j, "storage", fs[zb_fs_state()]);
@@ -270,6 +272,10 @@ static void on_annce(const zb_evt_t *e)
     bool is_new = !d;
     if (!d) {
         d = zb_devdb_add(e->ieee, e->nwk);
+        if (!d && zb_devdb_on_flash(e->ieee)) { // paired, but not loaded because of the limit: it stays in the network
+            ZB_LOGW(TAG, "%s ignored: saved, but above the device limit %u", s, c.cfg.max_devices);
+            return;
+        }
         if (!d) {
             ZB_LOGW(TAG, "device limit %u reached, %s told to leave", c.cfg.max_devices, s);
             c.a->leave(e->ieee, e->nwk, false);
@@ -315,7 +321,7 @@ static void on_aps(const zb_evt_t *e)
     if (!d) { // not in the DB (lost/erased file system): ask its IEEE address, then it is (re)added and interviewed
         static uint16_t last_nwk;
         static uint32_t last_ms;
-        if (e->nwk != last_nwk || zb_ms() - last_ms > 30000) {
+        if ((e->nwk != last_nwk && (!zb_devdb_skipped() || zb_ms() - last_ms > 5000)) || zb_ms() - last_ms > 30000) {
             last_nwk = e->nwk;
             last_ms = zb_ms();
             uint8_t b[4] = {e->nwk & 0xFF, e->nwk >> 8, 0, 0}; // nwk, single response, start 0

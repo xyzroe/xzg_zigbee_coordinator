@@ -71,7 +71,7 @@ typedef struct zb_device {
 ```
 - Interview states: `NEW, NODE_DESC, ACTIVE_EP, SIMPLE_DESC, BASIC, LIBRARY, BIND_REPORT, DONE, FAILED`.
 - Persist `/zb/dev/<ieee>.json`: `{"ieee","nwk","name","manuf","model","fw","mc","type","ps","joined","iv","lib":"<hash>","ep":[{"ep":1,"p":260,"d":256,"in":[0,6],"out":[25]}],"opt":{}}`. `state` is NOT persisted (except `persist:true` option per device). Network params in NVS key `zbNet` (channel, pan, extPan, key) written once after formation.
-- Coordinator limit: `zbCfg.maxDevices`; join beyond the limit -> `leave` + event `limitReached`.
+- Coordinator limit: `zbCfg.maxDevices`; join beyond the limit -> `leave` + event `limitReached`. At start at most `maxDevices` records are loaded; the other files stay untouched, are counted as `skipped` in the status, and such a device is not told to leave (its record is loaded when it announces itself and there is room, or at the next start).
 - RAM: ~0.6-1 KB per device in PSRAM; description cache shared.
 
 ## 3. Device library
@@ -106,6 +106,7 @@ All JSON, auth = same as other `/api` handlers. Errors: HTTP 4xx/5xx + `{"error"
 | Method + path | Request | Response |
 |---|---|---|
 | GET `/api/zigbee/status` | - | `{"mode":1,"state":"up"/"starting"/"down"/"error","adapter":"zstack","fw":"...","ieee":"00124b...","channel":11,"panId":"1a62","extPanId":"dddd...","permitJoin":0,"devices":12,"maxDevices":150,"lib":{"url":"...","state":"ok"/"off"/"error"/"noIndex","cached":34},"rxDrop":0,"uptime":3600}` (permitJoin = seconds left) |
+| | | `skipped` (since v0.5.6, only when not 0): saved devices that were not loaded because of `maxDevices` |
 | | | `storage` (since v0.5.1): `ok`, `noCache` (filesystem nearly full: descriptions are not cached, downloaded again after a restart), `full` (device records and groups are not saved; tried again every few minutes) |
 | | | `lib.state` (real value since v0.5.2): `error` = the last request got no answer or a server error, `noIndex` = the server answers, but `index.json` is missing or no library index. While `index.json` is not usable: `lib.fails` = attempts in a row, `lib.http` = last HTTP status (0 = no answer). Also in the MQTT status |
 | POST `/api/zigbee/permit_join` | `{"time":180,"ieee":null}` (0 = stop; ieee = via one router) | `{"ok":true,"permitJoin":180}` |

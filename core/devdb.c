@@ -13,7 +13,7 @@
 static const char *TAG = "zb_db";
 void zb_lib_release(const zb_desc_t *d) __attribute__((weak)); // optional
 static zb_device_t **s_dev;
-static uint16_t s_max, s_n;
+static uint16_t s_max, s_n, s_skipped; // s_skipped: records left on the flash at load (limit)
 #define ZB_DEVDB_CAP 400 // D10 upper bound of maxDevices
 static char s_dir[128];
 
@@ -67,10 +67,11 @@ void zb_devdb_init(const char *dir, uint16_t max_devices)
     s_max = max_devices ? max_devices : 150;
     s_dev = zb_calloc(ZB_DEVDB_CAP, sizeof(*s_dev)); // capacity for the largest maxDevices: the limit changes live
 
-    s_n = 0;
+    s_n = s_skipped = 0;
 }
 
 int zb_dev_count(void) { return s_n; }
+int zb_devdb_skipped(void) { return s_skipped; }
 zb_device_t *zb_dev_at(int i) { return (i >= 0 && i < s_n) ? s_dev[i] : NULL; }
 
 zb_device_t *zb_dev_find(uint64_t ieee)
@@ -89,6 +90,18 @@ zb_device_t *zb_dev_find_nwk(uint16_t nwk)
     return NULL;
 }
 
+static void path_for(uint64_t ieee, char *p, size_t n, const char *suffix);
+static zb_device_t *load_file(const char *path);
+static void dev_free(zb_device_t *d);
+
+bool zb_devdb_on_flash(uint64_t ieee)
+{
+    char p[160];
+    struct stat st;
+    path_for(ieee, p, sizeof(p), "");
+    return !stat(p, &st);
+}
+
 zb_device_t *zb_devdb_add(uint64_t ieee, uint16_t nwk)
 {
     zb_device_t *d = zb_dev_find(ieee);
@@ -96,6 +109,19 @@ zb_device_t *zb_devdb_add(uint64_t ieee, uint16_t nwk)
         return d;
     if (!s_dev || s_n >= s_max)
         return NULL;
+    if (s_skipped && zb_devdb_on_flash(ieee)) { // not loaded at start (limit), there is room now: its record, not a new one
+        char p[160];
+        path_for(ieee, p, sizeof(p), "");
+        d = load_file(p);
+        if (d && d->ieee == ieee) {
+            s_skipped--;
+            d->active = true;
+            s_dev[s_n++] = d;
+            return d;
+        }
+        if (d)
+            dev_free(d);
+    }
     d = zb_calloc(1, sizeof(*d));
     if (!d)
         return NULL;
@@ -542,6 +568,10 @@ int zb_devdb_load(void)
             continue;
         if (l > 40)
             continue;
+        if (s_n >= s_max) { // the limit protects the RAM: the record is not even parsed, its file is left as it is
+            s_skipped++;
+            continue;
+        }
         snprintf(f, sizeof(f), "%s/%.40s", s_dir, de->d_name);
         zb_device_t *d = load_file(f);
         if (!d) {
@@ -549,7 +579,7 @@ int zb_devdb_load(void)
             ZB_LOGW(TAG, "skip unreadable %s", de->d_name);
             continue;
         }
-        if (s_n >= ZB_DEVDB_CAP || zb_dev_find(d->ieee)) { // known devices stay even above a lowered limit
+        if (zb_dev_find(d->ieee)) {
             dev_free(d);
             continue;
         }
@@ -558,5 +588,7 @@ int zb_devdb_load(void)
     }
     closedir(dir);
     ZB_LOGI(TAG, "loaded %u devices (%d unreadable, %d finished, %d discarded)", s_n, bad, fin, disc);
+    if (s_skipped)
+        ZB_LOGW(TAG, "%u device records not loaded: device limit %u reached (the files stay)", s_skipped, s_max);
     return s_n;
 }

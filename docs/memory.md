@@ -17,7 +17,7 @@ Every number is tagged:
 |---|---|---|---|
 | Radio helpers only | `XZG_ZIGBEE_RADIO` | any, normal partition table | no tasks, no heap: 1.0 KB static data (**M**) |
 | Full coordinator, with PSRAM | `XZG_ZIGBEE` | ESP32 + PSRAM (4 MB mapped), ESP32-S3 (2 MB) | device records, descriptions and JSON trees in PSRAM; internal RAM stays nearly flat with the device count |
-| Full coordinator, no PSRAM | `XZG_ZIGBEE` | ESP32 4 MB (`sdkconfig.defaults.zb4mb`: one 3.1 MB app slot, the 1.56 MB OTA slots are too small) | everything in internal RAM: about 30 devices, every model |
+| Full coordinator, no PSRAM | `XZG_ZIGBEE` | ESP32 4 MB (`sdkconfig.defaults.zb4mb`: one 3.1 MB app slot, the 1.56 MB OTA slots are too small) | everything in internal RAM: 24 devices recommended, every model |
 
 One ESP32 image runs on boards with and without PSRAM (`SPIRAM_IGNORE_NOTFOUND=y`): every allocation prefers
 PSRAM and falls back to internal RAM.
@@ -100,6 +100,30 @@ With MQTT, Home Assistant **and** HOMEd discovery on (**M**, firmware `9b9563f`;
 - The low minimum with 3 and 5 FreePads up to v0.5.1 came from the HA discovery: after each connect it reserved 160 bytes per entity of every device (22.5 KB per
   FreePad) for topics to clear, and kept them until all configs of that device were sent. Fixed in v0.5.2.
 
+### Start with many saved devices, no PSRAM
+
+ESP32 4 MB (Olizig), MQTT off, synthetic routers that do not exist in the network, KB (**M**, firmware with partition `persist`, 2026-12-23).
+"Clones" = 3 models, their descriptions are in the cache and ready before the network is up; this was the bad case.
+
+| Saved devices | Component | Loaded | Free | min | Largest block | Web UI |
+|---|---|---|---|---|---|---|
+| 0 | v0.5.6 | 0 | 134 | 104 | 108 | ok |
+| 24, clones | v0.5.5 | 24 | 56-64, then none | 52-59 at the last answer | 54-64 | **no answer about 37 s after boot, then a restart** (in a loop) |
+| 24, clones | v0.5.6 | 24 | 108 | 83 | 84 | 151 of 151 requests ok, slowest 0.5 s |
+| 30, all different | v0.5.6, limit 24 | 24 (`skipped`: 6) | 97 | **63** | 88 | 277 of 277 requests ok, slowest 1.1 s |
+
+- Cause: with the network up, every mains device got all attribute reads, bindings and reportings at once, and each attribute read
+  was kept for the web UI as a cJSON object of about 350 bytes: 7-8 KB per device with 20-24 attributes (**C**), not only for a moment
+  but until the restart. Devices that really answer had the same cost. Since v0.5.6 an entry takes 32 bytes (**C**, plus the text of
+  string values), below 1 KB per device, and it is freed when the device leaves.
+- Since v0.5.6 a mains device is first probed (one read per On/Off endpoint, one device per 0.5 s, 3 rounds 30 s apart). Bindings,
+  reportings and attribute reads follow only after an answer, one mains device per second. Requests wait as a flag in the device record, there is no
+  queue that grows: each frame is sent and confirmed by the radio before the next one, the event queue has 32 places, the queue of the table reads 64.
+- Since v0.5.6 not more than `max_devices` records are loaded. The other files are not read, changed or deleted; `skipped` in
+  `/api/zigbee/status` counts them.
+- The limit of 24 devices for boards without PSRAM in the XZG firmware stays: 24 devices leave 63 KB at the lowest point.
+- Not measured: 24 real devices that all answer, and this case with MQTT discovery on.
+
 ### Device count with PSRAM
 
 40 synthetic devices, 30 models (**M**): v0.4.1 without PSRAM hooks 459 **bytes** free on the ESP32 and an abort on the S3; v0.4.2 131 KB and 136 KB free.
@@ -110,7 +134,7 @@ Not repeated with v0.5.0.
 | Board | Devices | Notes |
 |---|---|---|
 | With PSRAM | up to `XZG_ZIGBEE_MAX_DEVICES` (400) | internal RAM barely grows: 40 devices / 30 models leave 131-136 KB free, the same as idle. The limit is PSRAM (about 0.6 KB per model, **C**) and the radio stack, not internal RAM |
-| Without PSRAM | about 30 (12 before v0.5.0) | about 1.8 KB per device incl. its description (**M**, 12 to 31 devices; 7.5 KB with v0.4.3). With v0.5.1 and older plan fewer when MQTT discovery and several 20-button keypads are used |
+| Without PSRAM | 24 (12 before v0.5.0) | about 1.5 KB per device incl. its description (**M**, v0.5.6, 24 devices), below 1 KB more for a device that answers (**C**); up to v0.5.5 another 7-8 KB per mains device after the start. With v0.5.1 and older plan fewer when MQTT discovery and several 20-button keypads are used |
 
 The upper bound of 64 devices without PSRAM (`XZG_ZIGBEE_MAX_DEVICES`) is a cap, not a recommendation.
 
@@ -125,7 +149,8 @@ The upper bound of 64 devices without PSRAM (`XZG_ZIGBEE_MAX_DEVICES`) is a cap,
 | Interview state | 384 B in total | fixed | **C** |
 | Device record + endpoint / cluster lists | about 190 B + lists | per device | **C** |
 | Device `state` / `options` JSON tree | about 68 B per attribute key: 1.4-2.7 KB for 20-40 attributes | per device | **C** |
-| Diagnostic caches (bindings, reporting, attributes, neighbours), kept until reboot | 0.3-0.4 KB per entry | per device | **E** |
+| Attribute read status for the web UI | 32 B per attribute + text values, 20-24 attributes per mains device (up to v0.5.5: 350 B each) | per device | **C** |
+| Diagnostic caches on request (bindings, reporting, neighbours), kept until reboot or until the device leaves | 0.3-0.4 KB per entry | per device | **E** |
 | Library description, binary form (v0.4.3: 2.6 / 8.4 / 110 KB as a parse tree) | median 0.5 KB, p90 1.1 KB, max 4.9 KB | per **model** | **M** (library files) |
 | HA discovery | component + object id, about 20-30 B per config (up to v0.5.1 also 160 B per config after a connect) | per entity | **C** |
 | cJSON parse of a description (transient): only a library without `b1/` and external HOMEd files; checked against the free memory first | median 4.5 KB, p90 11.8 KB, max 151 KB | interview | **C** |

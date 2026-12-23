@@ -24,7 +24,7 @@ static struct {
     cJSON *nb;       // {"<nwk hex>": [neighbor...]} (map, keyed by the table owner)
     cJSON *binds;    // {"<ieee>": [bind...]}
     cJSON *rep;      // {"<ieee>": [report cfg...]}
-    cJSON *attrs;    // {"<ieee>": [attribute read status...]} (zb_attrs.h)
+    struct at_dev { struct at_dev *next; uint64_t ieee; zb_attrs_t l; } *attrs; // attribute read status (zb_attrs.h)
     cJSON *ts;       // {"map": unix, "<ieee>.binds": unix, ...}
     uint32_t map_ts;
     uint8_t rep_tsn;
@@ -37,7 +37,6 @@ static void ensure(void)
         D.binds = cJSON_CreateObject();
         D.rep = cJSON_CreateObject();
         D.ts = cJSON_CreateObject();
-        D.attrs = cJSON_CreateObject();
     }
 }
 
@@ -255,19 +254,43 @@ static void read_reporting(zb_device_t *d)
 
 // ---------------------------------------------------------------- attribute read status (homed: read after interview)
 #define ATTR_TIMEOUT_MS 10000
-static cJSON *attrs_arr(zb_device_t *d)
+static zb_attrs_t *attrs_of(uint64_t ieee, bool add) // NULL = none / no memory
 {
-    char key[17];
+    struct at_dev *x = D.attrs;
+    while (x && x->ieee != ieee)
+        x = x->next;
+    if (!x && add && (x = zb_calloc(1, sizeof(*x)))) {
+        x->ieee = ieee;
+        x->next = D.attrs;
+        D.attrs = x;
+    }
+    return x ? &x->l : NULL;
+}
+
+void zb_diag_forget(const zb_device_t *d)
+{
+    for (struct at_dev **p = &D.attrs, *x; (x = *p); p = &x->next)
+        if (x->ieee == d->ieee) {
+            *p = x->next;
+            zb_attrs_free(&x->l);
+            zb_free(x);
+            break;
+        }
+    char key[17], tk[32];
     zb_ieee_str(d->ieee, key);
-    cJSON *arr = cJSON_GetObjectItem(D.attrs, key);
-    return arr ? arr : cJSON_AddArrayToObject(D.attrs, key);
+    cJSON_DeleteItemFromObject(D.binds, key);
+    cJSON_DeleteItemFromObject(D.rep, key);
+    snprintf(tk, sizeof(tk), "%s.binds", key);
+    cJSON_DeleteItemFromObject(D.ts, tk);
+    snprintf(tk, sizeof(tk), "%s.reporting", key);
+    cJSON_DeleteItemFromObject(D.ts, tk);
 }
 
 // Read the known attributes (zb_attrs_known + description reportings) of the in-clusters; ep/cluster 0 = all.
 void zb_diag_read_attrs(zb_device_t *d, uint8_t only_ep, uint16_t only_cl)
 {
     ensure();
-    cJSON *arr = attrs_arr(d);
+    zb_attrs_t *at = attrs_of(d->ieee, true);
     const zb_desc_t *ds = (const zb_desc_t *)d->desc;
     for (int k = 0; k < d->n_ep; k++) {
         if (d->ep[k].profile != 0x0104 || (only_ep && d->ep[k].ep != only_ep))
@@ -289,8 +312,8 @@ void zb_diag_read_attrs(zb_device_t *d, uint8_t only_ep, uint16_t only_cl)
                 int m = n - i < 8 ? n - i : 8;
                 uint8_t z[24];
                 size_t len = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, ids + i, m);
-                for (int q = 0; q < m; q++)
-                    zb_attrs_pending(arr, d->ep[k].ep, c, ids[i + q], zb_ms());
+                for (int q = 0; at && q < m; q++)
+                    zb_attrs_pending(at, d->ep[k].ep, c, ids[i + q], zb_ms());
                 esp_err_t e = zb_core_send_zcl(d, d->ep[k].ep, c, z, len);
                 ZB_LOGI(TAG, "%s read attrs ep %u %04x (%d): %s", d->name, d->ep[k].ep, c, m, esp_err_to_name(e));
             }
@@ -306,7 +329,9 @@ bool zb_diag_on_zcl(zb_device_t *d, const zb_evt_t *e)
     ensure();
     if (h.cmd == ZCL_CMD_READ_ATTR_RSP || h.cmd == ZCL_CMD_REPORT_ATTR) {
         // values are also handled by the property handlers: never consume
-        zb_attrs_apply(attrs_arr(d), e->src_ep, e->cluster, h.cmd, e->data + h.hdr_len, e->len - h.hdr_len, zb_unix());
+        zb_attrs_t *at = attrs_of(d->ieee, true);
+        if (at)
+            zb_attrs_apply(at, e->src_ep, e->cluster, h.cmd, e->data + h.hdr_len, e->len - h.hdr_len, zb_unix());
         return false;
     }
     if (h.cmd != 0x09)
@@ -439,10 +464,10 @@ cJSON *zb_diag_device_json(uint64_t ieee)
     cJSON *j = cJSON_CreateObject();
     cJSON_AddItemToObject(j, "binds", dup_or(D.binds, key, true));
     cJSON_AddItemToObject(j, "reporting", dup_or(D.rep, key, true));
-    cJSON *aa = D.attrs ? cJSON_GetObjectItem(D.attrs, key) : NULL;
+    zb_attrs_t *aa = attrs_of(ieee, false);
     if (aa)
         zb_attrs_expire(aa, zb_ms(), ATTR_TIMEOUT_MS);
-    cJSON_AddItemToObject(j, "attrs", dup_or(D.attrs, key, true));
+    cJSON_AddItemToObject(j, "attrs", zb_attrs_json(aa));
     char nk[5];
     snprintf(nk, sizeof(nk), "%04x", d ? d->nwk : 0xFFFF);
     cJSON_AddItemToObject(j, "neighbors", dup_or(D.nb, nk, true));

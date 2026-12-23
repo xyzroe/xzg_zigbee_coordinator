@@ -218,7 +218,7 @@ static void poll_ep(zb_device_t *d, uint8_t ep) // ep 0 = every endpoint (homed 
 static void poll_tick(uint32_t now, zb_device_t *d)
 {
     const zb_desc_t *ds = (const zb_desc_t *)d->desc;
-    if (!ds || !ds->n_poll || !d->bound || !d->active || d->offline)
+    if (!ds || !ds->n_poll || !d->bound || d->bind_due || !d->active || d->offline)
         return;
     for (int k = 0; k < d->n_ep; k++) {
         uint32_t iv = zb_poll_interval_ms(d->options, ds, d->ep[k].ep);
@@ -341,6 +341,76 @@ static void bind_report(zb_device_t *d)
     }
     interview_quirks(d, in.ieee);
     poll_ep(d, 0);
+}
+
+// Start with many devices: everything for all of them at once (reads, bindings, reportings; 20-40 frames each) flooded the
+// radio, and the devices may not even exist any more. So a mains device first gets a probe (a read of its state), one device
+// per PROBE_GAP_MS; only an answer (zb_hook_aps_rx) brings the configuration, one mains device per BIND_GAP_MS. The only
+// "queue" is a flag in the device record. A silent device is probed PROBE_ROUNDS times, later its first message does it.
+#ifndef PROBE_GAP_MS // host test: shorter
+#define PROBE_GAP_MS 500u
+#define PROBE_ROUND_MS 30000u // from the end of a round to the next one
+#define PROBE_ROUNDS 3
+#define BIND_GAP_MS 1000u
+#endif
+static struct { int next, rounds; uint32_t due, bind_last; } s_boot;
+
+static void probe_start(void) // network (re)started
+{
+    s_boot.next = 0;
+    s_boot.rounds = PROBE_ROUNDS;
+    s_boot.due = zb_ms();
+}
+
+static void probe(zb_device_t *d) // On/Off of every endpoint, so that the state is complete after a reboot; else Basic
+{
+    const uint16_t id = 0x0000;
+    int sent = 0;
+    for (int pass = 0; pass < 2 && !sent; pass++)
+        for (int k = 0; k < d->n_ep; k++)
+            for (int j = 0; j < d->ep[k].n_in; j++)
+                if (d->ep[k].in[j] == (pass ? 0x0000 : 0x0006) && (!pass || !sent)) {
+                    uint8_t z[8];
+                    size_t n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, &id, 1);
+                    zb_core_send_zcl(d, d->ep[k].ep, d->ep[k].in[j], z, n);
+                    sent++;
+                }
+}
+
+// A sleepy device listens only now, right after its message: at once. Mains devices wait for their turn.
+static void bind_request(zb_device_t *d)
+{
+    d->bound = true;
+    d->bind_due = d->rx_on_idle;
+    if (!d->bind_due)
+        bind_report(d);
+}
+
+static void boot_tick(uint32_t now) // every tick, core task
+{
+    if (now - s_boot.bind_last >= BIND_GAP_MS)
+        for (int i = 0; i < zb_dev_count(); i++) {
+            zb_device_t *d = zb_dev_at(i);
+            if (!d->bind_due || d->removed)
+                continue;
+            d->bind_due = false;
+            s_boot.bind_last = now;
+            bind_report(d);
+            break;
+        }
+    if (!s_boot.rounds || (int32_t)(now - s_boot.due) < 0)
+        return;
+    while (s_boot.next < zb_dev_count()) {
+        zb_device_t *d = zb_dev_at(s_boot.next++);
+        if (d->bound || d->removed || d->interview != ZB_IV_DONE || !d->rx_on_idle)
+            continue;
+        probe(d);
+        s_boot.due = now + PROBE_GAP_MS;
+        return;
+    }
+    s_boot.next = 0;
+    s_boot.rounds--;
+    s_boot.due = now + PROBE_ROUND_MS;
 }
 
 // ---------------------------------------------------------------- generic mode: scaling from the device
@@ -476,8 +546,7 @@ void zb_hook_aps_rx(zb_device_t *d, const zb_evt_t *e)
     if (e->profile != 0x0104 && e->profile != 0xC05E)
         return;
     if (!d->bound && (d->lib_state == ZB_LIB_OK || d->lib_state == ZB_LIB_GENERIC || d->lib_state == ZB_LIB_MISSING || d->lib_state == ZB_LIB_NOMEM) && d->interview == ZB_IV_DONE) {
-        d->bound = true; // first message after boot/library: (re)apply bindings + reporting
-        bind_report(d);
+        bind_request(d); // first message after boot/library: (re)apply bindings + reporting
     }
     const char *buf[ZB_LIB_MAX_REF + 1];
     const char *const *props = names_for(d, e->src_ep, false, buf, ZB_LIB_MAX_REF + 1);
@@ -539,6 +608,7 @@ void zb_hook_device_event(const zb_device_t *cd, const char *event)
         sse("zb_device", j);
     }
     if (!strcmp(event, "left")) {
+        zb_diag_forget(d);
         zb_mqtt_publish_event(event, d->ieee, NULL);
         zb_mqtt_remove(d->ieee); // also clears the HA discovery configs
         return;
@@ -556,15 +626,14 @@ void zb_hook_device_event(const zb_device_t *cd, const char *event)
     if (!strcmp(event, "interviewFinished"))
         keep_hashes();
     if (!strcmp(event, "interviewFinished"))
-        d->bound = false; // (re)interview: bindings/reporting again once the library answered
+        d->bound = d->bind_due = false; // (re)interview: bindings/reporting again once the library answered
     if (!strcmp(event, "interviewFinished") && !zb_ps_battery(d->power_source))
         zb_group_restore(d->ieee); // homed configureDevice: groups of a mains device, 10 s later
     if (!strcmp(event, "library")) {
         if (d->lib_state == ZB_LIB_MISSING)
             zb_mqtt_publish_event("libraryMissing", d->ieee, NULL);
         if (d->lib_state != ZB_LIB_PENDING && d->interview == ZB_IV_DONE && d->active && !d->bound) {
-            d->bound = true; // network is up: the device is active only after we heard it
-            bind_report(d);
+            bind_request(d); // network is up: the device is active only after we heard it
         }
         ZB_LOGI(TAG, "%s: library %s", d->name, d->lib_state == ZB_LIB_OK ? "ok" : d->lib_state == ZB_LIB_MISSING ? "missing" : "generic");
     }
@@ -585,24 +654,7 @@ void zb_hook_status(void)
     cJSON_Delete(st);
     if (!up)
         return;
-    // network (re)started: mains devices get bindings/reporting again and a poll of their state 
-    for (int i = 0; i < zb_dev_count(); i++) {
-        zb_device_t *d = zb_dev_at(i);
-        if (d->bound || d->interview != ZB_IV_DONE || !d->rx_on_idle)
-            continue;
-        if (d->lib_state != ZB_LIB_PENDING && d->lib_state != ZB_LIB_NONE) {
-            d->bound = true;
-            bind_report(d);
-        }
-        for (int k = 0; k < d->n_ep; k++) // poll On/Off so that state is complete after a reboot
-            for (int j = 0; j < d->ep[k].n_in; j++)
-                if (d->ep[k].in[j] == 0x0006) {
-                    static const uint16_t ids[] = {0x0000};
-                    uint8_t z[8];
-                    size_t n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, ids, 1);
-                    zb_core_send_zcl(d, d->ep[k].ep, 0x0006, z, n);
-                }
-    }
+    probe_start();
 }
 
 void zb_glue_set(zb_device_t *d, uint8_t ep, const char *json)
@@ -703,6 +755,7 @@ static void lib_watch(void) // every tick, core task
 void zb_glue_tick(void) // 100 ms, core task
 {
     lib_watch();
+    boot_tick(zb_ms());
     zb_mqtt_tick();
     zb_diag_tick();
     if (zb_disc_tick)
