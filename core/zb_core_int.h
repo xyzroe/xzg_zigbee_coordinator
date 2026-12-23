@@ -9,6 +9,8 @@
 void zb_devdb_init(const char *dir, uint16_t max_devices);
 int zb_devdb_load(void);
 zb_device_t *zb_devdb_add(uint64_t ieee, uint16_t nwk); // NULL = limit reached
+int zb_devdb_skipped(void);                             // records left on the flash at load: more than max_devices
+bool zb_devdb_on_flash(uint64_t ieee);                  // a record file exists (loaded or not)
 void zb_devdb_remove(zb_device_t *d);                   // frees + deletes file
 esp_err_t zb_devdb_save(const zb_device_t *d);
 bool zb_devdb_from_json(zb_device_t *d, const cJSON *j);

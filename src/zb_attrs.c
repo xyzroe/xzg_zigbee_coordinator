@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include "zb_attrs.h"
 #include "zb_zclf.h"
+#include "../core/zb_port.h"
 
 typedef struct { uint16_t c; uint8_t n; uint16_t a[12]; } known_t;
 static const known_t KNOWN[] = {
@@ -40,99 +41,143 @@ int zb_attrs_known(uint16_t cluster, uint16_t *out, int max)
     return 0;
 }
 
-static int num(const cJSON *o, const char *k)
+enum { ST_NOT_READ, ST_PENDING, ST_OK, ST_UNSUPPORTED, ST_ERROR, ST_TIMEOUT };
+static const char *const ST[] = {"notRead", "pending", "ok", "unsupported", "error", "timeout"};
+enum { V_NONE, V_NUM, V_STR };
+
+static void drop_value(zb_attr_ent_t *e)
 {
-    const cJSON *x = cJSON_GetObjectItem(o, k);
-    return cJSON_IsNumber(x) ? x->valueint : -1;
+    if (e->vk == V_STR)
+        zb_free(e->v.str);
+    e->vk = V_NONE;
 }
 
-static void set_num(cJSON *o, const char *k, double v)
+void zb_attrs_free(zb_attrs_t *l)
 {
-    cJSON_DeleteItemFromObject(o, k);
-    cJSON_AddNumberToObject(o, k, v);
+    for (int i = 0; i < l->n; i++)
+        drop_value(&l->e[i]);
+    zb_free(l->e);
+    memset(l, 0, sizeof(*l));
 }
 
-static void set_str(cJSON *o, const char *k, const char *v)
+zb_attr_ent_t *zb_attrs_entry(zb_attrs_t *l, uint8_t ep, uint16_t cluster, uint16_t attr)
 {
-    cJSON_DeleteItemFromObject(o, k);
-    cJSON_AddStringToObject(o, k, v);
+    for (int i = 0; i < l->n; i++)
+        if (l->e[i].ep == ep && l->e[i].cluster == cluster && l->e[i].attr == attr)
+            return &l->e[i];
+    if (l->n >= ZB_ATTRS_MAX)
+        return NULL;
+    if (l->n == l->cap) {
+        zb_attr_ent_t *n = zb_malloc((l->cap + 8u) * sizeof(*n));
+        if (!n)
+            return NULL;
+        if (l->n)
+            memcpy(n, l->e, l->n * sizeof(*n));
+        zb_free(l->e);
+        l->e = n;
+        l->cap += 8;
+    }
+    zb_attr_ent_t *e = &l->e[l->n++];
+    memset(e, 0, sizeof(*e));
+    e->ep = ep;
+    e->cluster = cluster;
+    e->attr = attr;
+    return e;
 }
 
-cJSON *zb_attrs_entry(cJSON *arr, uint8_t ep, uint16_t cluster, uint16_t attr)
+void zb_attrs_pending(zb_attrs_t *l, uint8_t ep, uint16_t cluster, uint16_t attr, uint32_t now_ms)
 {
-    cJSON *it;
-    cJSON_ArrayForEach(it, arr)
-    if (num(it, "ep") == ep && num(it, "cluster") == cluster && num(it, "attr") == attr)
-        return it;
-    it = cJSON_CreateObject();
-    cJSON_AddNumberToObject(it, "ep", ep);
-    cJSON_AddNumberToObject(it, "cluster", cluster);
-    cJSON_AddNumberToObject(it, "attr", attr);
-    cJSON_AddStringToObject(it, "st", "notRead");
-    cJSON_AddItemToArray(arr, it);
-    return it;
+    zb_attr_ent_t *e = zb_attrs_entry(l, ep, cluster, attr);
+    if (!e)
+        return;
+    e->st = ST_PENDING;
+    e->sent = now_ms;
 }
 
-void zb_attrs_pending(cJSON *arr, uint8_t ep, uint16_t cluster, uint16_t attr, uint32_t now_ms)
-{
-    cJSON *e = zb_attrs_entry(arr, ep, cluster, attr);
-    set_str(e, "st", "pending");
-    set_num(e, "sent", now_ms);
-}
-
-typedef struct { cJSON *arr; uint8_t ep; uint16_t c; double ts; } ctx_t;
+typedef struct { zb_attrs_t *l; uint8_t ep; uint16_t c; uint32_t ts; } ctx_t;
 
 static void on_attr(const zcl_attr_t *a, void *arg)
 {
     ctx_t *x = arg;
-    cJSON *e = zb_attrs_entry(x->arr, x->ep, x->c, a->id);
-    cJSON_DeleteItemFromObject(e, "sent");
-    cJSON_DeleteItemFromObject(e, "value");
-    set_num(e, "ts", x->ts);
+    zb_attr_ent_t *e = zb_attrs_entry(x->l, x->ep, x->c, a->id);
+    if (!e)
+        return;
+    e->ts = x->ts;
     if (a->status) {
-        set_str(e, "st", a->status == 0x86 ? "unsupported" : "error");
-        set_num(e, "status", a->status);
+        drop_value(e);
+        e->st = a->status == 0x86 ? ST_UNSUPPORTED : ST_ERROR;
+        e->status = a->status;
         return;
     }
-    cJSON_DeleteItemFromObject(e, "status");
-    set_str(e, "st", "ok");
-    set_num(e, "type", a->type);
+    e->st = ST_OK;
+    e->status = 0;
+    e->type = a->type;
     int64_t iv;
     double dv;
     char s[64];
-    if ((a->type == 0x41 || a->type == 0x42) && zcl_attr_str(a, s, sizeof(s)) < sizeof(s))
-        cJSON_AddStringToObject(e, "value", s);
-    else if (zcl_attr_int(a, &iv))
-        cJSON_AddNumberToObject(e, "value", (double)iv);
-    else if (zcl_attr_float(a, &dv))
-        cJSON_AddNumberToObject(e, "value", dv);
-    else {
+    bool text = (a->type == 0x41 || a->type == 0x42) && zcl_attr_str(a, s, sizeof(s)) < sizeof(s);
+    if (!text && (zcl_attr_int(a, &iv) ? (dv = (double)iv, true) : zcl_attr_float(a, &dv))) {
+        drop_value(e);
+        e->vk = V_NUM;
+        e->v.num = dv;
+        return;
+    }
+    if (!text) {
         size_t o = 0;
         for (uint16_t i = 0; i < a->len && o + 3 < sizeof(s); i++)
             o += snprintf(s + o, sizeof(s) - o, "%02x", a->val[i]);
         s[o] = 0;
-        cJSON_AddStringToObject(e, "value", s);
+    }
+    if (e->vk == V_STR && !strcmp(e->v.str, s))
+        return;
+    drop_value(e);
+    if ((e->v.str = zb_malloc(strlen(s) + 1))) {
+        strcpy(e->v.str, s);
+        e->vk = V_STR;
     }
 }
 
-int zb_attrs_apply(cJSON *arr, uint8_t ep, uint16_t cluster, uint8_t kind, const uint8_t *p, size_t n, double ts)
+int zb_attrs_apply(zb_attrs_t *l, uint8_t ep, uint16_t cluster, uint8_t kind, const uint8_t *p, size_t n, uint32_t ts)
 {
-    ctx_t x = {arr, ep, cluster, ts};
+    ctx_t x = {l, ep, cluster, ts};
     return zcl_parse_attrs(kind, p, n, on_attr, &x);
 }
 
-int zb_attrs_expire(cJSON *arr, uint32_t now_ms, uint32_t timeout_ms)
+int zb_attrs_expire(zb_attrs_t *l, uint32_t now_ms, uint32_t timeout_ms)
 {
     int n = 0;
-    cJSON *it;
-    cJSON_ArrayForEach(it, arr)
-    {
-        const cJSON *st = cJSON_GetObjectItem(it, "st"), *sent = cJSON_GetObjectItem(it, "sent");
-        if (cJSON_IsString(st) && !strcmp(st->valuestring, "pending") && cJSON_IsNumber(sent) &&
-            (int32_t)(now_ms - (uint32_t)sent->valuedouble) >= (int32_t)timeout_ms) {
-            set_str(it, "st", "timeout");
+    for (int i = 0; i < l->n; i++)
+        if (l->e[i].st == ST_PENDING && (int32_t)(now_ms - l->e[i].sent) >= (int32_t)timeout_ms) {
+            l->e[i].st = ST_TIMEOUT;
             n++;
         }
-    }
     return n;
+}
+
+cJSON *zb_attrs_json(const zb_attrs_t *l)
+{
+    cJSON *a = cJSON_CreateArray();
+    for (int i = 0; l && i < l->n; i++) {
+        const zb_attr_ent_t *e = &l->e[i];
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "ep", e->ep);
+        cJSON_AddNumberToObject(o, "cluster", e->cluster);
+        cJSON_AddNumberToObject(o, "attr", e->attr);
+        cJSON_AddStringToObject(o, "st", ST[e->st]);
+        if (e->st == ST_PENDING || e->st == ST_TIMEOUT)
+            cJSON_AddNumberToObject(o, "sent", e->sent);
+        if (e->ts)
+            cJSON_AddNumberToObject(o, "ts", e->ts);
+        if (e->status)
+            cJSON_AddNumberToObject(o, "status", e->status);
+        if (e->vk) {
+            cJSON_AddNumberToObject(o, "type", e->type);
+            if (e->vk == V_STR)
+                cJSON_AddStringToObject(o, "value", e->v.str);
+            else
+                cJSON_AddNumberToObject(o, "value", e->v.num);
+        }
+        cJSON_AddItemToArray(a, o);
+    }
+    return a;
 }

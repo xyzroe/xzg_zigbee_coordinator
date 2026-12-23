@@ -5,6 +5,14 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-23
+
+- Fix: a board without PSRAM ran out of memory and restarted, again and again, with about 24 saved devices. The read status of each attribute was kept as a cJSON object (7-8 KB per mains device); it now takes 32 bytes per attribute and is freed when the device leaves. The JSON of `/api/zigbee/diag` is the same, except that a failed read no longer repeats the type of an earlier value.
+- Fix: at start all saved devices were loaded even above `max_devices`. Now at most `max_devices` records are loaded. The other files stay as they are, `skipped` in `/api/zigbee/status` counts them and the log warns. Such a device is not removed from the network; its record is loaded when it announces itself and there is room.
+- Start with many devices: a mains device is configured (attribute reads, bindings, reportings) only after it answered a probe, one device per second. Before, all requests for all devices, reachable or not, were sent at once.
+- Host test `test_boot`: the limit at start, a device above the limit, the pace of the requests.
+- docs/memory.md: start with 24 and 30 saved devices, measured without PSRAM.
+
 ## [0.5.5] - 2026-12-23
 
 - Fix: `mkdirs` buffer (112) was smaller than the base path buffer (128): the firmware build with `-Werror=format-truncation` failed in 0.5.4.

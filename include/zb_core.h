@@ -64,4 +64,5 @@ int zb_glue_group_set(uint16_t id, const cJSON *values) __attribute__((weak));
 cJSON *zb_diag_device_json(uint64_t ieee); // {"binds":[..],"reporting":[..],"neighbors":[..],"ts":{..}}
 cJSON *zb_diag_map_json(void);             // {"ts","busy","nodes":[..],"links":[..]}
 void zb_diag_tick(void);
+void zb_diag_forget(const zb_device_t *d); // the device left: its cached tables
 bool zb_diag_on_zcl(zb_device_t *d, const zb_evt_t *e); // true = consumed (read reporting config rsp)                                        // network/permit status changed

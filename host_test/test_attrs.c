@@ -4,10 +4,22 @@
 #include "zb_attrs.h"
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
-static const char *st(cJSON *a, int ep, int c, int at) { return cJSON_GetObjectItem(zb_attrs_entry(a, ep, c, at), "st")->valuestring; }
+static cJSON *s_j;
+static cJSON *item(zb_attrs_t *a, int ep, int c, int at, const char *k) // field of the entry as the web UI gets it
+{
+    zb_attrs_entry(a, ep, c, at);
+    cJSON_Delete(s_j);
+    s_j = zb_attrs_json(a);
+    cJSON *it;
+    cJSON_ArrayForEach(it, s_j)
+    if (cJSON_GetObjectItem(it, "ep")->valueint == ep && cJSON_GetObjectItem(it, "cluster")->valueint == c && cJSON_GetObjectItem(it, "attr")->valueint == at)
+        return cJSON_GetObjectItem(it, k);
+    return NULL;
+}
+static const char *st(zb_attrs_t *a, int ep, int c, int at) { return item(a, ep, c, at, "st")->valuestring; }
 int main(void)
 {
-    cJSON *a = cJSON_CreateArray();
+    zb_attrs_t list = {0}, *a = &list;
     uint16_t k[16];
     CHECK(zb_attrs_known(0x0B04, k, 16) == 9 && k[0] == 0x0505);
     CHECK(zb_attrs_known(0x1234, k, 16) == 0);
@@ -19,9 +31,9 @@ int main(void)
     const uint8_t rsp[] = {0x05, 0x05, 0x00, 0x21, 0xE6, 0x00, 0x00, 0x06, 0x86, 0x01, 0x06, 0x87};
     CHECK(zb_attrs_apply(a, 1, 0x0B04, 0x01, rsp, sizeof(rsp), 5) == 3);
     CHECK(!strcmp(st(a, 1, 0x0B04, 0x0505), "ok"));
-    CHECK(cJSON_GetObjectItem(zb_attrs_entry(a, 1, 0x0B04, 0x0505), "value")->valueint == 230);
+    CHECK(item(a, 1, 0x0B04, 0x0505, "value")->valueint == 230);
     CHECK(!strcmp(st(a, 1, 0x0B04, 0x0600), "unsupported"));
-    CHECK(cJSON_GetObjectItem(zb_attrs_entry(a, 1, 0x0B04, 0x0600), "status")->valueint == 0x86);
+    CHECK(item(a, 1, 0x0B04, 0x0600, "status")->valueint == 0x86);
     CHECK(!strcmp(st(a, 1, 0x0B04, 0x0601), "error"));
     CHECK(zb_attrs_expire(a, 3000, 5000) == 0);
     CHECK(zb_attrs_expire(a, 7000, 5000) == 1 && !strcmp(st(a, 1, 0x0B04, 0x0602), "timeout"));
@@ -29,15 +41,21 @@ int main(void)
     // string value from Basic
     const uint8_t b[] = {0x05, 0x00, 0x00, 0x42, 0x03, 'S', '6', '0'};
     CHECK(zb_attrs_apply(a, 1, 0x0000, 0x01, b, sizeof(b), 6) == 1);
-    CHECK(!strcmp(cJSON_GetObjectItem(zb_attrs_entry(a, 1, 0, 5), "value")->valuestring, "S60"));
+    CHECK(!strcmp(item(a, 1, 0, 5, "value")->valuestring, "S60"));
     // truncated frame -> error, no crash
     const uint8_t bad[] = {0x05, 0x05, 0x00, 0x21, 0xE6};
     CHECK(zb_attrs_apply(a, 1, 0x0B04, 0x01, bad, sizeof(bad), 7) < 0);
     // report (0x0A) updates value too
     const uint8_t rep[] = {0x05, 0x05, 0x21, 0xE7, 0x00};
     CHECK(zb_attrs_apply(a, 1, 0x0B04, 0x0A, rep, sizeof(rep), 8) == 1);
-    CHECK(cJSON_GetObjectItem(zb_attrs_entry(a, 1, 0x0B04, 0x0505), "value")->valueint == 231);
-    cJSON_Delete(a);
+    CHECK(item(a, 1, 0x0B04, 0x0505, "value")->valueint == 231);
+    // many entries: the list grows, is limited, and is empty after the free
+    for (int i = 0; i < 300; i++)
+        zb_attrs_pending(a, 2, 0x0006, i, 1000);
+    CHECK(a->n == ZB_ATTRS_MAX && !zb_attrs_entry(a, 3, 6, 0) && !strcmp(st(a, 1, 0x0000, 5), "ok"));
+    zb_attrs_free(a);
+    CHECK(!a->n && !a->e);
+    cJSON_Delete(s_j);
     printf("test_attrs: %s\n", fails ? "FAILED" : "OK");
     return fails != 0;
 }
