@@ -5,6 +5,10 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+- Fix: a device record or `groups.json` could be lost by a power cut or reset in the middle of its save. The file was deleted before the new one was renamed over it, and the loader skipped the temporary file that was left. A record is now written to `<file>.tmp`, flushed (`fsync`) and renamed over the old file in one LittleFS commit: after a power cut it is the old or the new record, never none. A temporary file left by a cut save is finished at load when it is a complete record, discarded when it is cut off (the old record stays). A record first saved just before the cut is only there when its temporary file was complete.
+- The base directory of the Zigbee data can be set in Kconfig (`XZG_ZIGBEE_FS_ROOT`, default `/zigbee`); `fs_root` of `xzg_zigbee_config_t` still overrides it at run time. Point it at a filesystem that is not rewritten by app and web FS updates, e.g. a `persist` mount. The component never formats the filesystem.
+- Host test `test_atomic`: a save cut at every step (empty, cut off and complete temporary file), for device records and for groups.
+
 ## [0.5.3] - 2026-12-22
 
 - Fix: a `set` of a device (web API and MQTT, so also Home Assistant and HOMEd) was accepted and then dropped, nothing was sent. Only groups got their commands. In all releases since 0.1.0.

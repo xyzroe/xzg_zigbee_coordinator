@@ -80,7 +80,9 @@ xzg_zigbee_config_t cfg = {
     .channel = 11,
     .lib_url = NULL,            // device library base URL; NULL = generic devices only
     .max_devices = 64,
-    .fs_root = "/zigbee",       // a mounted filesystem for the device DB and library cache
+    .fs_root = "/zigbee",       // mounted filesystem for the device DB and library cache (NULL = Kconfig XZG_ZIGBEE_FS_ROOT)
+                                 // Device records and groups.json are saved there atomically (fsync + rename), so a power cut
+                                 // leaves the old or the new record. Use a partition that is not rewritten by updates.
     .fs_free = my_fs_free,      // optional: its free bytes (esp_littlefs_info() ...), so that it is never filled up
 };
 ESP_ERROR_CHECK(xzg_zigbee_start(&cfg));

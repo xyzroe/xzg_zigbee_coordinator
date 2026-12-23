@@ -36,8 +36,12 @@ bool zb_heap_room(size_t n);
 // Small persistent key/value blobs (NVS on ESP, files on host)
 bool zb_kv_get(const char *key, void *buf, size_t len);
 bool zb_kv_set(const char *key, const void *buf, size_t len);
-const char *zb_fs_root(void);       // directory of the device DB / library cache (xzg_zigbee_config_t.fs_root)
-void zb_port_set_root(const char *r);
+// Base directory of the Zigbee data (device records dev/, groups.json, library cache lib/, external/). Default from
+// Kconfig XZG_ZIGBEE_FS_ROOT (ZB_FS_ROOT_DEFAULT); the firmware can point it at another filesystem at run time,
+// e.g. a 'persist' mount: xzg_zigbee_config_t.fs_root -> zb_port_set_root(). Never longer than 63 characters.
+#define ZB_FS_ROOT_DEFAULT "/zigbee"
+const char *zb_fs_root(void);
+void zb_port_set_root(const char *r); // NULL or "" = the default; the string is copied
 // Free space of the filesystem (xzg_zigbee_config_t.fs_free): a filesystem without free blocks is not only a failed write,
 // LittleFS also needs blocks for its metadata. The cache stops earlier, so that device records can still be saved.
 #define ZB_FS_RESERVE_DB (16 * 1024)

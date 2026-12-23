@@ -13,6 +13,11 @@ void zb_devdb_remove(zb_device_t *d);                   // frees + deletes file
 esp_err_t zb_devdb_save(const zb_device_t *d);
 bool zb_devdb_from_json(zb_device_t *d, const cJSON *j);
 cJSON *zb_devdb_to_json(const zb_device_t *d);
+// atomic save of a record file (device records, groups.json): <path>.tmp, fsync, rename over <path>; recovery at load
+enum { ZB_CUT_NONE = 0, ZB_CUT_CREATED, ZB_CUT_PARTIAL, ZB_CUT_SYNCED };
+extern int zb_file_cut; // host tests only: step where the next zb_file_save() stops as after a power cut
+esp_err_t zb_file_save(const char *path, const char *data, size_t len);
+int zb_file_recover(const char *path, bool (*valid)(const char *data, size_t len)); // 1 finished / 0 none / -1 discarded / -2 error
 zb_endpoint_t *zb_dev_set_ep(zb_device_t *d, uint8_t ep, uint16_t profile, uint16_t dev_id, const uint16_t *in, uint8_t n_in, const uint16_t *out, uint8_t n_out);
 #include "zb_groups.h"
 void zb_dev_free_eps(zb_device_t *d);

@@ -82,35 +82,42 @@ static void save(void)
     cJSON_Delete(j);
     if (!txt)
         return;
-    char p[96], t[100];
+    char p[160];
     snprintf(p, sizeof(p), "%s/groups.json", zb_fs_root());
-    snprintf(t, sizeof(t), "%s.tmp", p);
-    size_t len = strlen(txt), w = 0;
+    size_t len = strlen(txt);
     if (!zb_fs_room(len, ZB_FS_RESERVE_DB)) {
         ZB_LOGE(TAG, "%s not saved: filesystem full", p);
         cJSON_free(txt);
         return;
     }
-    FILE *f = fopen(t, "w");
-    if (f) {
-        w = fwrite(txt, 1, len, f);
-        if (fclose(f)) // the last buffer is written here
-            w = 0;
-    }
+    zb_file_save(p, txt, len); // atomic: <p>.tmp, flushed, renamed; failures are logged there
     cJSON_free(txt);
-    if (!f || w != len) {
-        ZB_LOGE(TAG, "write %s failed", t);
-        unlink(t);
-        return;
-    }
-    unlink(p); // LittleFS rename does not replace on all versions (as devdb)
-    rename(t, p);
+}
+
+// the content of groups.json (NUL terminated): the object with its "groups" array, NULL when it is not one
+static cJSON *parse(const char *b)
+{
+    cJSON *j = cJSON_Parse(b);
+    if (j && !cJSON_IsArray(cJSON_GetObjectItem(j, "groups")))
+        cJSON_Delete(j), j = NULL;
+    return j;
+}
+
+static bool groups_ok(const char *b, size_t n) // = zb_file_recover(): is this a complete groups.json?
+{
+    (void)n;
+    cJSON *j = parse(b);
+    if (!j)
+        return false;
+    cJSON_Delete(j);
+    return true;
 }
 
 static void load(void)
 {
-    char p[96];
+    char p[160];
     snprintf(p, sizeof(p), "%s/groups.json", zb_fs_root());
+    zb_file_recover(p, groups_ok); // a groups.json.tmp of a save that lost power before its rename
     FILE *f = fopen(p, "r");
     if (!f)
         return;
@@ -123,7 +130,7 @@ static void load(void)
     if (!b)
         return;
     b[r] = 0;
-    cJSON *j = cJSON_Parse(b), *it;
+    cJSON *j = parse(b), *it;
     zb_free(b);
     cJSON_ArrayForEach(it, cJSON_GetObjectItem(j, "groups")) {
         const cJSON *id = cJSON_GetObjectItem(it, "id"), *nm = cJSON_GetObjectItem(it, "name");

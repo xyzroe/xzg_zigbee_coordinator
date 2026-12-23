@@ -1,6 +1,7 @@
 // Device database: in-memory table (PSRAM) + one JSON file per device (D7). Owned by the zb_core task.
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,7 +15,7 @@ void zb_lib_release(const zb_desc_t *d) __attribute__((weak)); // optional
 static zb_device_t **s_dev;
 static uint16_t s_max, s_n;
 #define ZB_DEVDB_CAP 400 // D10 upper bound of maxDevices
-static char s_dir[64];
+static char s_dir[128];
 
 void zb_ieee_str(uint64_t ieee, char out[17]) { snprintf(out, 17, "%016llx", (unsigned long long)ieee); }
 
@@ -160,6 +161,95 @@ static void path_for(uint64_t ieee, char *p, size_t n, const char *suffix)
     snprintf(p, n, "%s/%s.json%s", s_dir, s, suffix);
 }
 
+// ------------------------------------------------------------ atomic save of a record file
+// zb_devdb_save(), groups.c: the record is written to <path>.tmp, flushed to the storage and renamed over <path>.
+// lfs_rename() replaces an existing file in one directory commit, so after a power cut <path> is the old or the new
+// record, never none (unlink() + rename() had a window without a record). A cut before the rename leaves <path>.tmp;
+// it is finished or discarded at load by zb_file_recover(). The component never formats the filesystem.
+#define ZB_REC_MAX 16384 // longest record file, as in load_file()
+int zb_file_cut;        // host tests: step where the next zb_file_save() stops as after a power cut (ZB_CUT_*)
+
+esp_err_t zb_file_save(const char *path, const char *data, size_t len)
+{
+    char t[192];
+    snprintf(t, sizeof(t), "%s.tmp", path);
+    int fd = open(t, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        ZB_LOGE(TAG, "open %s failed (%d)", t, errno);
+        return ESP_FAIL;
+    }
+    if (zb_file_cut == ZB_CUT_CREATED) { // empty temporary file
+        close(fd);
+        return ESP_FAIL;
+    }
+    // in two parts, so that a test can cut in the middle of the data
+    size_t half = len / 2;
+    size_t w = write(fd, data, half);
+    if (w == half && zb_file_cut == ZB_CUT_PARTIAL) { // cut off record, not flushed
+        close(fd);
+        return ESP_FAIL;
+    }
+    if (w == half)
+        w += write(fd, data + half, len - half);
+    if (w != len) {
+        ZB_LOGE(TAG, "write %s failed (%d)", t, errno);
+        close(fd);
+        unlink(t);
+        return ESP_FAIL;
+    }
+    int e = fsync(fd) ? -1 : 0; // on the flash the file is complete here
+    if (close(fd))
+        e = -1;
+    if (e) { // LittleFS takes the data blocks at this point: out of space shows up here, not after the rename
+        ZB_LOGE(TAG, "flush %s failed (%d)", t, errno);
+        unlink(t);
+        return ESP_FAIL;
+    }
+    if (zb_file_cut == ZB_CUT_SYNCED) // complete record in the temporary file, no rename
+        return ESP_FAIL;
+    if (rename(t, path)) {
+        ZB_LOGE(TAG, "rename %s failed (%d)", t, errno); // the complete .tmp stays and is finished at the next load
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+// A leftover <path>.tmp of a save that was cut before its rename. Its content is newer than <path>: when valid()
+// accepts it, it is finished (renamed over <path>, complete or not there is nothing else), else it is discarded.
+// <path> itself is never touched. 1 = finished, 0 = nothing to do, -1 = discarded, -2 = left as it is (error).
+// data passed to valid() is NUL terminated, at most ZB_REC_MAX bytes.
+int zb_file_recover(const char *path, bool (*valid)(const char *data, size_t len))
+{
+    char t[192];
+    snprintf(t, sizeof(t), "%s.tmp", path);
+    FILE *f = fopen(t, "rb");
+    if (!f)
+        return 0;
+    char *b = zb_malloc(ZB_REC_MAX + 1);
+    size_t r = b ? fread(b, 1, ZB_REC_MAX + 1, f) : 0;
+    fclose(f);
+    bool ok = false;
+    if (b) {
+        b[r] = 0;
+        ok = r <= ZB_REC_MAX && valid(b, r);
+        zb_free(b);
+    }
+    if (!ok) {
+        if (unlink(t)) {
+            ZB_LOGE(TAG, "delete %s failed (%d)", t, errno);
+            return -2;
+        }
+        ZB_LOGW(TAG, "discarded incomplete %s", t);
+        return -1;
+    }
+    if (rename(t, path)) {
+        ZB_LOGE(TAG, "rename %s failed (%d)", t, errno);
+        return -2;
+    }
+    ZB_LOGW(TAG, "finished %s", path);
+    return 1;
+}
+
 // ---- Zigbee groups of an endpoint (homed Endpoint::groups()) ----
 bool zb_ep_group_has(const zb_endpoint_t *e, uint16_t id)
 {
@@ -224,9 +314,11 @@ static void dev_free(zb_device_t *d)
 void zb_devdb_remove(zb_device_t *d)
 {
     zb_group_forget(d); // no running Groups cluster request may point at it any more
-    char p[112];
+    char p[160], t[160];
     path_for(d->ieee, p, sizeof(p), "");
+    path_for(d->ieee, t, sizeof(t), ".tmp");
     unlink(p);
+    unlink(t); // a complete leftover of a cut save must not bring the device back at the next load
     for (int i = 0; i < s_n; i++)
         if (s_dev[i] == d) {
             memmove(&s_dev[i], &s_dev[i + 1], (s_n - i - 1) * sizeof(*s_dev));
@@ -349,60 +441,29 @@ bool zb_devdb_from_json(zb_device_t *d, const cJSON *j)
 
 esp_err_t zb_devdb_save(const zb_device_t *d)
 {
-    char p[96], t[100];
+    char p[160];
     path_for(d->ieee, p, sizeof(p), "");
-    path_for(d->ieee, t, sizeof(t), ".tmp");
     cJSON *j = zb_devdb_to_json(d);
     char *txt = cJSON_PrintUnformatted(j);
     cJSON_Delete(j);
     if (!txt)
         return ESP_ERR_NO_MEM;
-    size_t len = strlen(txt), w = 0;
+    size_t len = strlen(txt);
     if (!zb_fs_room(len, ZB_FS_RESERVE_DB)) { // the previous record stays
         ZB_LOGE(TAG, "%s not saved: filesystem full", p);
         cJSON_free(txt);
         return ESP_ERR_NO_MEM;
     }
-    FILE *f = fopen(t, "w");
-    if (f) {
-        w = fwrite(txt, 1, len, f);
-        if (fclose(f)) // the last buffer is written here
-            w = 0;
-    }
+    esp_err_t e = zb_file_save(p, txt, len);
     cJSON_free(txt);
-    if (!f || w != len) {
-        ZB_LOGE(TAG, "write %s failed (%d)", t, errno);
-        unlink(t);
-        return ESP_FAIL;
-    }
-    unlink(p); // LittleFS rename does not replace on all versions
-    if (rename(t, p)) {
-        ZB_LOGE(TAG, "rename %s failed (%d)", t, errno);
-        return ESP_FAIL;
-    }
-    return ESP_OK;
+    return e;
 }
 
-static zb_device_t *load_file(const char *path)
+// a record from its file content (NUL terminated, r bytes): NULL when it is not one
+static zb_device_t *dev_from_text(const char *b, size_t r)
 {
-    FILE *f = fopen(path, "r");
-    if (!f)
-        return NULL;
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (n <= 0 || n > 16384) {
-        fclose(f);
-        return NULL;
-    }
-    char *b = zb_malloc(n + 1);
-    size_t r = b ? fread(b, 1, n, f) : 0;
-    fclose(f);
-    if (!b)
-        return NULL;
-    b[r] = 0;
+    (void)r;
     cJSON *j = cJSON_Parse(b);
-    zb_free(b);
     if (!j)
         return NULL;
     zb_device_t *d = zb_calloc(1, sizeof(*d));
@@ -414,22 +475,72 @@ static zb_device_t *load_file(const char *path)
     return d;
 }
 
+static bool dev_ok(const char *b, size_t r) // = zb_file_recover(): is this a complete record?
+{
+    zb_device_t *d = dev_from_text(b, r);
+    if (!d)
+        return false;
+    dev_free(d);
+    return true;
+}
+
+static zb_device_t *load_file(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n <= 0 || n > ZB_REC_MAX) {
+        fclose(f);
+        return NULL;
+    }
+    char *b = zb_malloc(n + 1);
+    size_t r = b ? fread(b, 1, n, f) : 0;
+    fclose(f);
+    if (!b)
+        return NULL;
+    b[r] = 0;
+    zb_device_t *d = dev_from_text(b, r);
+    zb_free(b);
+    return d;
+}
+
 int zb_devdb_load(void)
 {
+    struct dirent *de;
+    char p[192], f[184];
+    int bad = 0, fin = 0, disc = 0;
+    // 1) a .tmp left by a save that lost power before its rename: finished over the record, or discarded
     DIR *dir = opendir(s_dir);
     if (!dir)
         return 0;
-    struct dirent *de;
-    char p[112];
-    int bad = 0;
+    while ((de = readdir(dir))) {
+        size_t l = strlen(de->d_name);
+        if (l < 11 || l - 4 > 40 || strcmp(de->d_name + l - 9, ".json.tmp"))
+            continue;
+        snprintf(p, sizeof(p), "%s/%.44s", s_dir, de->d_name);
+        snprintf(f, sizeof(f), "%s/%.*s", s_dir, (int)(l - 4), de->d_name);
+        int r = zb_file_recover(f, dev_ok);
+        if (r > 0)
+            fin++;
+        else if (r < 0)
+            disc++;
+    }
+    closedir(dir);
+    // 2) the records
+    dir = opendir(s_dir);
+    if (!dir)
+        return 0;
     while ((de = readdir(dir))) {
         size_t l = strlen(de->d_name);
         if (l < 6 || strcmp(de->d_name + l - 5, ".json"))
             continue;
         if (l > 40)
             continue;
-        snprintf(p, sizeof(p), "%s/%.40s", s_dir, de->d_name);
-        zb_device_t *d = load_file(p);
+        snprintf(f, sizeof(f), "%s/%.40s", s_dir, de->d_name);
+        zb_device_t *d = load_file(f);
         if (!d) {
             bad++;
             ZB_LOGW(TAG, "skip unreadable %s", de->d_name);
@@ -443,6 +554,6 @@ int zb_devdb_load(void)
         s_dev[s_n++] = d;
     }
     closedir(dir);
-    ZB_LOGI(TAG, "loaded %u devices (%d unreadable)", s_n, bad);
+    ZB_LOGI(TAG, "loaded %u devices (%d unreadable, %d finished, %d discarded)", s_n, bad, fin, disc);
     return s_n;
 }
