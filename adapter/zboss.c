@@ -455,17 +455,22 @@ typedef struct {
     uint32_t mask;
     uint64_t ext;
     bool joined;
+    bool lost; // a request had no answer: the state is unknown, not "no network"
 } ncp_net_t;
 
 static void read_net(ncp_net_t *n)
 {
     memset(n, 0, sizeof(*n));
     n->role = 0xFF;
-    if (req(ZBS_GET_ZIGBEE_ROLE, NULL, 0) == ESP_OK && z.rsp_len >= 1)
+    esp_err_t e = req(ZBS_GET_ZIGBEE_ROLE, NULL, 0);
+    n->lost = e == ESP_ERR_TIMEOUT;
+    if (e == ESP_OK && z.rsp_len >= 1)
         n->role = z.rsp[0];
     if (req(ZBS_GET_ZIGBEE_CHANNEL_MASK, NULL, 0) == ESP_OK && z.rsp_len >= 6) // count page mask32
         n->mask = mt_le32(z.rsp + 2);
-    if (req(ZBS_GET_PAN_ID, NULL, 0) == ESP_OK && z.rsp_len >= 2)
+    e = req(ZBS_GET_PAN_ID, NULL, 0);
+    n->lost |= e == ESP_ERR_TIMEOUT;
+    if (e == ESP_OK && z.rsp_len >= 2)
         n->pan = mt_le16(z.rsp);
     // the NCP answers the extended PAN ID most significant byte first (NWK_FORMATION takes it LSB first): checked
     // on the ESP32-H2 NCP 1.5.0.83, formation with LE bytes eb1c..eefa read back as fa ee .. 1c eb
@@ -566,8 +571,11 @@ static void ncp_setup(void)
 static bool start_stored(ncp_net_t *cur)
 {
     if (!cur->joined) {
-        if (req_to(ZBS_NWK_START_WITHOUT_FORMATION, NULL, 0, FORM_TIMEOUT) != ESP_OK)
+        esp_err_t e = req_to(ZBS_NWK_START_WITHOUT_FORMATION, NULL, 0, FORM_TIMEOUT);
+        if (e != ESP_OK) {
+            cur->lost = e == ESP_ERR_TIMEOUT;
             return false;
+        }
         read_net(cur);
     }
     return cur->joined && cur->role == ROLE_COORDINATOR;
@@ -587,13 +595,22 @@ static esp_err_t zbs_start(const zb_network_cfg_t *n)
                  (!n->pan_id || cur.pan == n->pan_id);
     ZB_LOGI(TAG, "NCP network: role %u channel %u pan %04x ext %016llx joined %u -> %s", cur.role, cur.channel, cur.pan,
             (unsigned long long)cur.ext, cur.joined, adopt ? "adopt" : match ? "resume" : "re-form");
+    if (cur.lost) {
+        ZB_LOGE(TAG, "network state not readable, retry later");
+        return ESP_FAIL; // never form because of a lost answer
+    }
     bool formed = false;
     if (adopt) {
-        if (!have || !start_stored(&cur)) {
+        bool started = have && start_stored(&cur);
+        if (!started && cur.lost)
+            return ESP_FAIL;
+        if (!started) {
             ZB_LOGW(TAG, "adopt: NCP has no network");
             return ESP_ERR_NOT_FOUND;
         }
     } else if (!match || !start_stored(&cur)) {
+        if (cur.lost)
+            return ESP_FAIL;
         if (form_net(n) != ESP_OK)
             return ESP_FAIL;
         formed = true;

@@ -485,8 +485,14 @@ static bool bring_up(void)
 {
     c.state = "starting";
     esp_err_t r = zb_network_start(c.a, c.cfg.channel, c.force_new);
-    c.force_new = false;
+    c.force_new = false; // a failed formation goes on with the saved parameters
     c.state = r == ESP_OK ? "up" : "error";
+    zb_adapter_info_t in = {0};
+    if (r == ESP_OK && c.a->get_info(&in) == ESP_OK && in.channel >= 11 && in.channel <= 26) {
+        c.cfg.channel = in.channel;
+        if (c.cfg.on_network)
+            c.cfg.on_network(in.channel, in.pan_id);
+    }
     notify_status();
     return r == ESP_OK;
 }
@@ -575,6 +581,7 @@ esp_err_t xzg_zigbee_start(const xzg_zigbee_config_t *cfg)
 
 esp_err_t zb_permit_join(uint8_t seconds) { return zb_cmd_post(ZB_CMD_PERMIT, 0, seconds, NULL, 0); }
 void zb_core_force_new_network(void) { c.force_new = true; }
+bool zb_core_request_new_network(uint8_t channel) { return zb_network_request_new(channel); }
 void zb_core_forget_network(void)
 {
     zb_net_params_t p;

@@ -339,17 +339,20 @@ static esp_err_t nv_write(uint16_t id, const uint8_t *val, uint8_t len)
     return e;
 }
 
-// NIB: channel, pan, ext pan. Returns false if no network.
-static bool read_nib(uint8_t *ch, uint16_t *pan, uint64_t *ext)
+// NIB: channel, pan, ext pan. ESP_ERR_NOT_FOUND = the radio answered and has no network; other errors = no answer.
+static esp_err_t read_nib(uint8_t *ch, uint16_t *pan, uint64_t *ext)
 {
     uint8_t nib[128];
     uint8_t len = sizeof(nib);
-    if (nv_read(ZCD_NV_NIB, 0, nib, &len) != ESP_OK || len < MT_NIB_MIN_LEN)
-        return false;
+    esp_err_t e = nv_read(ZCD_NV_NIB, 0, nib, &len);
+    if (e != ESP_OK)
+        return e;
+    if (len < MT_NIB_MIN_LEN)
+        return ESP_ERR_NOT_FOUND;
     *ch = nib[MT_NIB_OFF_CHANNEL];
     *pan = mt_le16(nib + MT_NIB_OFF_PANID);
     *ext = mt_le64(nib + MT_NIB_OFF_EXTPAN);
-    return *pan != 0xFFFF;
+    return *pan != 0xFFFF && *ch >= 11 && *ch <= 26 ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
 // ---------------------------------------------------------------- ops
@@ -589,7 +592,12 @@ static esp_err_t zs_start(const zb_network_cfg_t *n)
     uint8_t ch = 0;
     uint16_t pan = 0;
     uint64_t ext = 0;
-    bool have = read_nib(&ch, &pan, &ext);
+    esp_err_t re = read_nib(&ch, &pan, &ext);
+    if (re != ESP_OK && re != ESP_ERR_NOT_FOUND) {
+        ZB_LOGE(TAG, "network state not readable, retry later");
+        return ESP_FAIL; // never form because of a lost answer
+    }
+    bool have = re == ESP_OK;
     bool match = have && !n->reset_nwk && (!n->channel || ch == n->channel) && (!n->pan_id || pan == n->pan_id) &&
                  (!n->ext_pan_id || ext == n->ext_pan_id);
     if (have)
@@ -642,7 +650,7 @@ static esp_err_t zs_start(const zb_network_cfg_t *n)
         r.reset_nwk = false;
         return zs_start(&r);
     }
-    if (!read_nib(&z.info.channel, &z.info.pan_id, &ext) || z.info.pan_id == 0xFFFF || !z.info.channel) {
+    if (read_nib(&z.info.channel, &z.info.pan_id, &ext) != ESP_OK || z.info.pan_id == 0xFFFF || !z.info.channel) {
         // NIB is written lazily after formation: report the requested params
         z.info.channel = formed ? n->channel : ch;
         z.info.pan_id = formed ? n->pan_id : pan;

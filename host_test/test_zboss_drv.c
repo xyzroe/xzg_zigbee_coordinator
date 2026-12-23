@@ -106,6 +106,7 @@ static zb_evt_t *wait_ev(zb_evt_type_t t, int from)
 
 // ---------------------------------------------------------------- NCP simulator
 static struct {
+    uint16_t mute; // request without an answer (one command)
     uint8_t seq, role, joined, channel; // channel: current (GET_ZIGBEE_CHANNEL), mask: formation input only
     uint16_t pan;
     uint32_t mask;
@@ -175,6 +176,8 @@ static void on_req(const zbs_hl_t *h)
     ncp.last_cmd = h->cmd;
     ncp.last_len = h->len < sizeof(ncp.last_args) ? h->len : sizeof(ncp.last_args);
     memcpy(ncp.last_args, h->data, ncp.last_len);
+    if (ncp.mute && ncp.mute == h->cmd)
+        return;
     switch (h->cmd) {
     case ZBS_NCP_RESET:
         if (h->len && h->data[0] == 2) {
@@ -374,6 +377,11 @@ int main(void)
     CHECK(a->start(&adopt) == ESP_OK && ncp.forms == 1);
     a->get_info(&info);
     CHECK(info.pan_id == 0x1a62 && info.channel == 20);
+
+    // a lost answer is not "no network": error (retry), nothing formed
+    ncp.mute = ZBS_GET_PAN_ID;
+    CHECK(a->start(&adopt) == ESP_FAIL && a->start(&n) == ESP_FAIL && ncp.forms == 1 && ncp.factory == 1);
+    ncp.mute = 0;
 
     // reset_nwk: re-form although everything matches
     n.reset_nwk = true;

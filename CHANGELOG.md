@@ -5,6 +5,16 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-23
+
+- Fix: all devices were lost when local mode was switched on for a radio with a network on another channel than the setting. The first start adopted the network, the second one took the difference of the channels for a wish to change it and formed a new network. Now the network the radio holds is always kept (Z-Stack, EZSP, ZBOSS), whatever channel or saved parameters there are. A new one is formed only for a radio without a network or on request.
+- A radio that lost its network gets the saved one back (channel, PAN, key), not a new one on the channel of the settings.
+- Fix: a lost answer while the network state was read counted as "no network" and could lead to a formation. It is an error now, the start is repeated.
+- New: `on_network(channel, pan_id)` in `xzg_zigbee_config_t`: the real channel at each start, so the settings can follow it.
+- New: `zb_core_request_new_network(channel)`: the only way to change the channel, a new network at the next start. An interrupted formation goes on with the same parameters.
+- A changed `channel` in the configuration no longer forms a new network.
+- Host tests: `test_network` (channel of the radio kept over several starts, swapped, empty and silent radio, request, interrupted formation), lost answer in `test_zboss_drv`.
+
 ## [0.5.6] - 2026-12-23
 
 - Fix: a board without PSRAM ran out of memory and restarted, again and again, with about 24 saved devices. The read status of each attribute was kept as a cJSON object (7-8 KB per mains device); it now takes 32 bytes per attribute and is freed when the device leaves. The JSON of `/api/zigbee/diag` is the same, except that a failed read no longer repeats the type of an earlier value.

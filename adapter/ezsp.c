@@ -542,29 +542,33 @@ static esp_err_t read_key(uint8_t *key)
     return ESP_OK;
 }
 
-// network parameters + key the NCP holds. have = the NCP is the coordinator of a network.
-static bool read_net(uint8_t *ch, uint16_t *pan, uint64_t *ext, uint8_t *key)
+// network parameters + key the NCP holds. ESP_OK = the NCP is the coordinator of a network, ESP_ERR_NOT_FOUND = it
+// answered and is not; other errors = no answer.
+static esp_err_t read_net(uint8_t *ch, uint16_t *pan, uint64_t *ext, uint8_t *key)
 {
     ash_frame_t f;
     uint8_t opts[2] = {0, 0};
     esp_err_t e = req_st(EZSP_ID_NETWORK_INIT, opts, z.ver < 14 ? 0 : 2, SREQ_TIMEOUT);
-    if (e == ESP_ERR_TIMEOUT)
-        return false;
+    if (e != ESP_OK && e != ESP_FAIL) // ESP_FAIL = answered with a status (not joined, or up already)
+        return e;
+    const bool stored = e == ESP_OK; // networkInit accepted: the NCP has a network in its tokens
     if (e == ESP_OK) { // v13 and older report the result asynchronously
         for (int i = 0; i < 20 && !z.stack_status; i++)
             zb_sleep(50);
         z.stack_status = 0;
     }
-    if (req(EZSP_ID_GET_NETWORK_PARAMETERS, NULL, 0, &f) != ESP_OK)
-        return false;
+    if ((e = req(EZSP_ID_GET_NETWORK_PARAMETERS, NULL, 0, &f)) != ESP_OK)
+        return e;
     const uint8_t *b = ezsp_body(&f, z.ver); // nodeType extPan8 pan2 txPower channel joinMethod nwkManagerId2 nwkUpdateId channelList4
+    if (ezsp_status(&f) != 0 && stored)
+        return ESP_ERR_INVALID_STATE; // there is one, it did not come up in time: not "empty"
     if (ezsp_status(&f) != 0 || ezsp_body_len(&f, z.ver) < 16 || b[0] != 1) // 1 = EMBER_COORDINATOR
-        return false;
+        return ESP_ERR_NOT_FOUND;
     *ext = mt_le64(b + 1);
     *pan = mt_le16(b + 9);
     *ch = b[12];
     read_key(key);
-    return true;
+    return ESP_OK;
 }
 
 // new network as homed EZSP::startNetwork: security state, then form on the given channel
@@ -613,7 +617,12 @@ static esp_err_t ez_start(const zb_network_cfg_t *n)
     uint8_t ch = 0, key[16] = {0};
     uint16_t pan = 0;
     uint64_t ext = 0;
-    bool have = read_net(&ch, &pan, &ext, key);
+    esp_err_t re = read_net(&ch, &pan, &ext, key);
+    if (re != ESP_OK && re != ESP_ERR_NOT_FOUND) {
+        ZB_LOGE(TAG, "network state not readable, retry later");
+        return ESP_FAIL; // never form because of a lost answer
+    }
+    bool have = re == ESP_OK;
     bool adopt = !n->pan_id && !n->ext_pan_id && !n->reset_nwk;
     bool match = have && !adopt && (!n->channel || ch == n->channel) && (!n->pan_id || pan == n->pan_id) &&
                  (!n->ext_pan_id || ext == n->ext_pan_id);
