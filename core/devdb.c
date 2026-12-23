@@ -521,7 +521,10 @@ int zb_devdb_load(void)
         if (l < 11 || l - 4 > 40 || strcmp(de->d_name + l - 9, ".json.tmp"))
             continue;
         snprintf(p, sizeof(p), "%s/%.44s", s_dir, de->d_name);
-        snprintf(f, sizeof(f), "%s/%.*s", s_dir, (int)(l - 4), de->d_name);
+        char name[44];
+        snprintf(name, sizeof(name), "%.40s", de->d_name);
+        name[l - 4] = 0; // without ".tmp"
+        snprintf(f, sizeof(f), "%s/%s", s_dir, name);
         int r = zb_file_recover(f, dev_ok);
         if (r > 0)
             fin++;

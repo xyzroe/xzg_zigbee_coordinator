@@ -55,7 +55,7 @@ const char *zb_homed_special(const char *name, const char **ro) { (void)name; (v
 const char *zb_group_id_str(uint64_t ieee, char out[ZB_GROUP_ID_STR_MAX]) { snprintf(out, ZB_GROUP_ID_STR_MAX, "group_%u", (unsigned)ieee); return out; }
 void zb_lib_release(const zb_desc_t *d) { (void)d; }
 
-static char s_base[96], s_root[96], s_dev[104], s_gj[112], s_gjt[116];
+static char s_base[64], s_root[128], s_dev[144], s_gj[160], s_gjt[168]; // nested: <base>/persist/zb/dev/<ieee>.json.tmp
 #define A 0x00124b0000000001ULL
 #define B 0x00124b0000000002ULL
 #define C 0x00124b0000000003ULL
@@ -197,7 +197,7 @@ static int has(const char *path, const char *txt)
 int main(void)
 {
     snprintf(s_base, sizeof(s_base), "/tmp/zbtestatomic-%d", (int)getpid());
-    char cmd[128];
+    char cmd[96];
     snprintf(cmd, sizeof(cmd), "rm -rf %s", s_base);
     if (system(cmd))
         return 2;
@@ -206,7 +206,7 @@ int main(void)
     snprintf(s_gj, sizeof(s_gj), "%s/groups.json", s_root);
     snprintf(s_gjt, sizeof(s_gjt), "%s.tmp", s_gj);
     zb_port_set_root(s_root);
-    char pa[160], pat[160], pb[160], pbt[160], pc[160], pct[160], pd[160], pdt[160], pe[160], pet[160];
+    char pa[192], pat[192], pb[192], pbt[192], pc[192], pct[192], pd[192], pdt[192], pe[192], pet[192];
     rec(A, pa, sizeof(pa), "");
     rec(A, pat, sizeof(pat), ".tmp");
     rec(B, pb, sizeof(pb), "");
