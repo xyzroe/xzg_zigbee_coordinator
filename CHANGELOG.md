@@ -5,6 +5,10 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-23
+
+- Fix: `mkdirs` buffer (112) was smaller than the base path buffer (128): the firmware build with `-Werror=format-truncation` failed in 0.5.4.
+
 ## [0.5.4] - 2026-12-23
 
 - Fix: a device record or `groups.json` could be lost by a power cut or reset in the middle of its save. The file was deleted before the new one was renamed over it, and the loader skipped the temporary file that was left. A record is now written to `<file>.tmp`, flushed (`fsync`) and renamed over the old file in one LittleFS commit: after a power cut it is the old or the new record, never none. A temporary file left by a cut save is finished at load when it is a complete record, discarded when it is cut off (the old record stays). A record first saved just before the cut is only there when its temporary file was complete.
