@@ -44,7 +44,7 @@ bool zb_ieee_parse(const char *s, uint64_t *out)
 
 static void mkdirs(const char *path)
 {
-    char p[112];
+    char p[128];
     snprintf(p, sizeof(p), "%s", path);
     for (char *c = p + 1; *c; c++)
         if (*c == '/') {
