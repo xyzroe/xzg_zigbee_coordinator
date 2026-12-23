@@ -117,8 +117,35 @@ static void test_msg_layouts(void)
     CHECK(ezsp_parse_sent(13, s13, sizeof(s13), &m) && m.status == 0 && m.seq == 9 && m.profile == 0x0104);
 }
 
+static void test_key(void)
+{
+    static const uint8_t key[16] = {0xA1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    ash_frame_t f = {.off = 5, .len = 5 + 20};
+    memcpy(f.data + 5, key, 16); // v13 exportKey: key, status4. The first key byte is not a status
+    CHECK(ezsp_key(&f, 13) && eq(ezsp_key(&f, 13), key, 16));
+    f.data[5 + 16] = 0x21;
+    CHECK(!ezsp_key(&f, 13));
+    memset(f.data, 0, sizeof(f.data)); // v14+: status4, key, context
+    memcpy(f.data + 5 + 4, key, 16);
+    CHECK(ezsp_key(&f, 19) && eq(ezsp_key(&f, 19), key, 16));
+    f.data[5 + 1] = 0x0C;
+    CHECK(!ezsp_key(&f, 19));
+    f.len = 5 + 37; // v12 getKey: status, bitmask2, type 3 (current network key), key
+    memset(f.data, 0, sizeof(f.data));
+    f.data[5 + 1] = 0x0B;
+    f.data[5 + 3] = 3;
+    memcpy(f.data + 5 + 4, key, 16);
+    CHECK(ezsp_key(&f, 12) && eq(ezsp_key(&f, 12), key, 16));
+    f.data[5] = 0xB6;
+    CHECK(!ezsp_key(&f, 12));
+    f.len = 5 + 19;
+    CHECK(!ezsp_key(&f, 13));
+    CHECK(ezsp_stack_down(13, 0x91) && !ezsp_stack_down(13, 0x90) && ezsp_stack_down(19, 0x16) && !ezsp_stack_down(19, 0x15));
+}
+
 int main(void)
 {
+    test_key();
     test_ash();
     test_msg_layouts();
     printf("test_ezsp: %d checks, %d failed\n", checks, fails);

@@ -28,6 +28,22 @@ static inline uint8_t ezsp_body_len(const ash_frame_t *f, uint8_t ver)
     return f->len > n ? (uint8_t)(f->len - n) : 0;
 }
 
+// Network key in the answer of getKey (v8-12: status, EmberKeyStruct = bitmask2 type key16 ...) or exportKey (v13: key16,
+// sl_status4; v14+: sl_status4, key16 ...). NULL = refused or too short.
+static inline const uint8_t *ezsp_key(const ash_frame_t *f, uint8_t ver)
+{
+    const uint8_t *b = f->data + f->off;
+    const int n = f->len - f->off;
+    if (n < 20)
+        return NULL;
+    if (ver < 13)
+        return b[0] ? NULL : b + 4;
+    const uint8_t *st = ver == 13 ? b + 16 : b;
+    return st[0] | st[1] | st[2] | st[3] ? NULL : ver == 13 ? b : b + 4;
+}
+// stackStatusHandler: EmberStatus before v14, sl_status_t (low byte) from v14 on
+static inline bool ezsp_stack_down(uint8_t ver, uint8_t status) { return status == (ver < 14 ? 0x91 : 0x16); }
+
 // EZSP frame ids used by the driver (names as in the EZSP Reference Manual)
 #define EZSP_ID_VERSION 0x0000
 #define EZSP_ID_REGISTER_ENDPOINT 0x0002
