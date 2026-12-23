@@ -34,11 +34,15 @@ $(B)/cjson_g.o: $(GJ) | $(B)
 $(B)/test_groups: test_groups.c $(C)/core/groups.c $(C)/core/devdb.c $(C)/core/zclf.c $(C)/library/zb_fmt.c $(C)/library/zb_blob.c $(C)/mqtt/disc_ha.c \
         $(C)/mqtt/disc_homed.c $(C)/mqtt/zb_mqtt.c $(C)/zcl/zcl.c $(wildcard $(C)/handlers/*.c) port_posix.c $(B)/cjson_g.o | $(B)
 	$(CC) $(HCFLAGS) $(GSAN) -DZB_GROUP_REQ_TIMEOUT_MS=60 -DZB_GROUP_RESTORE_DELAY_MS=40 -DZB_GROUP_TICK_MS=20 -o $@ $^ -lm
+# atomic save of the device records / groups.json (devdb + groups against stubbed core calls): a save is cut at every step
+$(B)/test_atomic: test_atomic.c $(C)/core/groups.c $(C)/core/devdb.c $(C)/core/zclf.c $(C)/library/zb_fmt.c $(C)/library/zb_blob.c port_posix.c $(B)/cjson_g.o | $(B)
+	$(CC) $(HCFLAGS) $(GSAN) -o $@ $^ -lm
 $(B)/test_interview: test_interview.c $(C)/core/interview.c $(C)/core/zdo.c $(C)/core/zclf.c | $(B)
 	$(CC) $(CFLAGS) -Istub -I$(C)/src -fsanitize=address,undefined -o $@ $^ -lm
 $(B)/test_power: test_power.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
-test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss $(B)/test_radio $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview $(B)/test_clusters $(B)/test_set
+test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss $(B)/test_radio $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview $(B)/test_clusters $(B)/test_set $(B)/test_atomic
+	$(B)/test_atomic
 	$(B)/test_set
 	$(B)/test_clusters
 	$(B)/test_interview

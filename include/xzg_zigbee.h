@@ -4,8 +4,9 @@
 #include "esp_err.h"
 #include "cJSON.h"
 #include "zb_adapter.h"
-// Public entry of the component. fs_root: directory (a mounted filesystem, must stay valid) for the device database
-// and the library cache; NULL = "/zigbee". fs_free: free bytes of that filesystem (called before each file is written, from
+// Public entry of the component. fs_root: directory (a mounted filesystem) for the device database and the library
+// cache, copied; NULL = Kconfig XZG_ZIGBEE_FS_ROOT ("/zigbee"). Point it at a filesystem that survives app and web FS
+// updates (device records are saved there atomically and finished after a power cut). fs_free: free bytes of that filesystem (called before each file is written, from
 // several tasks), NULL = not checked; with it the component never fills the filesystem to the last block.
 typedef struct { zb_adapter_type_t adapter; zb_transport_cfg_t transport; uint8_t channel; const char *lib_url; uint16_t max_devices; const char *fs_root; size_t (*fs_free)(void); } xzg_zigbee_config_t;
 esp_err_t xzg_zigbee_start(const xzg_zigbee_config_t *cfg);

@@ -15,7 +15,7 @@ struct zb_mutex { pthread_mutex_t m; };
 struct zb_queue { pthread_mutex_t m; pthread_cond_t c; size_t item, depth, head, n; uint8_t *buf; };
 
 static char s_root[256] = "/tmp/zbhost";
-void zb_port_set_root(const char *r) { snprintf(s_root, sizeof(s_root), "%s", r); mkdir(s_root, 0755); }
+void zb_port_set_root(const char *r) { snprintf(s_root, sizeof(s_root), "%s", r && *r ? r : "/tmp/zbhost"); mkdir(s_root, 0755); }
 const char *zb_fs_root(void) { return s_root; }
 static size_t (*s_fs_free)(void);
 void zb_port_set_fs_free(size_t (*fn)(void)) { s_fs_free = fn; }

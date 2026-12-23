@@ -28,4 +28,13 @@ menu "XZG Zigbee local coordinator"
         default 64
         help
             Device records live in PSRAM on S3; without PSRAM (plain ESP32) they use internal heap.
+    config XZG_ZIGBEE_FS_ROOT
+        string "Base directory of the Zigbee data (device records, groups, library cache)"
+        depends on XZG_ZIGBEE
+        default "/zigbee"
+        help
+            Directory of a mounted filesystem, created when missing: dev/<ieee>.json (one record per device),
+            groups.json, lib/ (description cache), external/. Records are saved atomically (.tmp, fsync, rename).
+            Point it at a filesystem that survives app and web FS updates, e.g. "/persist/zb". The firmware can
+            override it at run time with xzg_zigbee_config_t.fs_root (zb_port_set_root). At most 63 characters.
 endmenu

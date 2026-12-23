@@ -13,6 +13,11 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "sdkconfig.h"
+
+#ifndef CONFIG_XZG_ZIGBEE_FS_ROOT // component built without this option
+#define CONFIG_XZG_ZIGBEE_FS_ROOT ZB_FS_ROOT_DEFAULT
+#endif
 
 uint32_t zb_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 uint32_t zb_unix(void)
@@ -73,8 +78,11 @@ bool zb_kv_set(const char *key, const void *buf, size_t len)
     nvs_close(h);
     return e == ESP_OK;
 }
-static const char *s_root = "/zigbee";
-void zb_port_set_root(const char *r) { s_root = r ? r : "/zigbee"; } // r must stay valid (string literal / static)
+static char s_root[64] = CONFIG_XZG_ZIGBEE_FS_ROOT;
+void zb_port_set_root(const char *r) // run-time base directory (xzg_zigbee_config_t.fs_root), copied
+{
+    snprintf(s_root, sizeof(s_root), "%s", r && *r ? r : CONFIG_XZG_ZIGBEE_FS_ROOT);
+}
 const char *zb_fs_root(void) { return s_root; }
 static size_t (*s_fs_free)(void);
 void zb_port_set_fs_free(size_t (*fn)(void)) { s_fs_free = fn; }
