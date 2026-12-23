@@ -5,6 +5,16 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
+- New: own network parameters (channel, PAN ID, extended PAN ID, network key) with `zb_core_request_network()`; what is not given is generated. Used when the radio has no network, or with `overwrite` instead of the one it holds. `zb_net_req_parse()` checks the text of a form.
+- Changed: `zb_core_request_new_network(channel)` of 0.5.7 is replaced by it.
+- New: `GET /api/zigbee/network`, `zb_core_network_info()`: identity of the saved network, the key only with `?key=1`.
+- Fix: EZSP did not form again when the new parameters differed from the old network only in the key.
+- Fix: a network adopted from a radio that does not tell its key was restored to an emptied radio with an all-zero key. It gets a new random key.
+- Fix: a Z-Stack radio cleared by another tool (startup option "clear state") still shows channel and PAN ID, but has no key. It was resumed, and the stack put a random network in its place. It counts as empty now: the saved network is restored, or a new one is formed.
+- docs/ZIGBEE_INTERFACES.md: what makes up a network and which part each adapter reads and writes.
+
 ## [0.5.7] - 2026-12-23
 
 - Fix: all devices were lost when local mode was switched on for a radio with a network on another channel than the setting. The first start adopted the network, the second one took the difference of the channels for a wish to change it and formed a new network. Now the network the radio holds is always kept (Z-Stack, EZSP, ZBOSS), whatever channel or saved parameters there are. A new one is formed only for a radio without a network or on request.

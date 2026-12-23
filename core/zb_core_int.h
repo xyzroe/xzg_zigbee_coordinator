@@ -46,6 +46,7 @@ void zb_iv_forget(zb_device_t *d);
 // network.c
 typedef struct { uint8_t magic, channel; uint16_t pan; uint64_t ext; uint8_t key[16]; } zb_net_params_t;
 esp_err_t zb_network_start(const zb_adapter_ops_t *a, uint8_t channel, bool force_new);
-bool zb_network_request_new(uint8_t channel); // saved: the next start forms a new network on this channel
+bool zb_network_request(const zb_net_req_t *r); // see zb_core_request_network()
+bool zb_network_info(zb_net_info_t *o);
 
 void zb_core_notify(const zb_device_t *d, const char *event);

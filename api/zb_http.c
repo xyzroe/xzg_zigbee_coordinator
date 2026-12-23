@@ -636,6 +636,36 @@ static esp_err_t post_log(httpd_req_t *req)
     return log_json(req);
 }
 
+// ---- parameters of the saved network; the key only with ?key=1 (never logged) ----
+static esp_err_t get_network(httpd_req_t *req, bool on, const cJSON *cfg)
+{
+    esp_err_t e = guard(req, on, cfg);
+    if (e != ESP_OK) return e;
+    char q[32], v[4] = "", t[33];
+    const bool key = httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK && httpd_query_key_value(q, "key", v, sizeof(v)) == ESP_OK && !strcmp(v, "1");
+    zb_net_info_t n;
+    zb_core_network_info(&n);
+    cJSON *j = cJSON_CreateObject();
+    if (!j) return httpd_resp_send_500(req);
+    cJSON_AddBoolToObject(j, "exists", n.exists);
+    if (n.exists)
+    {
+        cJSON_AddNumberToObject(j, "channel", n.channel);
+        snprintf(t, sizeof(t), "%04x", n.pan_id);
+        cJSON_AddStringToObject(j, "panId", t);
+        snprintf(t, sizeof(t), "%016llx", (unsigned long long)n.ext_pan_id);
+        cJSON_AddStringToObject(j, "extPanId", t);
+        cJSON_AddBoolToObject(j, "keyKnown", n.key_known);
+        if (key && n.key_known)
+        {
+            for (int i = 0; i < 16; i++) snprintf(t + 2 * i, 3, "%02x", n.net_key[i]);
+            cJSON_AddStringToObject(j, "key", t);
+        }
+    }
+    memset(&n, 0, sizeof(n));
+    return reply(req, 200, j);
+}
+
 // ---- routing ----
 static esp_err_t route(httpd_req_t *req)
 {
@@ -653,6 +683,7 @@ static esp_err_t route(httpd_req_t *req)
         if (!strcmp(ep, "settings")) e = get_settings(req);
         else if (!strcmp(ep, "log")) e = log_json(req);
         else if (!strcmp(ep, "status")) e = get_status(req, on, cfg);
+        else if (!strcmp(ep, "network")) e = get_network(req, on, cfg);
         else if (!strcmp(ep, "devices")) e = get_devices(req, on, cfg);
         else if (!strcmp(ep, "device")) e = get_device(req, on, cfg);
         else if (!strcmp(ep, "diag")) e = get_diag(req, on, cfg);

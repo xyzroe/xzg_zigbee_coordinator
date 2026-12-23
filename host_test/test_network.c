@@ -66,12 +66,15 @@ int main(void)
     // 7) explicit request (survives the restart in zbNet): formed once on that channel, then resumed
     radio(15, 0x3a49); kvset = 0;
     CHECK(zb_network_start(&a, 11, false) == ESP_OK && !formed);
-    CHECK(!zb_network_request_new(0) && !zb_network_request_new(27) && kv().magic == 0x5B);
-    CHECK(zb_network_request_new(24));
+    zb_net_req_t q = {.channel = 27, .overwrite = true};
+    CHECK(!zb_network_request(&q) && kv().magic == 0x5B);
+    q.channel = 24;
+    CHECK(zb_network_request(&q));
     CHECK(zb_network_start(&a, 15, false) == ESP_OK && formed == 1 && r.ch == 24 && r.pan != 0x3a49);
     CHECK(zb_network_start(&a, 15, false) == ESP_OK && formed == 1 && kv().channel == 24);
     // 8) formation interrupted: the retry goes on with the same parameters, the temporary network is not adopted
-    CHECK(zb_network_request_new(12));
+    q.channel = 12;
+    CHECK(zb_network_request(&q));
     fail_form = 1;
     CHECK(zb_network_start(&a, 24, false) == ESP_FAIL);
     uint16_t want = kv().pan;
@@ -80,6 +83,43 @@ int main(void)
     // 9) force_new (host harness)
     formed = 0;
     CHECK(zb_network_start(&a, 11, true) == ESP_OK && formed == 1 && r.ch == 11);
+    // 10) own parameters for an empty radio: used as given, the rest generated; a radio with a network is adopted instead
+    memset(&q, 0, sizeof(q));
+    CHECK(!zb_net_req_parse("1A62", "dd:dd:dd:dd:dd:dd:dd:d1", "", &q));
+    q.channel = 19;
+    radio(0, 0); kvset = 0;
+    CHECK(zb_network_request(&q) && zb_network_start(&a, 11, false) == ESP_OK && formed == 1);
+    CHECK(r.ch == 19 && r.pan == 0x1a62 && r.ext == 0xddddddddddddddd1ULL && r.key[0] && r.key[15]);
+    radio(15, 0x3a49);
+    CHECK(zb_network_request(&q) && zb_network_start(&a, 11, false) == ESP_OK && !formed && r.pan == 0x3a49 && kv().pan == 0x3a49 && kv().key[0] == 0xAB);
+    // 11) overwrite with a full own identity; the info of the saved network
+    CHECK(!zb_net_req_parse("0x2b3c", "0102030405060708", "00112233-44556677-8899aabb-ccddeeff", &q));
+    q.channel = 0; // auto: the channel of the settings
+    q.overwrite = true;
+    CHECK(zb_network_request(&q));
+    zb_net_info_t in;
+    CHECK(zb_network_info(&in) && !in.exists);
+    CHECK(zb_network_start(&a, 21, false) == ESP_OK && formed == 1 && r.ch == 21 && r.pan == 0x2b3c && r.ext == 0x0102030405060708ULL && r.key[1] == 0x11 && r.key[15] == 0xff);
+    CHECK(zb_network_info(&in) && in.exists && in.key_known && in.channel == 21 && in.pan_id == 0x2b3c && in.net_key[15] == 0xff);
+    // 12) adopted from an NCP that hides the key, then erased: same identity, but never an all-zero key
+    radio(15, 0x3a49); kvset = 0; hide_key = 1;
+    CHECK(zb_network_start(&a, 11, false) == ESP_OK && zb_network_info(&in) && in.exists && !in.key_known);
+    radio(0, 0);
+    CHECK(zb_network_start(&a, 11, false) == ESP_OK && formed == 1 && r.pan == 0x3a49 && r.ch == 15 && r.key[0]);
+    CHECK(zb_network_info(&in) && in.key_known);
+    hide_key = 0;
+    // 13) input check
+    struct { const char *p, *e, *k, *err; } t[] = {
+        {"", "", "", NULL}, {NULL, NULL, NULL, NULL}, {"1", "", "", NULL}, {"fffd", "", "", NULL}, {"0", "", "", "badPanId"},
+        {"FFFF", "", "", "badPanId"}, {"fffe", "", "", "badPanId"}, {"12345", "", "", "badPanId"}, {"12g4", "", "", "badPanId"},
+        {"", "010203040506070", "", "badExtPanId"}, {"", "0000000000000000", "", "badExtPanId"}, {"", "ffffffffffffffff", "", "badExtPanId"},
+        {"", "01020304050607080", "", "badExtPanId"}, {"", "", "00112233445566778899aabbccddeef", "badNetKey"},
+        {"", "", "00112233445566778899aabbccddeeff0", "badNetKey"}, {"", "", "zz112233445566778899aabbccddeeff", "badNetKey"},
+        {"", "", "00000000000000000000000000000000", "badNetKey"}, {"", "", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", "badNetKey"}};
+    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        const char *x = zb_net_req_parse(t[i].p, t[i].e, t[i].k, &q);
+        if (t[i].err ? !x || strcmp(x, t[i].err) : x != NULL) { printf("FAIL parse case %d: %s\n", (int)i, x ? x : "ok"); fails++; }
+    }
     printf("test_network: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }
