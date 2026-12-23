@@ -45,6 +45,8 @@ uint8_t zb_core_permit_left(void);
 esp_err_t zb_permit_join(uint8_t seconds);   // any task; 0 = close
 void zb_core_set_max_devices(uint16_t n);     // live, any task (no new joins above the limit)
 void zb_core_force_new_network(void);        // before xzg_zigbee_start(): discard zbNet, form a new network
+bool zb_core_request_new_network(uint8_t channel); // explicit user request, kept over a restart: the next start forms a NEW network on
+                                                   // this channel (all devices must be paired again). false = bad channel / not saved
 void zb_core_forget_network(void);           // radio changed (adapter/port/URL): drop zbNet, next start adopts the NCP network
 
 // Optional hooks implemented by other modules of the component (weak; NULL when not linked)
