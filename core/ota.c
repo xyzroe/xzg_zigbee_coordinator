@@ -219,7 +219,7 @@ static void do_block(const zb_device_t *d, uint8_t ep, uint8_t tsn, uint16_t man
     o.s.block_period_ms = o.tune.min_block_period_ms > o.dev_period ? o.tune.min_block_period_ms : o.dev_period;
     uint32_t dt = now - o.t_first, done = o.s.offset - o.off_first;
     o.s.bytes_per_s = dt ? (uint32_t)((uint64_t)done * 1000 / dt) : 0;
-    o.s.eta_s = o.s.bytes_per_s ? (o.s.total - o.s.offset) / o.s.bytes_per_s : 0;
+    o.s.eta_s = o.s.bytes_per_s ? (o.s.total - o.s.offset + o.s.bytes_per_s - 1) / o.s.bytes_per_s : 0; // rounded up
     if (o.s.offset >= o.s.total)
         o.s.state = ZB_OTA_VERIFY;
     send(d, ep, b, zb_ota_build_block_rsp(b, tsn, ST_SUCCESS, o.force ? manuf : o.img_manuf, o.force ? type : o.img_type, o.img_ver, off, data, len));
