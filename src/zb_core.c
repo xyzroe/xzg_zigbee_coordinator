@@ -125,6 +125,8 @@ cJSON *zb_dev_json(const zb_device_t *d, bool full)
     uint8_t ps = (uint8_t)zbh_opt_num(d, "powerSource", d->power_source);
     cJSON_AddStringToObject(j, "power", zb_ps_name(ps));
     cJSON_AddNumberToObject(j, "powerSource", ps);
+    if (ps & ZB_PS_BACKUP)
+        cJSON_AddTrueToObject(j, "batteryBackup"); // bit7: mains/DC device with a secondary battery
     cJSON_AddNumberToObject(j, "lqi", d->lqi);
     cJSON_AddNumberToObject(j, "lastSeen", d->last_seen);
     cJSON_AddStringToObject(j, "interview", d->interview == ZB_IV_DONE ? "done" : zb_iv_name(d->interview));
@@ -333,6 +335,7 @@ static void on_aps(const zb_evt_t *e)
     touch(d, e->lqi);
     if (e->profile == 0xA1E0 || !e->len)
         return;
+    zb_iv_on_rx(d);
     if (zb_iv_on_zcl(d, e))
         return;
     if (e->cluster == ZCL_CLUSTER_GROUPS && e->profile == 0x0104)
