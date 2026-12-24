@@ -41,6 +41,14 @@ void zb_iv_start(zb_device_t *d);
 void zb_iv_on_zdo(zb_device_t *d, const zb_evt_t *e);
 bool zb_iv_on_zcl(zb_device_t *d, const zb_evt_t *e); // true = consumed
 void zb_iv_tick(void);
+// ota.c: OTA Upgrade server (cluster 0x0019), core task only; frame builders exported for the host test
+bool zb_ota_on_zcl(zb_device_t *d, const zb_evt_t *e); // true = consumed
+void zb_ota_tick(void);
+size_t zb_ota_build_notify(uint8_t *out, uint8_t tsn);
+size_t zb_ota_build_qni_rsp(uint8_t *out, uint8_t tsn, uint8_t status, uint16_t manuf, uint16_t type, uint32_t ver, uint32_t size);
+size_t zb_ota_build_block_rsp(uint8_t *out, uint8_t tsn, uint8_t status, uint16_t manuf, uint16_t type, uint32_t ver, uint32_t off, const uint8_t *data, uint8_t n);
+size_t zb_ota_build_end_rsp(uint8_t *out, uint8_t tsn, uint16_t manuf, uint16_t type, uint32_t ver);
+size_t zb_ota_build_read_attrs(uint8_t *out, uint8_t tsn);
 void zb_iv_forget(zb_device_t *d);
 
 // network.c
