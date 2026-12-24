@@ -41,6 +41,7 @@ void zb_iv_start(zb_device_t *d);
 void zb_iv_on_zdo(zb_device_t *d, const zb_evt_t *e);
 bool zb_iv_on_zcl(zb_device_t *d, const zb_evt_t *e); // true = consumed
 void zb_iv_tick(void);
+void zb_iv_on_rx(zb_device_t *d); // any message of a device: resumes a lost Basic step
 // ota.c: OTA Upgrade server (cluster 0x0019), core task only; frame builders exported for the host test
 bool zb_ota_on_zcl(zb_device_t *d, const zb_evt_t *e); // true = consumed
 void zb_ota_tick(void);

@@ -113,6 +113,7 @@ int main(void)
         d->rx_on_idle = true;
         d->logical_type = 1;
         snprintf(d->name, sizeof(d->name), "Lamp %d", i);
+        snprintf(d->model, sizeof(d->model), "Lamp"); // a real interview has one (no model = Basic is asked again)
         CHECK(zb_devdb_save(d) == ESP_OK);
     }
     int files, f2;

@@ -20,6 +20,14 @@
 static const char *TAG = "zb_glue";
 
 static struct { uint64_t ieee; uint8_t ep, tries; uint32_t due; char json[96]; } s_pend;
+// A set for a device whose interview (or library lookup) is still running is kept here and sent when it is finished.
+// Sending at once raced the interview: the frames of the command took the place of the interview requests in the
+// (indirect) queue of a sleepy device and the Basic step was lost (no manufacturer/model = no library, missing data).
+// homed has no actions before the interview is finished (the command is simply not possible); we keep it instead.
+#define DEFER_N 4
+#define DEFER_MS 120000u
+static struct { uint64_t ieee; uint8_t ep; uint32_t ms; char json[96]; } s_defer[DEFER_N];
+static bool set_busy(const zb_device_t *d) { return d->interview != ZB_IV_DONE || d->lib_state == ZB_LIB_PENDING; }
 static void sse_state(const zb_device_t *d);
 static void rst_tick(uint32_t now) // homed "<property>ResetTimeout" for any property (handlers keep the timers)
 {
@@ -420,37 +428,57 @@ static void read_scaling(zb_device_t *d)
     for (int k = 0; k < d->n_ep; k++)
         for (int j = 0; j < d->ep[k].n_in; j++) {
             uint16_t c = d->ep[k].in[j];
-            static const uint16_t el[] = {0x0600, 0x0601, 0x0602, 0x0603, 0x0604, 0x0605}, me[] = {0x0301, 0x0302};
+            static const uint16_t el[] = {0x0600, 0x0601, 0x0602, 0x0603, 0x0604, 0x0605}, me[] = {0x0301, 0x0302},
+                                  dc[] = {0x0200, 0x0201, 0x0202, 0x0203, 0x0204, 0x0205};
             if (c != 0x0B04 && c != 0x0702)
                 continue;
             uint8_t z[24];
             size_t n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, c == 0x0B04 ? el : me, c == 0x0B04 ? 6 : 2);
             zb_core_send_zcl(d, d->ep[k].ep, c, z, n);
+            if (c == 0x0B04) { // DC multipliers/divisors (0x0100 dcVoltage, 0x0103 dcCurrent, 0x0106 dcPower)
+                n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, dc, 6);
+                zb_core_send_zcl(d, d->ep[k].ep, c, z, n);
+            }
         }
 }
 
-typedef struct { int64_t v[8]; bool have[8]; } scal_t;
+// 0..5 AC (0x0600..0x0605), 6..7 metering (0x0301, 0x0302), 8..13 DC (0x0200..0x0205)
+typedef struct { int64_t v[14]; bool have[14]; } scal_t;
 static void scal_cb(const zcl_attr_t *a, void *arg)
 {
     scal_t *s = arg;
     int64_t v;
-    int i = a->id >= 0x0600 && a->id <= 0x0605 ? a->id - 0x0600 : a->id == 0x0301 ? 6 : a->id == 0x0302 ? 7 : -1;
+    int i = a->id >= 0x0600 && a->id <= 0x0605 ? a->id - 0x0600 : a->id == 0x0301 ? 6 : a->id == 0x0302 ? 7
+          : a->id >= 0x0200 && a->id <= 0x0205 ? 8 + a->id - 0x0200 : -1;
     if (i >= 0 && !a->status && zcl_attr_int(a, &v) && v > 0) {
         s->v[i] = v;
         s->have[i] = true;
     }
 }
 
-static void opt_div(zb_device_t *d, const char *k, scal_t *s, int mul, int div)
+static bool opt_div(zb_device_t *d, const char *k, scal_t *s, int mul, int div)
 {
     if (!s->have[div] && !s->have[mul])
-        return;
+        return false;
     double f = (double)(s->have[div] ? s->v[div] : 1) / (double)(s->have[mul] ? s->v[mul] : 1);
     if (!d->options)
         d->options = cJSON_CreateObject();
     cJSON_DeleteItemFromObject(d->options, k);
     cJSON_AddNumberToObject(d->options, k, f);
     ZB_LOGI(TAG, "%s: generic %s = %g", d->name, k, f);
+    return true;
+}
+
+// The DC divider of a device that has only the AC scaling: the same factor (homed sets ac*Divider and dc*Divider always
+// together). Without it a device reporting both 0x0505 and 0x0100 (ZigUSB C6) showed 5.16 V and at once 516 V: the same
+// "voltage" key, written scaled from 0x0505 and raw from 0x0100.
+static void dc_like_ac(zb_device_t *d, const char *dc, const char *ac)
+{
+    const cJSON *a = d->options ? cJSON_GetObjectItemCaseSensitive(d->options, ac) : NULL;
+    if (!cJSON_IsNumber(a) || cJSON_GetObjectItemCaseSensitive(d->options, dc))
+        return;
+    cJSON_AddNumberToObject(d->options, dc, a->valuedouble);
+    ZB_LOGI(TAG, "%s: generic %s = %g (as %s)", d->name, dc, a->valuedouble, ac);
 }
 
 // generic light (homed InterviewStatus::ColorCapabilities + recognizeDevice CLUSTER_COLOR_CONTROL):
@@ -526,7 +554,7 @@ static bool on_scaling(zb_device_t *d, const zb_evt_t *e)
     scal_t s = {0};
     zcl_parse_attrs(h.cmd, e->data + h.hdr_len, e->len - h.hdr_len, scal_cb, &s);
     int got = 0;
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 14; i++)
         got += s.have[i];
     if (!got)
         return false;
@@ -534,6 +562,12 @@ static bool on_scaling(zb_device_t *d, const zb_evt_t *e)
         opt_div(d, "acVoltageDivider", &s, 0, 1);
         opt_div(d, "acCurrentDivider", &s, 2, 3);
         opt_div(d, "acPowerDivider", &s, 4, 5);
+        opt_div(d, "dcVoltageDivider", &s, 8, 9);
+        opt_div(d, "dcCurrentDivider", &s, 10, 11);
+        opt_div(d, "dcPowerDivider", &s, 12, 13);
+        dc_like_ac(d, "dcVoltageDivider", "acVoltageDivider"); // no-op once the device answered its own DC scaling
+        dc_like_ac(d, "dcCurrentDivider", "acCurrentDivider");
+        dc_like_ac(d, "dcPowerDivider", "acPowerDivider");
     } else
         opt_div(d, "energyDivider", &s, 6, 7);
     zb_core_save(d);
@@ -657,8 +691,54 @@ void zb_hook_status(void)
     probe_start();
 }
 
+static bool defer_set(const zb_device_t *d, uint8_t ep, const char *json)
+{
+    if (strlen(json) >= sizeof(s_defer[0].json))
+        return false;
+    int k = 0;
+    for (int i = 0; i < DEFER_N; i++) { // the same device and endpoint: the newer command wins; else a free/the oldest slot
+        if (s_defer[i].ieee == d->ieee && s_defer[i].ep == ep) { k = i; break; }
+        if (!s_defer[i].ieee || (s_defer[k].ieee && (int32_t)(s_defer[i].ms - s_defer[k].ms) < 0))
+            k = i;
+    }
+    s_defer[k].ieee = d->ieee;
+    s_defer[k].ep = ep;
+    s_defer[k].ms = zb_ms();
+    strcpy(s_defer[k].json, json);
+    return true;
+}
+
+static void defer_tick(uint32_t now)
+{
+    for (int i = 0; i < DEFER_N; i++) {
+        if (!s_defer[i].ieee)
+            continue;
+        zb_device_t *d = zb_dev_find(s_defer[i].ieee);
+        bool old = now - s_defer[i].ms > DEFER_MS;
+        if (!d || d->removed || d->interview == ZB_IV_FAILED || old) {
+            ZB_LOGW(TAG, "%016llx: deferred set %s dropped (%s)", (unsigned long long)s_defer[i].ieee, s_defer[i].json,
+                    !d || d->removed ? "gone" : old ? "interview too long" : "interview failed");
+            s_defer[i].ieee = 0;
+            continue;
+        }
+        if (set_busy(d))
+            continue;
+        char j[sizeof(s_defer[i].json)];
+        uint8_t ep = s_defer[i].ep;
+        strcpy(j, s_defer[i].json);
+        s_defer[i].ieee = 0;
+        ZB_LOGI(TAG, "%s: interview finished, sending deferred set %s", d->name, j);
+        zb_glue_set(d, ep, j);
+    }
+}
+
 void zb_glue_set(zb_device_t *d, uint8_t ep, const char *json)
 {
+    if (set_busy(d)) {
+        bool ok = defer_set(d, ep, json);
+        ZB_LOGW(TAG, "%s set %s during the interview (%s): %s", d->name, json, zb_iv_name(d->interview), ok ? "deferred" : "dropped (too long)");
+        return;
+    }
     if (strlen(json) < sizeof(s_pend.json)) { // resent once when the device does not report back (lost first frame after boot)
         s_pend.ieee = d->ieee;
         s_pend.ep = ep;
@@ -756,6 +836,7 @@ void zb_glue_tick(void) // 100 ms, core task
 {
     lib_watch();
     boot_tick(zb_ms());
+    defer_tick(zb_ms());
     zb_mqtt_tick();
     zb_diag_tick();
     if (zb_disc_tick)

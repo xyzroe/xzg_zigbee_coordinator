@@ -95,7 +95,7 @@ static void finish(iv_ctx_t *c, bool ok)
         if (zb_lib_request && zb_lib_request(d->lib_hash, d->manuf, d->model) == ESP_OK)
             d->lib_state = ZB_LIB_PENDING;
         d->interview = ZB_IV_DONE;
-        if (!d->name[0])
+        if (!d->name[0] || (d->model[0] && !strcmp(d->name, s))) // also a resumed interview: IEEE name -> model
             snprintf(d->name, sizeof(d->name), "%s", d->model[0] ? d->model : s);
         ZB_LOGI(TAG, "%s interview done: \"%s\" / \"%s\" fw \"%s\" eps %u lib %08lx", s, d->manuf, d->model, d->fw, d->n_ep,
                 (unsigned long)d->lib_hash);
@@ -147,7 +147,7 @@ static bool has_in(const zb_endpoint_t *e, uint16_t cl)
     return false;
 }
 
-static void after_eps(iv_ctx_t *c)
+static void after_eps_ep(iv_ctx_t *c)
 {
     zb_device_t *d = c->d;
     c->basic_ep = d->n_ep ? d->ep[0].ep : 1;
@@ -156,6 +156,11 @@ static void after_eps(iv_ctx_t *c)
             c->basic_ep = d->ep[i].ep;
             break;
         }
+}
+
+static void after_eps(iv_ctx_t *c)
+{
+    after_eps_ep(c);
     set_state(c, ZB_IV_BASIC);
 }
 
@@ -251,6 +256,15 @@ bool zb_iv_on_zcl(zb_device_t *d, const zb_evt_t *e)
         return false;
     if (h.cmd != ZCL_CMD_READ_ATTR_RSP && h.cmd != ZCL_CMD_REPORT_ATTR)
         return false;
+    if (d->interview == ZB_IV_DONE && !d->model[0]) { // Basic step was lost (timed out): resumed by any Basic answer
+        zcl_parse_attrs(h.cmd, e->data + h.hdr_len, e->len - h.hdr_len, on_basic_attr, d);
+        if (!d->model[0])
+            return false;
+        iv_ctx_t tmp = {.d = d};
+        ZB_LOGI(TAG, "%04x: Basic attributes arrived after the interview, finishing it again", d->nwk);
+        finish(&tmp, true); // library lookup with the model, "interviewFinished" = bindings/reporting/discovery again
+        return h.cmd == ZCL_CMD_READ_ATTR_RSP;
+    }
     if (d->interview == ZB_IV_DONE) { // homed takes the application version from any basic report/read response
         uint8_t ver = d->version;
         zcl_parse_attrs(h.cmd, e->data + h.hdr_len, e->len - h.hdr_len, on_version_attr, d);
@@ -266,6 +280,39 @@ bool zb_iv_on_zcl(zb_device_t *d, const zb_evt_t *e)
     else if (!c) // no interview running (failed earlier): homed would finish a LUMI device on its timeout
         lumi_finish(d);
     return step && h.cmd == ZCL_CMD_READ_ATTR_RSP;
+}
+
+// The Basic step of a device whose interview finished without a model (Basic timed out, e.g. a command of the user took
+// its place in the queue of a sleepy device): asked again right after a message of the device (a sleepy device listens
+// only then), at most every IV_RESUME_MS and IV_RESUME_TRIES times per device and boot.
+#define IV_RESUME_MS 60000u
+#define IV_RESUME_TRIES 5
+void zb_iv_on_rx(zb_device_t *d)
+{
+    static struct { uint64_t ieee; uint32_t ms; uint8_t n; } s_res[IV_MAX];
+    if (d->interview != ZB_IV_DONE || d->model[0] || !d->n_ep)
+        return;
+    int k = 0;
+    for (int i = 0; i < IV_MAX; i++) {
+        if (s_res[i].ieee == d->ieee) { k = i; goto found; }
+        if ((int32_t)(s_res[i].ms - s_res[k].ms) < 0)
+            k = i;
+    }
+    s_res[k].ieee = d->ieee;
+    s_res[k].n = 0;
+    s_res[k].ms = zb_ms() - IV_RESUME_MS;
+found:
+    if (s_res[k].n >= IV_RESUME_TRIES || zb_ms() - s_res[k].ms < IV_RESUME_MS)
+        return;
+    s_res[k].ms = zb_ms();
+    s_res[k].n++;
+    iv_ctx_t c = {.d = d, .retries = 2}; // short form (model first): the long read was what failed before
+    after_eps_ep(&c);
+    static const uint16_t ids[] = {ZCL_BASIC_MANUF, ZCL_BASIC_MODEL, ZCL_BASIC_POWER, ZCL_BASIC_SW_BUILD, ZCL_BASIC_APP_VER};
+    uint8_t z[24];
+    size_t n = zclf_build_read(z, sizeof(z), zb_core_tsn(), 0, ids, s_res[k].n & 1 ? 5 : 2);
+    esp_err_t e = zb_core_send_zcl(d, c.basic_ep, ZCL_CLUSTER_BASIC, z, n);
+    ZB_LOGI(TAG, "%04x: no model after the interview, Basic read again (%u): %s", d->nwk, s_res[k].n, e == ESP_OK ? "sent" : "failed");
 }
 
 void zb_iv_tick(void)

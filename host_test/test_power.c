@@ -8,17 +8,18 @@ int main(void)
 {
     EQ(0x00, "unknown");
     EQ(0x01, "mains");   // mains single phase
-    EQ(0x02, "battery"); // mains 3-phase: homed checks only 0x01/0x04
+    EQ(0x02, "mains");   // mains 3-phase (homed: battery, ZCL: mains)
     EQ(0x03, "battery");
-    EQ(0x04, "mains");   // DC
-    EQ(0x05, "battery"); // emergency mains constantly powered (homed: not mains)
-    EQ(0x06, "battery"); // emergency mains + transfer switch (homed: not mains)
+    EQ(0x04, "dc");      // DC source
+    EQ(0x05, "mains");   // emergency mains constantly powered (homed: battery)
+    EQ(0x06, "mains");   // emergency mains + transfer switch (homed: battery)
     EQ(0x81, "mains");   // bit7 = battery backup, masked
     EQ(0x83, "battery");
-    EQ(0x84, "mains");
+    EQ(0x84, "dc");
+    EQ(0x07, "battery"); // reserved: as homed
     EQ(0x80, "battery"); // bit7 alone: known, (ps&0x7F)=0 -> homed batteryPowered()
     EQ(0x7F, "battery");
-    if (zb_ps_battery(0x81) || !zb_ps_battery(0x00)) { printf("FAIL zb_ps_battery\n"); fails++; }
+    if (zb_ps_battery(0x81) || zb_ps_battery(0x04) || zb_ps_battery(0x02) || !zb_ps_battery(0x00) || !zb_ps_battery(0x03)) { printf("FAIL zb_ps_battery\n"); fails++; }
     printf("test_power: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }
