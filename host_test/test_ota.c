@@ -235,11 +235,88 @@ static void test_tuning(void)
     remove(IMG);
 }
 
+static void page(zb_device_t *d, uint8_t tsn, uint32_t off, uint8_t max, uint16_t psz, uint16_t sp)
+{
+    uint8_t z[] = {0x01, tsn, 0x04, 0x00, 0x34, 0x12, 0x42, 0x00, 4, 3, 2, 1, off, off >> 8, off >> 16, off >> 24, max,
+                   psz, psz >> 8, sp, sp >> 8};
+    rx(d, z, sizeof(z));
+}
+static void test_page(void)
+{
+    zb_ota_status_t s;
+    mkimg(200);                                 // total = 56 + 200 = 256
+    CHECK(zb_ota_get_page() == false);
+    // default OFF: Page Request -> Default Response UNSUP_CLUSTER_COMMAND (0x81), byte exact
+    CHECK(zb_ota_start(0x2222, IMG, true) == ESP_OK);
+    tick(100);
+    qni(&dev2, 0x1234, 0x0042, 0);
+    page(&dev2, 0x21, 0, 64, 256, 0);
+    { const uint8_t ex[] = {0x18, 0x21, 0x0B, 0x04, 0x81}; CHECK(tx_len == 5 && eq(tx, ex, 5)); }
+    zb_ota_get(&s); CHECK(!s.use_page && !s.page_mode);
+    // ON: page 100 B, device max 40, block_size 32, spacing 0 -> tuning 200 ms wins
+    CHECK((zb_ota_set_page(true), zb_ota_set_tuning(&(zb_ota_tuning_t){32, 200})) == ESP_OK);
+    int n0 = tx_n;
+    page(&dev2, 0x22, 0, 40, 100, 0);
+    CHECK(tx_n == n0 + 1);                      // first block at once
+    { const uint8_t ex[] = {0x19, 0x22, 0x05, 0x00, 0x34, 0x12, 0x42, 0x00, 4, 3, 2, 1, 0, 0, 0, 0, 32};
+      CHECK(tx_len == 17 + 32 && eq(tx, ex, 17)); }
+    tick(100); CHECK(tx_n == n0 + 1);
+    tick(100); CHECK(tx_n == n0 + 2 && tx[12] == 32 && tx[16] == 32);
+    tick(200); CHECK(tx_n == n0 + 3 && tx[12] == 64 && tx[16] == 32);
+    tick(200); CHECK(tx_n == n0 + 4 && tx[12] == 96 && tx[16] == 4); // page tail: 100 - 96
+    tick(200); CHECK(tx_n == n0 + 4);           // page done, waits for the next request
+    zb_ota_get(&s); CHECK(s.use_page && s.page_mode && s.offset == 100 && s.block_period_ms == 200 && s.state == ZB_OTA_TRANSFER);
+    // device spacing 300 beats tuning 200; resend mid-page restarts from the new offset
+    page(&dev2, 0x23, 100, 64, 200, 300);
+    CHECK(tx_n == n0 + 5 && tx[1] == 0x23 && tx[12] == 100 && tx[16] == 32);
+    tick(300); CHECK(tx_n == n0 + 6 && tx[12] == 132);
+    page(&dev2, 0x24, 120, 64, 200, 0);         // resend from 120
+    CHECK(tx_n == n0 + 7 && tx[1] == 0x24 && tx[12] == 120);
+    // Block Request mid-page stops the burst (Block path unchanged)
+    block(&dev2, 152, 64);                      // paced like any block request (200 ms)
+    CHECK(tx_n == n0 + 7);
+    tick(200);
+    CHECK(tx_n == n0 + 8 && tx[12] == 152 && tx[16] == 32);
+    tick(1000); CHECK(tx_n == n0 + 8);
+    // last short page: spacing 0 -> all due blocks in one tick, capped at file end (256)
+    (zb_ota_set_page(true), zb_ota_set_tuning(&(zb_ota_tuning_t){64, 0}));
+    page(&dev2, 0x25, 184, 64, 1000, 0);
+    zb_ota_get(&s); CHECK(s.state == ZB_OTA_VERIFY && s.offset == 256 && tx[12] == 0xF8 && tx[16] == 8);
+    CHECK(tx_n == n0 + 10);                     // 64 + 8
+    uint8_t end[] = {0x01, 0x30, 0x06, 0x00, 0x34, 0x12, 0x42, 0x00, 4, 3, 2, 1};
+    rx(&dev2, end, sizeof(end));
+    zb_ota_get(&s); CHECK(s.state == ZB_OTA_DONE);
+    // cancel mid-page: next due block becomes ABORT
+    CHECK(zb_ota_start(0x2222, IMG, true) == ESP_OK);
+    (zb_ota_set_page(true), zb_ota_set_tuning(&(zb_ota_tuning_t){32, 500}));
+    tick(100);
+    qni(&dev2, 0x1234, 0x0042, 0);
+    page(&dev2, 0x26, 0, 64, 128, 0);
+    zb_ota_get(&s); CHECK(s.page_mode == true);
+    CHECK(zb_ota_cancel() == ESP_OK);
+    tick(500);
+    CHECK(tx_len == 4 && tx[3] == 0x95);
+    zb_ota_get(&s); CHECK(s.state == ZB_OTA_CANCELLED);
+    // timeout: no requests after a page -> FAILED 0x94 as for blocks
+    CHECK(zb_ota_start(0x2222, IMG, true) == ESP_OK);
+    tick(100);
+    qni(&dev2, 0x1234, 0x0042, 0);
+    (zb_ota_set_page(true), zb_ota_set_tuning(&(zb_ota_tuning_t){64, 0}));
+    page(&dev2, 0x27, 0, 64, 64, 0);
+    for (int i = 0; i < 1000; i++) tick(100);
+    zb_ota_get(&s); CHECK(s.state == ZB_OTA_FAILED && s.zcl_status == 0x94);
+    // malformed (short) page request ignored
+    { uint8_t z[] = {0x01, 0x28, 0x04, 0x00, 0x34, 0x12}; int n1 = tx_n; rx(&dev2, z, sizeof(z)); CHECK(tx_n == n1); }
+    (zb_ota_set_page(false), zb_ota_set_tuning(&(zb_ota_tuning_t){64, 0}));
+    remove(IMG);
+}
+
 int main(void)
 {
     test_frames();
     test_session();
     test_tuning();
+    test_page();
     printf("test_ota: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

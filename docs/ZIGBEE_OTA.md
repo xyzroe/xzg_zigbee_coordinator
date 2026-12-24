@@ -35,6 +35,19 @@ Maximum per stack: **64 B data for ZBOSS NCP, Z-Stack MT and EZSP**. A response 
 limit of one unfragmented APS frame with NWK security (about 82 B); more would be fragmented by the radio or rejected, so
 `ZB_OTA_BLOCK_MAX` was not raised. Smaller blocks are only useful for weak links; the speed lever is the request rate of the device.
 
+## Image Page Request (optional, default OFF)
+
+`zb_ota_set_page(true)` / `zb_ota_get_page()` (kept across sessions; `zb_ota_tuning_t` and its setters are unchanged).
+Status: `use_page` (setting) and `page_mode` (the device actually used page requests in this session and they were served).
+
+- OFF: Image Page Request (0x04) is answered with a Default Response UNSUP_CLUSTER_COMMAND (0x81); devices fall back to Image Block Requests (HOMEd behaviour).
+- ON: request parsed per ZCL 11.13.6.4 (field control, manuf, type, version, offset, Maximum Data Size, Page Size, Response Spacing [, IEEE if fc bit 0]).
+  The server sends consecutive Image Block Responses (same TSN) from `offset` up to `offset + page_size` (capped at the file end: last short page),
+  each `<= min(block_size, Maximum Data Size)`, the first at once, the next ones every `max(Response Spacing, min_block_period_ms)`.
+  Driven by the 100 ms core tick: spacing below 100 ms sends the due blocks together (max 8 per tick). State: 7 fields, no malloc.
+- A repeated page request restarts the burst from its offset; an Image Block Request stops the burst and is served on the normal (paced) block path.
+- Cancel: the next due block is an ABORT response. Timeout: the session timeout runs from the last sent block, as for blocks.
+
 ## Protocol (HOMEd behaviour, `zigbee.cpp` otaControl / CLUSTER_OTA_UPGRADE)
 ```
 IDLE --start--> WAIT_QUERY: Image Notify (unicast, payload type 0, jitter 100) now and every 15 s, 8 times -> FAILED 0x94
@@ -61,6 +74,6 @@ VERIFY --Upgrade End status 0--> Upgrade End rsp (current time 0, upgrade time 0
 one open `FILE` during a session.
 
 ## Not done (yet)
-- Image Page Request (0x04), Wait For Data (pacing is done by delaying the response).
+- Wait For Data (pacing is done by delaying the response).
 - Re-query on device announce after DONE (only the 60 s timer).
 - More than one session at a time.

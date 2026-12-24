@@ -31,6 +31,9 @@ typedef struct {
     uint16_t block_period_ms;        // effective pacing: max(tuning, device Minimum Block Period)
     uint32_t bytes_per_s;            // average since the first block of the session
     uint32_t eta_s;                  // remaining bytes / bytes_per_s (0 = unknown)
+    // Image Page Request (appended)
+    bool     use_page;               // tuning.use_page at the time of the snapshot
+    bool     page_mode;              // the device used Image Page Requests in this session (and they were served)
 } zb_ota_status_t;
 esp_err_t zb_ota_query(uint64_t ieee);            // read attrs + Image Notify; async, result via hook/status
 esp_err_t zb_ota_start(uint64_t ieee, const char *path, bool force); // force: ignore manuf/type mismatch
@@ -46,3 +49,8 @@ typedef struct {
 } zb_ota_tuning_t;
 esp_err_t zb_ota_set_tuning(const zb_ota_tuning_t *t);  // ESP_ERR_INVALID_ARG when block_size out of range
 void      zb_ota_get_tuning(zb_ota_tuning_t *t);
+// Image Page Request (cmd 0x04), default OFF, kept across sessions. On: a page request is served as a burst of Image Block
+// Responses (each <= min(block_size, device Maximum Data Size)) spaced by max(device Response Spacing, min_block_period_ms).
+// Off: answered UNSUP_CLUSTER_COMMAND, the device falls back to Image Block Requests.
+void      zb_ota_set_page(bool on);
+bool      zb_ota_get_page(void);

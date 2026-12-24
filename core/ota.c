@@ -41,7 +41,9 @@ static struct {
     zb_ota_tuning_t tune;
     uint16_t dev_period;                             // device Minimum Block Period from its last request
     uint32_t t_tx, t_first, off_first; bool have_first; // pacing / speed
+    bool use_page;
     struct { bool on; uint8_t tsn, ep, max; uint16_t nwk; uint32_t off; uint16_t manuf, type; } pend; // deferred request
+    struct { bool on; uint8_t tsn, ep, max; uint16_t manuf, type, sp; uint32_t off, end, due; } page; // Image Page burst
 } o = {.tune = {64, 0}};
 
 // ---- frame builders (byte-exact ZCL 11.13; out >= 17 + data) ----
@@ -187,7 +189,8 @@ static void on_qni(const zb_device_t *d, const zb_evt_t *e, const zcl_hdr_t *h, 
         o.s.state = ZB_OTA_TRANSFER;
     send(d, e->src_ep, b, zb_ota_build_qni_rsp(b, h->tsn, ST_SUCCESS, o.force ? manuf : o.img_manuf, o.force ? type : o.img_type, o.img_ver, o.s.total));
 }
-static void do_block(const zb_device_t *d, uint8_t ep, uint8_t tsn, uint16_t manuf, uint16_t type, uint32_t off, uint8_t max)
+// returns data bytes sent, -1 when an ABORT was sent
+static int do_block(const zb_device_t *d, uint8_t ep, uint8_t tsn, uint16_t manuf, uint16_t type, uint32_t off, uint8_t max)
 {
     uint8_t b[17 + OTA_BLOCK_MAX];
     bool mine = d->ieee == o.s.ieee && (o.s.state == ZB_OTA_TRANSFER || o.s.state == ZB_OTA_VERIFY);
@@ -195,7 +198,7 @@ static void do_block(const zb_device_t *d, uint8_t ep, uint8_t tsn, uint16_t man
         send(d, ep, b, zb_ota_build_block_rsp(b, tsn, ST_ABORT, 0, 0, 0, 0, NULL, 0));
         if (mine)
             finish(o.abort_req ? ZB_OTA_CANCELLED : ZB_OTA_FAILED, ST_ABORT);
-        return;
+        return -1;
     }
     uint32_t left = o.s.total - off;
     uint8_t cap = o.tune.block_size;
@@ -206,7 +209,7 @@ static void do_block(const zb_device_t *d, uint8_t ep, uint8_t tsn, uint16_t man
     if (len && (fseek(o.f, (long)off, SEEK_SET) || fread(data, 1, len, o.f) != len)) {
         send(d, ep, b, zb_ota_build_block_rsp(b, tsn, ST_ABORT, 0, 0, 0, 0, NULL, 0));
         finish(ZB_OTA_FAILED, ST_ABORT);
-        return;
+        return -1;
     }
     uint32_t now = zb_ms();
     o.t_last = o.t_tx = now;
@@ -223,6 +226,7 @@ static void do_block(const zb_device_t *d, uint8_t ep, uint8_t tsn, uint16_t man
     if (o.s.offset >= o.s.total)
         o.s.state = ZB_OTA_VERIFY;
     send(d, ep, b, zb_ota_build_block_rsp(b, tsn, ST_SUCCESS, o.force ? manuf : o.img_manuf, o.force ? type : o.img_type, o.img_ver, off, data, len));
+    return len;
 }
 static void on_block(const zb_device_t *d, const zb_evt_t *e, const zcl_hdr_t *h, const uint8_t *p, size_t n)
 {
@@ -231,6 +235,7 @@ static void on_block(const zb_device_t *d, const zb_evt_t *e, const zcl_hdr_t *h
     uint16_t manuf = rd16(p + 1), type = rd16(p + 3);
     uint32_t off = rd32(p + 9);
     uint8_t max = p[13];
+    o.page.on = false; // a Block Request mid-page wins
     size_t q = 14 + ((p[0] & 1) ? 8 : 0);
     o.dev_period = ((p[0] & 2) && n >= q + 2) ? rd16(p + q) : 0;
     uint32_t per = o.tune.min_block_period_ms > o.dev_period ? o.tune.min_block_period_ms : o.dev_period;
@@ -241,6 +246,55 @@ static void on_block(const zb_device_t *d, const zb_evt_t *e, const zcl_hdr_t *h
     }
     o.pend.on = false;
     do_block(d, e->src_ep, h->tsn, manuf, type, off, max);
+}
+// Image Page burst: one block now if due; next due = due + spacing (several per tick when spacing < tick, max 8)
+static void page_step(const zb_device_t *d, uint32_t now)
+{
+    for (int k = 0; k < 8 && o.page.on && (int32_t)(now - o.page.due) >= 0; k++) {
+        uint32_t left = o.page.end - o.page.off;
+        uint8_t mx = o.page.max;
+        if (mx > left)
+            mx = (uint8_t)left;
+        int len = do_block(d, o.page.ep, o.page.tsn, o.page.manuf, o.page.type, o.page.off, mx);
+        if (len <= 0 || o.s.state != ZB_OTA_TRANSFER) { o.page.on = false; break; }
+        o.page.off += (uint32_t)len;
+        o.page.due += o.page.sp;
+        if (o.page.off >= o.page.end)
+            o.page.on = false; // device sends the next Page Request (or Block Requests for gaps)
+    }
+}
+// ZCL 11.13.6.4: fc, manuf, type, ver, offset, max data size, page size, response spacing [, IEEE]
+static void on_page(const zb_device_t *d, const zb_evt_t *e, const zcl_hdr_t *h, const uint8_t *p, size_t n)
+{
+    if (!o.use_page) {
+        def_rsp(d, e, h, ST_UNSUP_CL_CMD); // device falls back to Image Block Requests
+        return;
+    }
+    if (n < 18)
+        return;
+    o.pend.on = false;
+    uint16_t manuf = rd16(p + 1), type = rd16(p + 3), psz = rd16(p + 14), sp = rd16(p + 16);
+    uint32_t off = rd32(p + 9);
+    uint8_t max = p[13];
+    bool mine = d->ieee == o.s.ieee && o.s.state == ZB_OTA_TRANSFER && !o.abort_req && o.f && off < o.s.total && max && psz;
+    if (!mine) {
+        o.page.on = false;
+        do_block(d, e->src_ep, h->tsn, manuf, type, off, max); // sends ABORT (or a single block at EOF edge)
+        return;
+    }
+    uint32_t end = off + psz;
+    if (end > o.s.total)
+        end = o.s.total; // last short page
+    o.dev_period = 0;
+    o.s.page_mode = true;
+    o.page.on = true; // a resent page request restarts from its offset
+    o.page.tsn = h->tsn; o.page.ep = e->src_ep; o.page.max = max; o.page.manuf = manuf; o.page.type = type;
+    o.page.off = off; o.page.end = end;
+    o.page.sp = sp > o.tune.min_block_period_ms ? sp : o.tune.min_block_period_ms;
+    o.page.due = zb_ms();
+    o.t_last = o.page.due;
+    page_step(d, o.page.due);
+    o.s.block_period_ms = o.page.sp;
 }
 static void on_end(const zb_device_t *d, const zb_evt_t *e, const zcl_hdr_t *h, const uint8_t *p, size_t n)
 {
@@ -323,7 +377,7 @@ bool zb_ota_on_zcl(zb_device_t *d, const zb_evt_t *e)
     case 0x01: on_qni(d, e, &h, p, n); break;
     case 0x03: on_block(d, e, &h, p, n); break;
     case 0x06: on_end(d, e, &h, p, n); break;
-    case 0x04: def_rsp(d, e, &h, ST_UNSUP_CL_CMD); break; // no Image Page Request (HOMEd neither): device falls back to blocks
+    case 0x04: on_page(d, e, &h, p, n); break; // optional (tuning.use_page), else UNSUP: device falls back to blocks
     default: def_rsp(d, e, &h, ST_UNSUP_CL_CMD); break;
     }
     emit();
@@ -342,6 +396,12 @@ void zb_ota_tick(void)
             o.pend.on = false;
             do_block(d, o.pend.ep, o.pend.tsn, o.pend.manuf, o.pend.type, o.pend.off, o.pend.max);
         }
+    }
+    if (o.page.on) {
+        if (!d || o.s.state != ZB_OTA_TRANSFER)
+            o.page.on = false;
+        else
+            page_step(d, now);
     }
     if (o.query_req) {
         o.query_req = false;
@@ -454,7 +514,9 @@ esp_err_t zb_ota_start(uint64_t ieee, const char *path, bool force)
     o.force = force;
     o.abort_req = o.query_req = false;
     o.requery_at = 0;
-    o.pend.on = o.have_first = false;
+    o.pend.on = o.have_first = o.page.on = false;
+    o.s.page_mode = false;
+    o.s.use_page = o.use_page;
     o.dev_period = 0;
     o.s.block_size = 0; o.s.block_period_ms = 0; o.s.bytes_per_s = 0; o.s.eta_s = 0;
     o.s.total = hd.total_size;
@@ -501,4 +563,21 @@ void zb_ota_get_tuning(zb_ota_tuning_t *t)
     zb_core_lock();
     *t = o.tune;
     zb_core_unlock();
+}
+
+void zb_ota_set_page(bool on)
+{
+    zb_core_lock();
+    o.use_page = o.s.use_page = on;
+    if (!on)
+        o.page.on = false;
+    zb_core_unlock();
+}
+
+bool zb_ota_get_page(void)
+{
+    zb_core_lock();
+    bool r = o.use_page;
+    zb_core_unlock();
+    return r;
 }
