@@ -5,7 +5,7 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-24
+## [0.7.1] - 2026-12-24
 
 - Feature: OTA tuning. `zb_ota_set_tuning/get_tuning` (`zb_ota_tuning_t`: `block_size` 8..64, `min_block_period_ms`) set the Image Block size and pace the server (the device's own Minimum Block Period is honoured too). `zb_ota_status_t` gains `block_size`, `block_period_ms`, `bytes_per_s`, `eta_s`. `zb_ota_start` is unchanged. The maximum stays 64 B (see docs/ZIGBEE_OTA.md).
 
