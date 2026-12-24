@@ -12,7 +12,7 @@ if(CONFIG_XZG_ZIGBEE)
         # core + glue
         "src/zb_core.c" "src/zb_glue.c" "src/zb_diag.c" "src/zb_attrs.c" "src/zb_avail.c"
         "core/devdb.c" "core/groups.c" "core/interview.c" "core/zdo.c" "core/zclf.c" "core/network.c"
-        "core/zb_trace.c" "core/zb_port_esp.c"
+        "core/zb_trace.c" "core/zb_port_esp.c" "core/ota_hdr.c"
         # transports and radio adapters (Z-Stack MT, EZSP over ASH, ZBOSS NCP)
         "transport/zb_tcp.c" "transport/zb_uart.c"
         "adapter/zstack.c" "adapter/ezsp.c" "adapter/ash.c" "adapter/zboss.c"
