@@ -16,7 +16,7 @@
 static const char *TAG = "zb_ota";
 
 #define OTA_CL 0x0019
-#define OTA_BLOCK_MAX 64        // 64 B data + 17 B header fits ZBOSS NCP / Z-Stack MT / EZSP without APS fragmentation
+#define OTA_BLOCK_MAX ZB_OTA_BLOCK_MAX        // 64 B data + 17 B header fits ZBOSS NCP / Z-Stack MT / EZSP without APS fragmentation
 #define OTA_NOTIFY_MS 15000     // Image Notify retry while waiting for Query Next Image
 #define OTA_NOTIFY_TRIES 8
 #define OTA_TIMEOUT_MS 60000    // HOMEd OTA_UPGRADE_TIMEOUT: no request from the device -> session failed
@@ -38,7 +38,11 @@ static struct {
     uint32_t t_last;                                 // last request from the device / last notify
     uint32_t requery_at;                             // after DONE (0 = none)
     uint8_t last_pct; zb_ota_state_t last_state;
-} o;
+    zb_ota_tuning_t tune;
+    uint16_t dev_period;                             // device Minimum Block Period from its last request
+    uint32_t t_tx, t_first, off_first; bool have_first; // pacing / speed
+    struct { bool on; uint8_t tsn, ep, max; uint16_t nwk; uint32_t off; uint16_t manuf, type; } pend; // deferred request
+} o = {.tune = {64, 0}};
 
 // ---- frame builders (byte-exact ZCL 11.13; out >= 17 + data) ----
 static uint8_t *le16(uint8_t *p, uint16_t v) { p[0] = v; p[1] = v >> 8; return p + 2; }
@@ -183,39 +187,60 @@ static void on_qni(const zb_device_t *d, const zb_evt_t *e, const zcl_hdr_t *h, 
         o.s.state = ZB_OTA_TRANSFER;
     send(d, e->src_ep, b, zb_ota_build_qni_rsp(b, h->tsn, ST_SUCCESS, o.force ? manuf : o.img_manuf, o.force ? type : o.img_type, o.img_ver, o.s.total));
 }
-static void on_block(const zb_device_t *d, const zb_evt_t *e, const zcl_hdr_t *h, const uint8_t *p, size_t n)
+static void do_block(const zb_device_t *d, uint8_t ep, uint8_t tsn, uint16_t manuf, uint16_t type, uint32_t off, uint8_t max)
 {
     uint8_t b[17 + OTA_BLOCK_MAX];
-    if (n < 14)
-        return;
-    uint16_t manuf = rd16(p + 1), type = rd16(p + 3);
-    uint32_t off = rd32(p + 9);
-    uint8_t max = p[13];
     bool mine = d->ieee == o.s.ieee && (o.s.state == ZB_OTA_TRANSFER || o.s.state == ZB_OTA_VERIFY);
     if (!mine || o.abort_req || !o.f || off > o.s.total) {
-        send(d, e->src_ep, b, zb_ota_build_block_rsp(b, h->tsn, ST_ABORT, 0, 0, 0, 0, NULL, 0));
+        send(d, ep, b, zb_ota_build_block_rsp(b, tsn, ST_ABORT, 0, 0, 0, 0, NULL, 0));
         if (mine)
             finish(o.abort_req ? ZB_OTA_CANCELLED : ZB_OTA_FAILED, ST_ABORT);
         return;
     }
     uint32_t left = o.s.total - off;
-    uint8_t len = max < OTA_BLOCK_MAX ? max : OTA_BLOCK_MAX;
+    uint8_t cap = o.tune.block_size;
+    uint8_t len = max < cap ? max : cap;
     if (len > left)
         len = (uint8_t)left;
     uint8_t data[OTA_BLOCK_MAX];
     if (len && (fseek(o.f, (long)off, SEEK_SET) || fread(data, 1, len, o.f) != len)) {
-        send(d, e->src_ep, b, zb_ota_build_block_rsp(b, h->tsn, ST_ABORT, 0, 0, 0, 0, NULL, 0));
+        send(d, ep, b, zb_ota_build_block_rsp(b, tsn, ST_ABORT, 0, 0, 0, 0, NULL, 0));
         finish(ZB_OTA_FAILED, ST_ABORT);
         return;
     }
-    o.t_last = zb_ms();
+    uint32_t now = zb_ms();
+    o.t_last = o.t_tx = now;
     o.s.state = ZB_OTA_TRANSFER;
+    if (!o.have_first) { o.have_first = true; o.t_first = now; o.off_first = off; }
     if (off + len > o.s.offset)
         o.s.offset = off + len;
     o.s.pct = o.s.total ? (uint8_t)((uint64_t)o.s.offset * 100 / o.s.total) : 0;
+    o.s.block_size = len;
+    o.s.block_period_ms = o.tune.min_block_period_ms > o.dev_period ? o.tune.min_block_period_ms : o.dev_period;
+    uint32_t dt = now - o.t_first, done = o.s.offset - o.off_first;
+    o.s.bytes_per_s = dt ? (uint32_t)((uint64_t)done * 1000 / dt) : 0;
+    o.s.eta_s = o.s.bytes_per_s ? (o.s.total - o.s.offset) / o.s.bytes_per_s : 0;
     if (o.s.offset >= o.s.total)
         o.s.state = ZB_OTA_VERIFY;
-    send(d, e->src_ep, b, zb_ota_build_block_rsp(b, h->tsn, ST_SUCCESS, o.force ? manuf : o.img_manuf, o.force ? type : o.img_type, o.img_ver, off, data, len));
+    send(d, ep, b, zb_ota_build_block_rsp(b, tsn, ST_SUCCESS, o.force ? manuf : o.img_manuf, o.force ? type : o.img_type, o.img_ver, off, data, len));
+}
+static void on_block(const zb_device_t *d, const zb_evt_t *e, const zcl_hdr_t *h, const uint8_t *p, size_t n)
+{
+    if (n < 14)
+        return;
+    uint16_t manuf = rd16(p + 1), type = rd16(p + 3);
+    uint32_t off = rd32(p + 9);
+    uint8_t max = p[13];
+    size_t q = 14 + ((p[0] & 1) ? 8 : 0);
+    o.dev_period = ((p[0] & 2) && n >= q + 2) ? rd16(p + q) : 0;
+    uint32_t per = o.tune.min_block_period_ms > o.dev_period ? o.tune.min_block_period_ms : o.dev_period;
+    if (per && o.s.state == ZB_OTA_TRANSFER && d->ieee == o.s.ieee && !o.abort_req && zb_ms() - o.t_tx < per) {
+        o.pend.on = true; o.pend.tsn = h->tsn; o.pend.ep = e->src_ep; o.pend.max = max; // a retry replaces the older one
+        o.pend.nwk = d->nwk; o.pend.off = off; o.pend.manuf = manuf; o.pend.type = type;
+        return;
+    }
+    o.pend.on = false;
+    do_block(d, e->src_ep, h->tsn, manuf, type, off, max);
 }
 static void on_end(const zb_device_t *d, const zb_evt_t *e, const zcl_hdr_t *h, const uint8_t *p, size_t n)
 {
@@ -309,6 +334,15 @@ void zb_ota_tick(void)
 {
     uint32_t now = zb_ms();
     zb_device_t *d = dev();
+    if (o.pend.on) {
+        uint32_t per = o.tune.min_block_period_ms > o.dev_period ? o.tune.min_block_period_ms : o.dev_period;
+        if (!d || o.s.state != ZB_OTA_TRANSFER)
+            o.pend.on = false;
+        else if (now - o.t_tx >= per) {
+            o.pend.on = false;
+            do_block(d, o.pend.ep, o.pend.tsn, o.pend.manuf, o.pend.type, o.pend.off, o.pend.max);
+        }
+    }
     if (o.query_req) {
         o.query_req = false;
         if (d) {
@@ -420,6 +454,9 @@ esp_err_t zb_ota_start(uint64_t ieee, const char *path, bool force)
     o.force = force;
     o.abort_req = o.query_req = false;
     o.requery_at = 0;
+    o.pend.on = o.have_first = false;
+    o.dev_period = 0;
+    o.s.block_size = 0; o.s.block_period_ms = 0; o.s.bytes_per_s = 0; o.s.eta_s = 0;
     o.s.total = hd.total_size;
     o.s.offset = 0;
     o.s.pct = 0;
@@ -446,5 +483,22 @@ void zb_ota_get(zb_ota_status_t *out)
 {
     zb_core_lock();
     *out = o.s;
+    zb_core_unlock();
+}
+
+esp_err_t zb_ota_set_tuning(const zb_ota_tuning_t *t)
+{
+    if (!t || t->block_size < ZB_OTA_BLOCK_MIN || t->block_size > OTA_BLOCK_MAX)
+        return ESP_ERR_INVALID_ARG;
+    zb_core_lock();
+    o.tune = *t;
+    zb_core_unlock();
+    return ESP_OK;
+}
+
+void zb_ota_get_tuning(zb_ota_tuning_t *t)
+{
+    zb_core_lock();
+    *t = o.tune;
     zb_core_unlock();
 }
