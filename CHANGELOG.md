@@ -5,7 +5,12 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-24
+
 - Feature: optional Image Page Request (OTA cmd 0x04), default OFF: `zb_ota_set_page(bool)` / `zb_ota_get_page()`. When on, a page is served as a paced burst of Image Block Responses (spacing = max(device Response Spacing, `min_block_period_ms`)). `zb_ota_status_t` gains `use_page`, `page_mode`. Off = unchanged (UNSUP_CLUSTER_COMMAND).
+- Fix: a command sent to a device during its interview no longer breaks the interview: it is held (4 slots, up to 120 s) and sent after the interview; a device that finished without a model re-reads Basic after its next message (every 60 s, at most 5 times).
+- Fix: power source 0x04 is now named `dc` (was `mains`); `power` is mains / dc / battery / unknown plus a `batteryBackup` flag (bit 7); 0x02, 0x05, 0x06 count as mains (HOMEd treats them as battery).
+- Fix: DC voltage/current/power multipliers and divisors (0x0200-0x0205) are read too, so a DC value is no longer shown raw (5.16 V then 516).
 
 ## [0.7.1] - 2026-12-24
 
