@@ -39,9 +39,13 @@ $(B)/test_atomic: test_atomic.c $(C)/core/groups.c $(C)/core/devdb.c $(C)/core/z
 	$(CC) $(HCFLAGS) $(GSAN) -o $@ $^ -lm
 $(B)/test_interview: test_interview.c $(C)/core/interview.c $(C)/core/zdo.c $(C)/core/zclf.c | $(B)
 	$(CC) $(CFLAGS) -Istub -I$(C)/src -fsanitize=address,undefined -o $@ $^ -lm
+# OTA Upgrade server: frame builders + session against stubbed core calls
+$(B)/test_ota: test_ota.c $(C)/core/ota.c $(C)/core/ota_hdr.c $(C)/core/zclf.c | $(B)
+	$(CC) $(CFLAGS) -Istub -I$(C)/src -fsanitize=address,undefined -o $@ $^ -lm
 $(B)/test_power: test_power.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
-test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss $(B)/test_radio $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview $(B)/test_clusters $(B)/test_set $(B)/test_boot $(B)/test_atomic
+test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss $(B)/test_radio $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview $(B)/test_clusters $(B)/test_set $(B)/test_boot $(B)/test_atomic $(B)/test_ota
+	$(B)/test_ota
 	$(B)/test_atomic
 	$(B)/test_set
 	$(B)/test_boot
@@ -61,9 +65,12 @@ test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_
 .PHONY: all test
 
 CORE = $(C)/adapter/mt.c $(C)/adapter/zstack.c $(C)/adapter/ash.c $(C)/adapter/ezsp.c $(C)/adapter/zboss.c $(C)/adapter/zboss_frame.c $(C)/transport/zb_tcp.c $(C)/core/zclf.c $(C)/core/zdo.c $(C)/core/devdb.c $(C)/core/groups.c \
-       $(C)/core/interview.c $(C)/core/network.c $(C)/core/zb_trace.c $(C)/src/zb_core.c $(C)/library/libclient.c $(C)/library/zb_fmt.c $(C)/library/zb_blob.c $(C)/library/zb_lru.c $(C)/library/zb_homed.c $(C)/library/zb_homed_tab.c $(C)/src/zb_glue.c $(C)/src/zb_diag.c $(C)/src/zb_attrs.c $(C)/src/zb_avail.c \
+       $(C)/core/interview.c $(C)/core/network.c $(C)/core/zb_trace.c $(C)/core/ota.c $(C)/core/ota_hdr.c $(C)/src/zb_core.c $(C)/library/libclient.c $(C)/library/zb_fmt.c $(C)/library/zb_blob.c $(C)/library/zb_lru.c $(C)/library/zb_homed.c $(C)/library/zb_homed_tab.c $(C)/src/zb_glue.c $(C)/src/zb_diag.c $(C)/src/zb_attrs.c $(C)/src/zb_avail.c \
        $(C)/zcl/zcl.c $(wildcard $(C)/handlers/*.c) $(C)/mqtt/zb_mqtt.c $(C)/mqtt/disc_ha.c $(C)/mqtt/disc_homed.c port_posix.c $(CJ)/cJSON.c
-HCFLAGS = $(CFLAGS) -Ihost -I$(C)/src -I$(C)/zcl -I$(C)/handlers -I../../main -pthread
+HCFLAGS = $(CFLAGS) -Ihost -I$(C)/src -I$(C)/zcl -I$(C)/handlers -I../../main -pthread $(WEAKU)
+# macOS ld rejects undefined weak symbols (zb_hook_ota is provided by the application, optional)
+WEAKU = $(if $(filter Darwin,$(shell uname)),-Wl$(comma)-U$(comma)_zb_hook_ota)
+comma := ,
 $(B)/harness: harness.c $(CORE) | $(B)
 	$(CC) $(HCFLAGS) -o $@ $^ -lm
 harness: $(B)/harness

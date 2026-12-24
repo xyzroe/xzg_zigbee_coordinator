@@ -337,6 +337,7 @@ static void on_aps(const zb_evt_t *e)
         return;
     if (e->cluster == ZCL_CLUSTER_GROUPS && e->profile == 0x0104)
         zb_group_on_zcl(d, e); // answers to Add/Remove/View/Get membership/Remove all groups
+    if (e->cluster == 0x0019 && zb_ota_on_zcl(d, e)) return; // OTA Upgrade server (core/ota.c)
     zcl_hdr_t h;
     if (zcl_parse_hdr(e->data, e->len, &h) && !(h.fc & ZCL_FC_CLUSTER) && h.cmd == ZCL_CMD_REPORT_ATTR && !(h.fc & ZCL_FC_DISABLE_DEFRSP) && !e->status) {
         uint8_t r[8];
@@ -501,6 +502,7 @@ static void tick(void)
 {
     zb_iv_tick();
     zb_group_tick(zb_ms());
+    zb_ota_tick();
     if (zb_glue_tick)
         zb_glue_tick();
     if (c.restart_at && (int32_t)(zb_ms() - c.restart_at) >= 0) {
