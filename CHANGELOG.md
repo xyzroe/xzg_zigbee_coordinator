@@ -5,6 +5,8 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+- Feature: OTA tuning. `zb_ota_set_tuning/get_tuning` (`zb_ota_tuning_t`: `block_size` 8..64, `min_block_period_ms`) set the Image Block size and pace the server (the device's own Minimum Block Period is honoured too). `zb_ota_status_t` gains `block_size`, `block_period_ms`, `bytes_per_s`, `eta_s`. `zb_ota_start` is unchanged. The maximum stays 64 B (see docs/ZIGBEE_OTA.md).
+
 ## [0.7.0] - 2026-12-24
 
 - Feature: Zigbee OTA Upgrade server (cluster 0x0019) for all radio stacks (Z-Stack, EZSP, ZBOSS): Image Notify, Query Next Image, Image Block (64 B), Upgrade End. API in `include/zb_ota.h` (`zb_ota_start/cancel/status`, header parser, `zb_hook_ota`). The image is read by offset from a file path given by the application; about 4.3 KB code, 80 B static RAM. Behaviour follows HOMEd (same version skipped, downgrade allowed). Not yet tested on hardware.

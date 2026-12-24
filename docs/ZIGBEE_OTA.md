@@ -19,6 +19,22 @@ hooks in `src/zb_core.c` (`on_aps` → `zb_ota_on_zcl`, `tick` → `zb_ota_tick`
 The path is chosen by the application (XZG: `/persist/zbota/<ieee>.ota`); the server only `fseek`/`fread`s it, one
 64-byte block per request, the file stays open during the session (no buffer of the image size).
 
+## Tuning (speed)
+| Call | Effect |
+|---|---|
+| `zb_ota_set_tuning(&(zb_ota_tuning_t){.block_size, .min_block_period_ms})` | Kept across sessions, applies to the running one. `block_size` 8..`ZB_OTA_BLOCK_MAX` (64), else `ESP_ERR_INVALID_ARG`. Defaults 64 / 0. |
+| `zb_ota_get_tuning(&t)` | Current values. |
+
+Effective data size per response = min(`block_size`, Maximum Data Size of the device's request, bytes left).
+`min_block_period_ms` > 0: a request that comes earlier than this after the last response is answered later by the 100 ms tick
+(granularity 100 ms; one pending request, 14 B RAM; a device retry replaces it). The Minimum Block Period of the request
+(field control bit 1) is honoured as well: the effective period is the larger of both. 0 = as fast as the device asks.
+`zb_ota_status_t` shows `block_size`, `block_period_ms`, `bytes_per_s` (average since the first block) and `eta_s`.
+
+Maximum per stack: **64 B data for ZBOSS NCP, Z-Stack MT and EZSP**. A response is 17 B header + data = 81 B APS payload, the
+limit of one unfragmented APS frame with NWK security (about 82 B); more would be fragmented by the radio or rejected, so
+`ZB_OTA_BLOCK_MAX` was not raised. Smaller blocks are only useful for weak links; the speed lever is the request rate of the device.
+
 ## Protocol (HOMEd behaviour, `zigbee.cpp` otaControl / CLUSTER_OTA_UPGRADE)
 ```
 IDLE --start--> WAIT_QUERY: Image Notify (unicast, payload type 0, jitter 100) now and every 15 s, 8 times -> FAILED 0x94
@@ -45,6 +61,6 @@ VERIFY --Upgrade End status 0--> Upgrade End rsp (current time 0, upgrade time 0
 one open `FILE` during a session.
 
 ## Not done (yet)
-- Image Page Request (0x04), Wait For Data, Minimum Block Period pacing.
+- Image Page Request (0x04), Wait For Data (pacing is done by delaying the response).
 - Re-query on device announce after DONE (only the 60 s timer).
 - More than one session at a time.

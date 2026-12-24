@@ -193,10 +193,53 @@ static void test_session(void)
     remove(IMG);
 }
 
+static void test_tuning(void)
+{
+    zb_ota_status_t s; zb_ota_tuning_t tn;
+    mkimg(200);
+    zb_ota_get_tuning(&tn);
+    CHECK(tn.block_size == 64 && tn.min_block_period_ms == 0);
+    CHECK(zb_ota_set_tuning(&(zb_ota_tuning_t){7, 0}) == ESP_ERR_INVALID_ARG);
+    CHECK(zb_ota_set_tuning(&(zb_ota_tuning_t){65, 0}) == ESP_ERR_INVALID_ARG);
+    CHECK(zb_ota_set_tuning(NULL) == ESP_ERR_INVALID_ARG);
+    CHECK(zb_ota_set_tuning(&(zb_ota_tuning_t){32, 300}) == ESP_OK);
+    CHECK(zb_ota_start(0x2222, IMG, true) == ESP_OK);
+    tick(100);
+    qni(&dev2, 0x1234, 0x0042, 0);
+    block(&dev2, 0, 100);                       // capped by tuning: 32
+    CHECK(tx_len == 17 + 32 && tx[16] == 32);
+    int n0 = tx_n;
+    block(&dev2, 32, 100);                      // too early: deferred
+    CHECK(tx_n == n0);
+    tick(100); CHECK(tx_n == n0);
+    tick(100); CHECK(tx_n == n0);
+    tick(100);                                  // 300 ms since the last response
+    CHECK(tx_n == n0 + 1 && tx[12] == 32 && tx_len == 17 + 32);
+    zb_ota_get(&s);
+    CHECK(s.block_size == 32 && s.block_period_ms == 300 && s.offset == 64 && s.bytes_per_s > 0 && s.eta_s > 0);
+    // device Minimum Block Period (field control bit 1) 500 ms beats tuning 300
+    uint8_t z[] = {0x01, 0x11, 0x03, 0x02, 0x34, 0x12, 0x42, 0x00, 4, 3, 2, 1, 64, 0, 0, 0, 100, 0xF4, 0x01};
+    now_ms += 300; rx(&dev2, z, sizeof(z));     // 300 ms: still too early for 500
+    CHECK(tx_n == n0 + 1);
+    tick(200);
+    CHECK(tx_n == n0 + 2 && tx[12] == 64);
+    zb_ota_get(&s);
+    CHECK(s.block_period_ms == 500);
+    // no pacing: answered at once
+    zb_ota_set_tuning(&(zb_ota_tuning_t){8, 0});
+    CHECK(zb_ota_cancel() == ESP_OK);
+    block(&dev2, 96, 64);
+    CHECK(tx_len == 4 && tx[3] == 0x95);
+    tick(100);
+    zb_ota_set_tuning(&(zb_ota_tuning_t){64, 0});
+    remove(IMG);
+}
+
 int main(void)
 {
     test_frames();
     test_session();
+    test_tuning();
     printf("test_ota: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
