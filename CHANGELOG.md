@@ -5,6 +5,8 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+- Feature: optional Image Page Request (OTA cmd 0x04), default OFF: `zb_ota_set_page(bool)` / `zb_ota_get_page()`. When on, a page is served as a paced burst of Image Block Responses (spacing = max(device Response Spacing, `min_block_period_ms`)). `zb_ota_status_t` gains `use_page`, `page_mode`. Off = unchanged (UNSUP_CLUSTER_COMMAND).
+
 ## [0.7.1] - 2026-12-24
 
 - Feature: OTA tuning. `zb_ota_set_tuning/get_tuning` (`zb_ota_tuning_t`: `block_size` 8..64, `min_block_period_ms`) set the Image Block size and pace the server (the device's own Minimum Block Period is honoured too). `zb_ota_status_t` gains `block_size`, `block_period_ms`, `bytes_per_s`, `eta_s`. `zb_ota_start` is unchanged. The maximum stays 64 B (see docs/ZIGBEE_OTA.md).
