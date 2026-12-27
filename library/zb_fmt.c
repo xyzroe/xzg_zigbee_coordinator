@@ -264,14 +264,16 @@ bool zb_fmt_multi_ep(const zb_desc_t *d)
 {
     if (!d) return false;
     if (d->multi) return true;
+    // Only the exposes decide, as in homed: a record with a scalar endpointId publishes unsuffixed keys even when its
+    // properties sit on several endpoints (EFEKTA Egony_Flower: temperature ep 1, moisture ep 2, illuminance ep 3).
+    // The state handlers use the same rule for a device with a description (issue #44).
     uint8_t first = 0;
-    for (int kind = ZB_EXP; kind <= ZB_ACT; kind++)
-        for (uint16_t i = 0; i < zb_desc_n(d, kind); i++)
-        {
-            uint8_t ep = zb_desc_ref(d, kind, i).ep;
-            if (!first) first = ep;
-            else if (ep != first) return true;
-        }
+    for (uint16_t i = 0; i < zb_desc_n(d, ZB_EXP); i++)
+    {
+        uint8_t ep = zb_desc_ref(d, ZB_EXP, i).ep;
+        if (!first) first = ep;
+        else if (ep != first) return true;
+    }
     return false;
 }
 

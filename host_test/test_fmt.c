@@ -147,6 +147,16 @@ int main(void)
         zb_fmt_desc_free(d);
     }
 
+    // issue #44, EFEKTA Egony_Flower: scalar endpoint record, exposes on ep 1, properties spread over eps 1/2/3: no "_<ep>"
+    {
+        const char *eg = "{\"e\":[{\"ep\":1,\"x\":[\"battery\",\"illuminance\",\"temperature\",\"moisture\"]}],"
+                         "\"p\":[{\"ep\":1,\"n\":[\"temperature\"]},{\"ep\":2,\"n\":[\"batteryPercentage\",\"moisture\"]},{\"ep\":3,\"n\":[\"illuminance\"]}]}";
+        zb_desc_t *g = zb_fmt_desc_parse(eg, strlen(eg), "EfektaLab_for_you", "Egony_Flower", &err);
+        CHECK(g && err == ZB_FMT_OK && !g->multi && g->n_prop == 4);
+        CHECK(g && !zb_fmt_multi_ep(g));
+        zb_fmt_desc_free(g);
+    }
+
     // identity: wildcard parts, none at all; files of the dropped per-model layout ("s"/"m"/"n") are rejected
     const char *many = "{\"p\":\"status\"}";
     d = zb_fmt_desc_parse(many, strlen(many), "_TZ3000_abc", "", &err);
