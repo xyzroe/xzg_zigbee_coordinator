@@ -747,15 +747,15 @@ static cJSON *emit(const zb_ha_ctx_t *c, const zb_device_t *d, const zb_expose_t
         if (climate_true(d, x, "runningStatus"))
         {
             sub_key(d, x, "running", sk);
-            char mk[48];
+            char mk[48], act[320]; // two 48-byte keys, three times
             sub_key(d, x, "systemMode", mk);
             if (cJSON_GetArraySize(sys) || !ds) // homed: heating/cooling/fan by the system mode, idle while not running
-                snprintf(buf, sizeof(buf), "{{ 'idle' if value_json.%s in [false, 0, 'off'] else ('cooling' if value_json.%s == 'cool' "
+                snprintf(act, sizeof(act), "{{ 'idle' if value_json.%s in [false, 0, 'off'] else ('cooling' if value_json.%s == 'cool' "
                          "else 'fan' if value_json.%s == 'fan' else 'heating') }}", sk, mk, mk);
             else
-                snprintf(buf, sizeof(buf), "{{ 'idle' if value_json.%s in [false, 0, 'off'] else 'heating' }}", sk);
+                snprintf(act, sizeof(act), "{{ 'idle' if value_json.%s in [false, 0, 'off'] else 'heating' }}", sk);
             cJSON_AddStringToObject(o, "act_t", st);
-            cJSON_AddStringToObject(o, "act_tpl", buf);
+            cJSON_AddStringToObject(o, "act_tpl", act);
         }
         double mn = 7, mx = 35, step = 0.5;
         climate_range(d, x, &mn, &mx, &step);
