@@ -16,12 +16,21 @@ def main():
     a.add_argument("--days", type=int, default=7)
     o = a.parse_args()
     os.makedirs(o.dir, exist_ok=True)
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.bind(("0.0.0.0", o.port))
+    try:  # dual-stack: IPv4 senders arrive as ::ffff:a.b.c.d
+        s = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("::", o.port))
+    except OSError:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("0.0.0.0", o.port))
     day, f = None, None
     while True:
-        data, (ip, _) = s.recvfrom(4096)
+        data, addr = s.recvfrom(4096)
+        ip = addr[0].split("%")[0]
+        if ip.startswith("::ffff:"):
+            ip = ip[7:]
         if o.src and ip != o.src:
             continue
         now = datetime.datetime.now()

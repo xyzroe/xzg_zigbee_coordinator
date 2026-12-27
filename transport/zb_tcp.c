@@ -27,9 +27,15 @@ static esp_err_t zbt_open(const zb_transport_cfg_t *c)
     const char *colon = strrchr(u, ':');
     if (!colon || (size_t)(colon - u) >= sizeof(host))
         return ESP_ERR_INVALID_ARG;
-    memcpy(host, u, colon - u);
-    host[colon - u] = 0;
-    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *res = NULL;
+    // "tcp://[2001:db8::5]:6638": an IPv6 literal comes in brackets
+    const char *hs = u, *he = colon;
+    if (*hs == '[' && he > hs && he[-1] == ']') {
+        hs++;
+        he--;
+    }
+    memcpy(host, hs, he - hs);
+    host[he - hs] = 0;
+    struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM}, *res = NULL;
     if (getaddrinfo(host, colon + 1, &hints, &res) || !res) {
         ZB_LOGE(TAG, "resolve %s failed", host);
         s_stats.errors++;
