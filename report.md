@@ -6,15 +6,16 @@
 | homed-common | `63dfe2f4243c5f42aad445e208f2b1027fdff3c5` |
 | generated (upstream commit time) | 2026-12-12T08:43:47Z |
 | schema | 2 |
-| models | 1215 (from 636 records, 21 HOMEd files; 0 custom) |
+| models | 1215 (from 640 records, 21 HOMEd files; 2 custom) |
 | exact / wildcard | 261 / 954 |
-| sizes | root 4902 B, 796 manufacturer files avg 59 B / max 6610 B, 470 unique descriptions max 28516 B (binary: max 4932 B, total 284705 B), total 901664 B (limits 8192 / 12288 / 32768) |
-| vs previous build | 0 new, 0 changed, 0 removed |
+| sizes | root 4902 B, 796 manufacturer files avg 59 B / max 6610 B, 470 unique descriptions max 28516 B (binary: max 4932 B, total 284710 B), total 901671 B (limits 8192 / 12288 / 32768) |
+| vs previous build | 0 new, 2 changed, 0 removed |
 | schema regressions | none |
 
 ## Custom descriptions (custom/, win over the HOMEd import)
 
-none
+- */EFEKTA_Egony_Flower (replaces import)
+- */Egony_Flower (replaces import)
 
 ## New models
 
@@ -22,7 +23,8 @@ none
 
 ## Changed models
 
-none
+- * / EFEKTA_Egony_Flower (57f71ec4)
+- * / Egony_Flower (57f71ec4)
 
 ## Removed models
 

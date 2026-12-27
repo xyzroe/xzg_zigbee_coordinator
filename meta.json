@@ -1,14 +1,14 @@
 {
  "bytes": {
   "b_max": 4932,
-  "b_total": 284705,
+  "b_total": 284710,
   "d_max": 28516,
   "descriptions": 470,
   "m_avg": 59,
   "m_max": 6610,
   "manufacturers": 796,
   "root": 4902,
-  "total": 901664
+  "total": 901671
  },
  "common": {
   "repo": "u236/homed-common",
@@ -18,7 +18,7 @@
   "descriptions": 1215,
   "fully_supported": 1215
  },
- "custom": 0,
+ "custom": 2,
  "generated": "2026-12-12T08:43:47Z",
  "minFw": "20261212",
  "models": 1215,
