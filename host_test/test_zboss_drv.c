@@ -113,6 +113,10 @@ static struct {
     uint64_t ext, ieee;
     uint16_t manuf;
     int resets, factory, forms, starts, permits, lost_acks;
+    int npj;                   // permit join requests: dst + duration of each (bytes as sent)
+    uint16_t pj_dst[8];
+    uint8_t pj_dur[8], pj_tc[8];
+    bool pj_echo;              // esp-coordinator before the fix: broadcast answered with status = duration
     uint16_t last_cmd;
     uint8_t last_args[64];
     size_t last_len;
@@ -272,6 +276,15 @@ static void on_req(const zbs_hl_t *h)
         break;
     case ZBS_ZDO_PERMIT_JOINING_REQ:
         ncp.permits++;
+        if (ncp.npj < 8 && h->len >= 4) {
+            ncp.pj_dst[ncp.npj] = mt_le16(h->data);
+            ncp.pj_dur[ncp.npj] = h->data[2];
+            ncp.pj_tc[ncp.npj++] = h->data[3];
+        }
+        if (ncp.pj_echo && h->len >= 4 && mt_le16(h->data) >= 0xFFF8) {
+            rsp(h->cmd, h->tsn, h->data[2] == 0xFF ? 0xFE : h->data[2], NULL, 0);
+            return;
+        }
         break;
     case ZBS_APSDE_DATA_REQ: { // confirm: ieee8 dst_ep src_ep tx_time4 ...; nwk 0x0bad fails
         uint16_t dst = mt_le16(h->data + 3);
@@ -388,10 +401,26 @@ int main(void)
     CHECK(a->start(&n) == ESP_OK && ncp.forms == 2 && ncp.factory == 2);
     n.reset_nwk = false;
 
-    // permit join (broadcast): local request only, the NCP is an ESP32 (boot banner seen)
-    int p0 = ncp.permits;
-    CHECK(a->permit_join(180, 0xFFFC) == ESP_OK && ncp.permits == p0 + 1);
-    CHECK(ncp.last_cmd == ZBS_ZDO_PERMIT_JOINING_REQ && ncp.last_args[0] == 0 && ncp.last_args[2] == 180);
+    // permit join (broadcast) on the ESP32 NCP: the coordinator (0x0000), then Mgmt_Permit_Joining to 0xFFFC so the
+    // routers open and, above all, close too (#43). Bytes: dst16 LE, duration, tc_significance 1.
+    ncp.npj = 0;
+    CHECK(a->permit_join(180, 0xFFFC) == ESP_OK && ncp.npj == 2);
+    CHECK(ncp.pj_dst[0] == 0x0000 && ncp.pj_dur[0] == 180 && ncp.pj_tc[0] == 1);
+    CHECK(ncp.pj_dst[1] == 0xFFFC && ncp.pj_dur[1] == 180 && ncp.pj_tc[1] == 1);
+    CHECK(ncp.last_cmd == ZBS_ZDO_PERMIT_JOINING_REQ && ncp.last_args[0] == 0xFC && ncp.last_args[1] == 0xFF && ncp.last_args[2] == 180);
+    ncp.npj = 0;
+    CHECK(a->permit_join(0, 0xFFFC) == ESP_OK && ncp.npj == 2 && ncp.pj_dst[0] == 0 && ncp.pj_dur[0] == 0 &&
+          ncp.pj_dst[1] == 0xFFFC && ncp.pj_dur[1] == 0); // close reaches the routers
+    // older esp-coordinator: the broadcast answer carries the duration as "status" -> still a success
+    ncp.pj_echo = true;
+    ncp.npj = 0;
+    CHECK(a->permit_join(180, 0xFFFC) == ESP_OK && ncp.npj == 2);
+    CHECK(a->permit_join(255, 0xFFFC) == ESP_OK); // ZBOSS clamps 255 to 254
+    CHECK(a->permit_join(0, 0xFFFC) == ESP_OK);
+    ncp.pj_echo = false;
+    // one router: unicast only, no local request
+    ncp.npj = 0;
+    CHECK(a->permit_join(60, 0x1234) == ESP_OK && ncp.npj == 1 && ncp.pj_dst[0] == 0x1234 && ncp.pj_dur[0] == 60);
 
     // APS unicast -> confirm -> TX_STATUS(tsn, status); failure status passes through
     const uint8_t zcl[] = {0x10, 0x42, 0x00, 0x05, 0x00};
