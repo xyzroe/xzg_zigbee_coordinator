@@ -123,7 +123,8 @@ zb_desc_t *zb_fmt_desc_build(const cJSON *root, uint32_t src, const char *manuf,
 zb_desc_t *zb_blob_open(void *blob, size_t len, const uint32_t *src, const char *manuf, const char *model, int *err);
 // cJSON description -> block for zb_blob_open(); E_FORMAT = does not fit the format (64 KB of values, nesting)
 uint8_t *zb_blob_encode(const cJSON *root, uint32_t src, size_t *len, uint16_t *bad, int *err);
-// true when keys are suffixed "_<ep>" (homed "multiple" or more than one endpoint in "e")
+// true when keys are suffixed "_<ep>" (homed "multiple" or more than one endpoint in "e"); the one rule for a device with
+// a description: expose keys, state handlers, MQTT and discovery
 bool zb_fmt_multi_ep(const zb_desc_t *d);
 // writes name or name_<ep> into out, returns out
 char *zb_fmt_key(char *out, size_t outlen, const char *name, uint8_t ep, bool multi);

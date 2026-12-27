@@ -460,7 +460,8 @@ static bool multi_ep(const zb_device_t *d, uint16_t cluster)
 {
     int t = zbh_opt_type(d, "multiEp");
     if (t == cJSON_True || t == cJSON_False) return t == cJSON_True;
-    int n = 0;
+    if (d->desc && zb_desc_n(d->desc, ZB_EXP)) return zb_fmt_multi_ep(d->desc); // description: the expose-key rule (#44)
+    int n = 0; // generic mode: the cluster sits on several endpoints
     for (int i = 0; i < d->n_ep; i++) if (ep_has(&d->ep[i], cluster)) n++;
     return n > 1;
 }

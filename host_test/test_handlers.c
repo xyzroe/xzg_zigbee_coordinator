@@ -181,7 +181,7 @@ static void test_props_common(void)
     PROP_EQ(d, "batteryVoltage", 1, "18 01 0a 20 00 20 1d", "{\"battery\":33}");
     PROP_EQ(d, "occupancy", 0x406, "18 01 0a 00 00 18 01", "{\"occupancy\":true}");
     PROP_EQ(d, "occupancyTimeout", 0x406, "18 01 0a 10 00 21 3c 00", "{\"occupancyTimeout\":60}");
-    PROP_EQ(d, "illuminance", 0x400, "18 01 0a 00 00 21 11 75", "{\"illuminance\":993}");
+    PROP_EQ(d, "illuminance", 0x400, "18 01 0a 00 00 21 11 75", "{\"illuminance\":993,\"illuminance_raw\":29969}");
     PROP_EQ(d, "colorTemperature", 0x300, "18 01 0a 07 00 21 99 01", "{\"colorTemperature\":409}");
     PROP_EQ(d, "colorMode", 0x300, "18 01 0a 08 00 30 02", "{\"colorMode\":false}");
     PROP_EQ(d, "colorXY", 0x300, "18 01 0a 03 00 21 0d b0 04 00 21 8d 4c", "{\"color\":[255,0,0]}");
@@ -1087,6 +1087,95 @@ static void test_lumi_multiple(void)
     freedev(d);
 }
 
+
+// issue #44, EFEKTA Egony_Flower: scalar endpoint record, exposes on ep 1, properties on eps 1 (0x0402), 2 (0x0001,
+// 0x0408) and 3 (0x0400). The state keys must equal the expose keys (one rule, zb_fmt_multi_ep), and illuminance
+// is the lx of the ZCL log value (26892 -> 489 lx, as zigbee2mqtt) with illuminance_raw next to it (this synthetic
+// record has no homed "raw" option; the upstream Egony record has one, see PR).
+static void test_issue44_egony(void)
+{
+    const char *js = "{\"e\":[{\"ep\":1,\"x\":[\"battery\",\"illuminance\",\"temperature\",\"moisture\"]}],"
+                     "\"p\":[{\"ep\":1,\"n\":[\"temperature\"]},{\"ep\":2,\"n\":[\"batteryPercentage\",\"moisture\"]},{\"ep\":3,\"n\":[\"illuminance\"]}]}";
+    static const uint16_t c1[] = { 0x0000, 0x0003, 0x000A, 0x0402 }, c2[] = { 0x0001, 0x0408 }, c3[] = { 0x0400 };
+    zb_device_t *d = mkdev(3, c1, 4);
+    d->ep[0].ep = 3; d->ep[0].in = (uint16_t *)c3; d->ep[0].n_in = 1;
+    d->ep[1].ep = 2; d->ep[1].in = (uint16_t *)c2; d->ep[1].n_in = 2;
+    d->ep[2].ep = 1;
+    d->desc = zb_fmt_desc_parse(js, strlen(js), "EfektaLab_for_you", "Egony_Flower", NULL);
+    CHECK(d->desc && !zb_fmt_multi_ep(d->desc));
+    uint8_t b[32];
+    const char *pt[] = { "temperature", NULL }, *pm[] = { "batteryPercentage", "moisture", NULL }, *pi[] = { "illuminance", NULL };
+    zb_handlers_rx(d, 1, 0x0402, b, (uint16_t)hex("18 01 0a 0000 29 5309", b), pt);  // 2387 -> 23.87
+    zb_handlers_rx(d, 2, 0x0408, b, (uint16_t)hex("18 01 0a 0000 21 8813", b), pm);  // 5000 -> 50 %
+    zb_handlers_rx(d, 2, 0x0001, b, (uint16_t)hex("18 01 0a 2100 20 c8", b), pm);    // 200 -> 100 %
+    zb_handlers_rx(d, 3, 0x0400, b, (uint16_t)hex("18 01 0a 0000 21 0c69", b), pi);  // 26892
+    char k[48];
+    for (uint16_t i = 0; i < zb_desc_n(d->desc, ZB_EXP); i++)
+    {
+        zb_lib_ref_t r = zb_desc_ref(d->desc, ZB_EXP, i);
+        zb_fmt_key(k, sizeof(k), r.name, r.ep, zb_fmt_multi_ep(d->desc));
+        if (!cJSON_GetObjectItem(d->state, k)) { printf("FAIL #44 expose key %s not in the state\n", k); g_fail++; }
+    }
+    CHECK(cJSON_GetObjectItem(d->state, "illuminance") && cJSON_GetObjectItem(d->state, "illuminance")->valuedouble == 489);
+    CHECK(cJSON_GetObjectItem(d->state, "illuminance_raw") && cJSON_GetObjectItem(d->state, "illuminance_raw")->valuedouble == 26892);
+    CHECK(!cJSON_GetObjectItem(d->state, "temperature_1") && !cJSON_GetObjectItem(d->state, "illuminance_3"));
+    // the same cluster on two endpoints of a scalar-endpoint description: still the description's rule (no suffix)
+    d->ep[1].in = (uint16_t *)c3; d->ep[1].n_in = 1;
+    zb_handlers_rx(d, 2, 0x0400, b, (uint16_t)hex("18 01 0a 0000 21 1127", b), pi);
+    CHECK(cJSON_GetObjectItem(d->state, "illuminance")->valuedouble == 10 && !cJSON_GetObjectItem(d->state, "illuminance_2"));
+    // homed option raw (lumi): the device sends lx
+    cJSON_Delete(d->options);
+    d->options = cJSON_Parse("{\"illuminance\":{\"raw\":true}}");
+    zb_handlers_rx(d, 3, 0x0400, b, (uint16_t)hex("18 01 0a 0000 21 0c69", b), pi);
+    cJSON_DeleteItemFromObject(d->state, "illuminance_raw");
+    CHECK(cJSON_GetObjectItem(d->state, "illuminance")->valuedouble == 26892 && !cJSON_GetObjectItem(d->state, "illuminance_raw"));
+    cJSON_Delete(d->options);
+    d->options = NULL;
+    zb_handlers_rx(d, 3, 0x0400, b, (uint16_t)hex("18 01 0a 0000 21 ffff", b), pi);    // 0xFFFF = invalid: ignored
+    CHECK(cJSON_GetObjectItem(d->state, "illuminance")->valuedouble == 26892 && !cJSON_GetObjectItem(d->state, "illuminance_raw"));
+    zb_handlers_rx(d, 3, 0x0400, b, (uint16_t)hex("18 01 0a 0000 21 0000", b), pi);    // 0 = too low: 0 lx
+    CHECK(cJSON_GetObjectItem(d->state, "illuminance")->valuedouble == 0 && cJSON_GetObjectItem(d->state, "illuminance_raw")->valuedouble == 0);
+    freedev(d);
+}
+
+// issue #44 end to end: the repository override custom/efekta_egony_flower.json (HOMEd format, upstream record
+// without its wrong illuminance "raw") through the HOMEd converter; frames of the user report (fw 2.1.3).
+static void test_issue44_egony_custom(void)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%s", __FILE__);
+    char *sl = strrchr(path, '/');
+    snprintf(sl ? sl + 1 : path, sizeof(path) - (size_t)(sl ? sl + 1 - path : 0), "../custom/efekta_egony_flower.json");
+    FILE *f = fopen(path, "rb");
+    CHECK(f != NULL);
+    if (!f) return;
+    static char buf[8192];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    int err = -1;
+    static const uint16_t c1[] = { 0x0000, 0x0003, 0x000A, 0x0402 }, c2[] = { 0x0001, 0x0408 }, c3[] = { 0x0400 };
+    zb_device_t *d = mkdev(3, c1, 4);
+    d->ep[0].ep = 3; d->ep[0].in = (uint16_t *)c3; d->ep[0].n_in = 1;
+    d->ep[1].ep = 2; d->ep[1].in = (uint16_t *)c2; d->ep[1].n_in = 2;
+    d->ep[2].ep = 1;
+    d->desc = zb_homed_parse(buf, n, "EfektaLab_for_you", "Egony_Flower", "efekta", &err);
+    CHECK(d->desc != NULL);
+    if (!d->desc) { freedev(d); return; }
+    CHECK(!zb_fmt_multi_ep(d->desc));
+    uint8_t b[32];
+    const char *pt[] = { "temperature", NULL }, *pm[] = { "batteryPercentage", "moisture", NULL }, *pi[] = { "illuminance", NULL };
+    zb_handlers_rx(d, 1, 0x0402, b, (uint16_t)hex("18 01 0a 0000 29 5309", b), pt);
+    zb_handlers_rx(d, 2, 0x0408, b, (uint16_t)hex("18 01 0a 0000 21 8813", b), pm);
+    zb_handlers_rx(d, 2, 0x0001, b, (uint16_t)hex("18 01 0a 2100 20 c8", b), pm);
+    zb_handlers_rx(d, 3, 0x0400, b, (uint16_t)hex("18 01 0a 0000 21 0c69", b), pi);
+    const char *want[] = { "battery", "illuminance", "temperature", "moisture" };
+    for (size_t i = 0; i < 4; i++) CHECK(cJSON_GetObjectItem(d->state, want[i]) != NULL);
+    CHECK(cJSON_GetObjectItem(d->state, "illuminance")->valuedouble == 489);
+    CHECK(cJSON_GetObjectItem(d->state, "illuminance_raw") && cJSON_GetObjectItem(d->state, "illuminance_raw")->valuedouble == 26892);
+    freedev(d);
+}
+
 int main(void)
 {
     zb_handlers_set_tx(mock_tx);
@@ -1094,6 +1183,8 @@ int main(void)
     {
         s_opts_desc = i == 1;
         test_lumi_motion_golden();
+        if (!i) test_issue44_egony();
+        if (!i) test_issue44_egony_custom();
         test_generic_options();
         test_zcl();
         test_zcl_readrsp();

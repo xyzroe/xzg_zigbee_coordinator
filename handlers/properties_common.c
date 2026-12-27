@@ -78,9 +78,13 @@ PROP(p_co2) { UNUSED_ARGS; zbh_attrs(d, zcl, len, 0x0000, cb_co2, st); }
 NUMCB(cb_illum)
 {
     (void)attr; (void)a;
-    if (isnan(v)) return;
-    if (zbh_opt_bool(d, "illuminanceRaw") || cJSON_IsTrue(zbh_opt_sub(d, "illuminance", "raw"))) zbh_set_num(st, "illuminance", v);
-    else zbh_set_num(st, "illuminance", v ? round(pow(10, (v - 1) / 10000.0)) : 0);
+    // 0x0400 MeasuredValue (reports and read responses). ZCL: 10000*log10(lx)+1, 0 = too low, 0xFFFF = invalid.
+    // illuminance = lx; illuminance_raw = the MeasuredValue as received, only when it is the log form. homed option
+    // "raw" (or illuminanceRaw) in the library record / device options: the device already sends lx (homed common.cpp).
+    if (isnan(v) || v == 0xFFFF) return;
+    if (zbh_opt_bool(d, "illuminanceRaw") || cJSON_IsTrue(zbh_opt_sub(d, "illuminance", "raw"))) { zbh_set_num(st, "illuminance", v); return; }
+    zbh_set_num(st, "illuminance", v ? round(pow(10, (v - 1) / 10000.0)) : 0);
+    zbh_set_num(st, "illuminance_raw", v);
 }
 PROP(p_illuminance) { UNUSED_ARGS; zbh_attrs(d, zcl, len, 0x0000, cb_illum, st); }
 
