@@ -5,7 +5,11 @@
 set(zb_srcs)
 if(CONFIG_XZG_ZIGBEE_RADIO)
     # radio helpers + the pure codecs they share with the adapters (MT, ZBOSS frames; ASH is header-only)
-    list(APPEND zb_srcs "radio/zb_radio.c" "radio/zb_radio_ezsp.c" "radio/zb_radio_detect.c" "adapter/mt.c" "adapter/zboss_frame.c")
+    list(APPEND zb_srcs "radio/zb_radio.c" "radio/zb_radio_ezsp.c" "radio/zb_radio_detect.c" "radio/zb_radio_fw.c" "adapter/mt.c" "adapter/zboss_frame.c")
+    if(CONFIG_XZG_ZIGBEE_RADIO_FLASH)
+        # firmware flashing of the radio (include/zb_flash.h): dispatcher + TI BSL / Gecko XMODEM / Espressif ROM engines
+        list(APPEND zb_srcs "radio/zb_flash.c" "radio/zb_flash_ti.c" "radio/zb_flash_gecko.c" "radio/zb_flash_esp.c")
+    endif()
 endif()
 if(CONFIG_XZG_ZIGBEE)
     list(APPEND zb_srcs

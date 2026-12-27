@@ -1,6 +1,7 @@
 // Silabs EmberZNet NCP probe over ASH (synchronous, own minimal ASH state) + Gecko bootloader menu.
 // Ported from XZG_esp-idf main/zbprobe_ezsp.c; framing from zb_ash_codec.h (shared with the full EZSP adapter).
 #include "zb_radio_int.h"
+#include "zb_radio_fw.h"
 #include "zb_ash_codec.h"
 #include <stdio.h>
 #include <string.h>
@@ -218,3 +219,6 @@ bool zb_radio_gecko_menu(const zb_radio_io_t *io, char *ver, size_t vsize)
     int n = zr_collect(io, b, sizeof(b), 700);
     return zr_gecko_banner(b, n, ver, vsize);
 }
+
+// launchStandaloneBootloader (owner: task-A). STUB.
+bool zb_radio_ezsp_launch_bootloader(const zb_radio_io_t *io) { return false; }

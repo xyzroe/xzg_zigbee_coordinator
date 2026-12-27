@@ -17,6 +17,13 @@ menu "XZG Zigbee local coordinator"
             TI ROM bootloader chip id, Gecko bootloader version, reset / bootloader-entry sequences, autodetect.
             UART and lines through host callbacks; no coordinator, fits the normal partition table.
             Selected automatically by XZG_ZIGBEE.
+    config XZG_ZIGBEE_RADIO_FLASH
+        bool "Radio firmware flashing (TI BSL, Silabs Gecko bootloader, Espressif ROM)"
+        depends on XZG_ZIGBEE_RADIO
+        default y
+        help
+            include/zb_flash.h: streaming checks and writers for radio firmware files (.hex / .gbl / .bin).
+            Adds about 12 KB of code; RAM only while a job runs.
     config XZG_ZIGBEE_QUEUE_LEN
         int "Core event queue length"
         depends on XZG_ZIGBEE
