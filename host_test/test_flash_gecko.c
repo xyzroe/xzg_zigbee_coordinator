@@ -146,6 +146,7 @@ static int tag(int at, uint32_t id, uint32_t len)
 // header(type) + APPLICATION + [BOOTLOADER] + PROG@addr (data bytes) + END
 static int build(uint32_t type, uint32_t addr, int data, bool bl, bool badcrc)
 {
+    uint32_t prog = addr ? 0xFD0303FDu : 0xFE0101FEu; // ERASEPROG (real builds) / PROG
     int n = tag(0, 0x03A617EBu, 8);
     p32(g + n, 0x03000000);
     p32(g + n + 4, type);
@@ -159,7 +160,7 @@ static int build(uint32_t type, uint32_t addr, int data, bool bl, bool badcrc)
         memset(g + n, 0x11, 12);
         n += 12;
     }
-    n = tag(n, 0xFE0101FEu, (uint32_t)(4 + data));
+    n = tag(n, prog, (uint32_t)(4 + data));
     p32(g + n, addr);
     n += 4;
     for (int i = 0; i < data; i++)
@@ -195,8 +196,36 @@ static res_t run(fake_t *f, const char *chip, bool force, bool dry, int len, int
     return r;
 }
 
-int main(void)
+// --check FILE: dry run of one file (fwcheck_sl.sh); prints family, flags, err, warn as one TAB line.
+static int check_file(const char *path)
 {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) {
+        printf("-\t-\t-\t-\t-\tcannot open\t\n");
+        return 1;
+    }
+    fseek(fp, 0, SEEK_END);
+    long sz = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    zb_fw_check_t chk;
+    zb_flash_cfg_t c = {.dry_run = true, .total = (uint32_t)(sz > 0 ? sz : 0)};
+    zb_flash_t *j = zb_flash_begin(&c, &chk);
+    uint8_t b[4096];
+    size_t n;
+    int r = 0;
+    while (!r && (n = fread(b, 1, sizeof(b), fp)) > 0)
+        r = zb_flash_feed(j, b, n);
+    fclose(fp);
+    zb_flash_end(j, r != 0);
+    printf("%s\t%s\tsigned=%d\tbl=%d\tapp=0x%lx\t%s\t%s\n", zb_fw_kind_name(chk.kind), chk.family[0] ? chk.family : "-",
+           chk.sl_signed, chk.sl_has_bootloader, (unsigned long)chk.sl_app_type, chk.err[0] ? chk.err : "ok", chk.warn);
+    return chk.err[0] ? 1 : 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 3 && !strcmp(argv[1], "--check"))
+        return check_file(argv[2]);
     static fake_t f;
     int len;
     res_t r;
@@ -278,6 +307,16 @@ int main(void)
     memset(&f, 0, sizeof(f));
     r = run(&f, "EFR32MG21", false, false, len, 1024, true);
     CHECK(r.r_end < 0 && f.cans == 1 && f.ran == 0 && f.blocks > 0);
+
+    // unknown program tag (address never seen) -> refused unless force, before any XMODEM byte
+    len = build(0, 0, 3000, false, false);
+    p32(g + 16 + 36, 0xFD0909FDu); // PROG tag id -> unknown id
+    p32(g + len - 4, zb_crc32_update(0, g, (size_t)len - 4));
+    memset(&f, 0, sizeof(f));
+    r = run(&f, "EFR32MG21", false, false, len, 4096, false);
+    CHECK(r.r_end < 0 && strstr(r.chk.err, "address unknown") && f.uploads == 0);
+    r = run(&f, "EFR32MG21", false, true, len, 4096, false);
+    CHECK(r.r_end < 0 && r.chk.err[0]);
 
     // not a GBL
     memset(g, 0x5A, 64);

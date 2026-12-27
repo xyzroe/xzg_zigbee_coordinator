@@ -9,6 +9,7 @@
 #define GBL_APP 0xF40A0AF4u
 #define GBL_BOOTLOADER 0xF50909F5u
 #define GBL_PROG 0xFE0101FEu
+#define GBL_ERASEPROG 0xFD0303FDu
 #define GBL_PROG_LZ4 0xFD0505FDu
 #define GBL_PROG_LZMA 0xFD0707FDu
 #define GBL_SIGNATURE 0xF70A0AF7u
@@ -138,7 +139,7 @@ static int parse(zb_flash_t *j, uint8_t b)
         s->crc = zb_crc32_update(s->crc, &b, 1);
     if (s->pcol < sizeof(s->pb))
         s->pb[s->pcol++] = b;
-    bool prog = s->id == GBL_PROG || s->id == GBL_PROG_LZ4 || s->id == GBL_PROG_LZMA;
+    bool prog = s->id == GBL_PROG || s->id == GBL_ERASEPROG || s->id == GBL_PROG_LZ4 || s->id == GBL_PROG_LZMA;
     if (prog && s->pcol == 4 && s->len - s->rem == 3 && !s->prog_seen) {
         s->prog_seen = true;
         j->chk->lo = le32(s->pb);
@@ -266,6 +267,8 @@ static int start_upload(zb_flash_t *j)
 {
     st_t *s = j->st;
     s->decided = true;
+    if (!s->prog_seen && !j->cfg.force)
+        return zb_flash_fail(j, "no program tag: flash address unknown (force to allow)");
     if (check(j) < 0 || enter(j) < 0)
         return -1;
     return up_bytes(j, s->pre, s->pre_n);
@@ -303,8 +306,11 @@ static int end(zb_flash_t *j, bool abort)
         abort = zb_flash_fail(j, "truncated GBL (no end tag)") < 0;
     if (!abort)
         abort = check(j) < 0;
-    if (!abort && !s->prog_seen)
-        warn(j, "GBL has no application data");
+    if (!abort && !s->prog_seen) {
+        if (!j->cfg.force)
+            abort = zb_flash_fail(j, "no program tag: flash address unknown (force to allow)") < 0;
+        warn(j, "GBL has no program data");
+    }
     if (j->cfg.dry_run)
         return abort ? -1 : 0;
     if (!abort && !s->started && start_upload(j) < 0) // small file that never filled the buffer
