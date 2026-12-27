@@ -21,6 +21,9 @@ typedef enum {
 } zb_cmd_t;
 esp_err_t zb_cmd_post(zb_cmd_t cmd, uint64_t ieee, uint16_t arg, const void *data, uint16_t len);
 
+// Closes the coordinator transport for the host (on) and reopens it with a full re-init (off): radio flashing on the
+// local UART. Waits up to wait_ms for the core task; true = done (also when the core never started).
+bool zb_core_pause(bool on, uint32_t wait_ms);
 bool zb_core_ready(void); // false until xzg_zigbee_start() is through: there is no lock (and no data) before that
 void zb_core_lock(void);
 void zb_core_unlock(void);

@@ -29,6 +29,7 @@ static struct {
     uint8_t tsn;
     bool force_new;
     volatile bool ready; // xzg_zigbee_start() is through: lock, device DB, groups and library client exist
+    volatile bool pause_req, paused; // zb_core_pause(): transport closed for the host (radio flashing)
 } c = {.state = "down"};
 
 esp_err_t zb_core_post(const zb_evt_t *e)
@@ -508,6 +509,22 @@ static bool bring_up(void)
 
 static void tick(void)
 {
+    if (c.pause_req != c.paused) { // zb_core_pause(): only the core task touches the adapter
+        if (c.pause_req) {
+            c.a->deinit();
+            c.permit_on = false;
+            c.restart_at = 0;
+            c.state = "paused";
+            c.paused = true;
+            ZB_LOGW(TAG, "paused: transport closed");
+            notify_status();
+            return;
+        }
+        c.paused = false;
+        c.restart_at = zb_ms(); // full re-init below (transport + network from the saved parameters)
+    }
+    if (c.paused)
+        return;
     // The end of our window: close by broadcast, every time. Routers that joined meanwhile reopened the network
     // for themselves and their neighbours (BDB steering), the radio's own timer would not close those (#43).
     if (c.permit_on && (int32_t)(zb_ms() - c.permit_until) >= 0) {
@@ -599,6 +616,19 @@ esp_err_t xzg_zigbee_start(const xzg_zigbee_config_t *cfg)
         return ESP_ERR_NO_MEM;
     c.ready = true;
     return ESP_OK;
+}
+
+bool zb_core_pause(bool on, uint32_t wait_ms)
+{
+    if (!c.ready)
+        return true; // never started: nothing holds the transport
+    c.pause_req = on;
+    for (uint32_t t = 0; c.paused != on; t += 50) {
+        if (t >= wait_ms)
+            return false;
+        zb_sleep(50);
+    }
+    return true;
 }
 
 esp_err_t zb_permit_join(uint8_t seconds) { return zb_cmd_post(ZB_CMD_PERMIT, 0, seconds, NULL, 0); }

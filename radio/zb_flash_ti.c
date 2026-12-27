@@ -439,6 +439,13 @@ static int end(zb_flash_t *j, bool abort)
         goto out;
     }
     uint32_t lo = s->c_lo & ~3u, hi = (s->c_hi + 3) & ~3u;
+    // the bytes that really land in the chip's BL_CONFIG (a forced size class puts app data there): must keep the ROM BSL
+    const uint8_t *bc = s->ccfg + (s->cc2538 ? 0x7D4 : s->pg_sz - 0x28);
+    int want_pin = j->cfg.bl_pin < 0 ? 15 : j->cfg.bl_pin;
+    if (s->cc2538 ? !(bc[3] & 0x10) : (bc[0] != 0xC5 || bc[3] != 0xC5 || bc[1] != want_pin)) {
+        zb_flash_fail(j, "ti: CCFG of %s would disable the bootloader", j->cfg.chip);
+        goto out;
+    }
     if (s->erased_to > s->ccfg_pg) { // should be impossible: CCFG page touched by a normal stream
         zb_flash_fail(j, "ti: CCFG page order");
         goto out;
