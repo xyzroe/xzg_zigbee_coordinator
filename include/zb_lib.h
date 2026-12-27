@@ -233,7 +233,8 @@ typedef struct {
   void *ctx;
 } zb_lib_cfg_t;
 
-esp_err_t zb_lib_init(const zb_lib_cfg_t *cfg); // starts the zb_lib task; call once after LittleFS is mounted
+esp_err_t zb_lib_init(const zb_lib_cfg_t *cfg); // call once after LittleFS is mounted
+void zb_lib_tick(void); // about every 100 ms: starts the zb_lib task when a job or the index is due. The task ends by itself when idle
 void zb_lib_set_url(const char *url);              // live change of libUrl
 void zb_lib_keep(const uint32_t *hashes, size_t n);
 void zb_lib_status(zb_lib_stat_t *st);

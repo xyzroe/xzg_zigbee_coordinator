@@ -34,7 +34,7 @@ static const char *TAG = "ezsp";
 
 static const uint8_t DEFAULT_KEY[16] = {'Z', 'i', 'g', 'B', 'e', 'e', 'A', 'l', 'l', 'i', 'a', 'n', 'c', 'e', '0', '9'};
 
-static struct {
+typedef struct {
     const zb_transport_t *tr;
     zb_transport_cfg_t cfg;
     char url[96];
@@ -56,7 +56,10 @@ static struct {
     uint8_t zdo_tsn;
     zb_adapter_info_t info;
     uint32_t rx_frames, tx_frames, nak, crc_err;
-} z;
+} state_t;
+static state_t *s_z; // from ez_alloc(), then kept: the adapters that are not used take no RAM
+#define z (*s_z)
+static bool ez_alloc(void) { return s_z || (s_z = zb_calloc(1, sizeof(*s_z))); }
 
 // ---------------------------------------------------------------- low level
 static int write_wire(const uint8_t *buf, size_t n)
@@ -497,6 +500,8 @@ static esp_err_t ez_bcast_zdo(uint16_t dst, uint16_t cluster, const uint8_t *dat
 
 static esp_err_t ez_init(const zb_transport_cfg_t *t)
 {
+    if (!ez_alloc())
+        return ESP_ERR_NO_MEM;
     zb_mutex_t *m1 = z.req_mtx, *m2 = z.tx_mtx; // re-init after a failed start: keep the OS objects
     zb_sem_t *s1 = z.rsp_sem, *s2 = z.evt_sem;
     zb_transport_stats_t tr = z.info.tr;
@@ -811,6 +816,7 @@ static void ez_deinit(void)
 
 const zb_adapter_ops_t zb_adapter_ezsp = {
     .name = "ezsp",
+    .alloc = ez_alloc,
     .init = ez_init,
     .reset = ez_reset,
     .start = ez_start,

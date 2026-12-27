@@ -91,6 +91,15 @@ int main(int argc, char **argv)
         zb_lib_status(&st);
         reqs = st.reqs;
     }
+    if (!warm) { // the task ends when idle, and a request starts it again
+        extern bool zb_lib_test_task(void);
+        for (int i = 0; i < 100 && zb_lib_test_task(); i++) { zb_lib_tick(); usleep(100000); }
+        if (zb_lib_test_task()) { printf("FAIL idle task did not end\n"); fail++; }
+        zb_lib_tick();
+        if (zb_lib_test_task()) { printf("FAIL task started without work\n"); fail++; }
+        req("SONOFF", "S60ZBTPF", ESP_OK);
+        if (!zb_lib_test_task()) { printf("FAIL task after a request\n"); fail++; }
+    }
     if (!warm) { // external converters: no request, win over ddb, hot reload
         FILE *f = fopen(f1, "w");
         fputs("{\"MindY\":[{\"description\":\"ext Leleka\",\"modelNames\":[\"Leleka AQ1\"],\"exposes\":[\"co2\"]}]}", f);

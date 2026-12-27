@@ -38,7 +38,7 @@ typedef struct {
     bool used;
 } zdo_pend_t;
 
-static struct {
+typedef struct {
     const zb_transport_t *tr;
     zb_transport_cfg_t cfg;
     char url[96];
@@ -63,7 +63,10 @@ static struct {
     uint32_t esp_rom;
     zb_adapter_info_t info;
     uint32_t rx_frames, tx_frames, retx;
-} z;
+} state_t;
+static state_t *s_z; // from zbs_alloc(), then kept: the adapters that are not used take no RAM
+#define z (*s_z)
+static bool zbs_alloc(void) { return s_z || (s_z = zb_calloc(1, sizeof(*s_z))); }
 
 static esp_err_t zbs_send_zdo(uint16_t dst, uint16_t cluster, const uint8_t *data, uint16_t len);
 
@@ -402,6 +405,8 @@ static esp_err_t identify(void)
 // ---------------------------------------------------------------- ops
 static esp_err_t zbs_init(const zb_transport_cfg_t *t)
 {
+    if (!zbs_alloc())
+        return ESP_ERR_NO_MEM;
     zb_mutex_t *m1 = z.req_mtx, *m2 = z.tx_mtx; // re-init after a failed start: keep the OS objects
     zb_sem_t *s1 = z.ack_sem, *s2 = z.rsp_sem, *s3 = z.boot_sem;
     zb_transport_stats_t tr = z.info.tr;
@@ -748,6 +753,7 @@ static void zbs_deinit(void)
 
 const zb_adapter_ops_t zb_adapter_zboss = {
     .name = "zboss",
+    .alloc = zbs_alloc,
     .init = zbs_init,
     .reset = zbs_reset,
     .start = zbs_start,

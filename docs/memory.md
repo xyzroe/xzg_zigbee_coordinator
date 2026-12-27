@@ -143,7 +143,8 @@ The upper bound of 64 devices without PSRAM (`XZG_ZIGBEE_MAX_DEVICES`) is a cap,
 | What | Internal bytes | Grows | Tag |
 |---|---|---|---|
 | Component static data (v0.4.1: 23.2 KB incl. an 8.1 KB eviction table) | 9.1 KB since v0.4.2 | fixed | **M** (linker map) |
-| Task stacks: `zb_core` 8192, `zb_lib` 6144, `zb_rx` 4096, plus about 0.8 KB for the task objects | 19 KB | fixed | **C** |
+| Task stacks: `zb_core` 8192, `zb_rx` 4096, plus about 0.5 KB for the task objects | 13 KB | fixed | **C** |
+| `zb_lib` task, only while it loads descriptions or the index (up to v0.7.4: always) | 6.4 KB | interview, once a day | **C** |
 | Event queue (32 x 40 B) + UART ring buffers (2048 + 1024) | 4.4 KB | fixed | **C** |
 | Library tables: description table (48 slots, up to 400), 24 jobs, 32 "not found" entries; one pinned hash per device (v0.4.2: 3-5 KB) | about 1 KB (PSRAM first) | 4-12 B per device | **C** |
 | Interview state | 384 B in total | fixed | **C** |
