@@ -5,6 +5,13 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-27
+
+- Fix: permit join closes at the requested time: the core owns the deadline and closes the network by broadcast (also on routers with EZSP and ZBOSS).
+- Fix: card values stayed empty for devices with properties on several endpoints (EFEKTA Egony_Flower and others): exposes and state now use one `_<ep>` key rule.
+- Fix: illuminance is converted to lux; the received value is published as `illuminance_raw`.
+- Library: custom description for EFEKTA Egony_Flower (illuminance in lux).
+
 ## [0.7.4] - 2026-12-27
 
 - Fix: the TCP transport of a serial radio and the device library client work over IPv6.
