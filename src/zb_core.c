@@ -25,6 +25,7 @@ static struct {
     zb_mutex_t *lock;
     volatile const char *state; // starting / up / down / error
     uint32_t permit_until, started, rx_drop, restart_at;
+    bool permit_on; // our window is open until permit_until: the only truth for the permit join state (#43)
     uint8_t tsn;
     bool force_new;
     volatile bool ready; // xzg_zigbee_start() is through: lock, device DB, groups and library client exist
@@ -63,6 +64,8 @@ const zb_adapter_ops_t *zb_core_adapter(void) { return c.a; }
 uint8_t zb_core_tsn(void) { return ++c.tsn; }
 uint8_t zb_core_permit_left(void)
 {
+    if (!c.permit_on)
+        return 0;
     int32_t l = (int32_t)(c.permit_until - zb_ms());
     return l > 0 ? (uint8_t)((l + 999) / 1000) : 0;
 }
@@ -360,6 +363,7 @@ static void on_cmd(const zb_evt_t *e)
         uint8_t t = e->nwk > 254 ? 254 : (uint8_t)e->nwk;
         if (c.a->permit_join(t, 0xFFFC) == ESP_OK) {
             c.permit_until = zb_ms() + t * 1000u;
+            c.permit_on = t != 0;
             ZB_LOGI(TAG, "permit join %u s", t);
             notify_status();
         }
@@ -478,8 +482,9 @@ static void dispatch(const zb_evt_t *e)
             ZB_LOGW(TAG, "tx tsn %u failed, status 0x%02x (%s)", e->tsn, e->status, zb_trace_txerr(e->status));
         break;
     case ZB_EVT_PERMIT:
-        c.permit_until = zb_ms() + e->status * 1000u;
-        notify_status();
+        // Only informative. The radio reports any Mgmt_Permit_Join it receives, e.g. the one a freshly joined router
+        // broadcasts (BDB network steering, 180 s); it must not move our deadline (#43). As homed: the host owns it.
+        ZB_LOGD(TAG, "radio reports permit join %u s", e->status);
         break;
     case ZB_EVT_CMD: on_cmd(e); break;
     }
@@ -503,6 +508,14 @@ static bool bring_up(void)
 
 static void tick(void)
 {
+    // The end of our window: close by broadcast, every time. Routers that joined meanwhile reopened the network
+    // for themselves and their neighbours (BDB steering), the radio's own timer would not close those (#43).
+    if (c.permit_on && (int32_t)(zb_ms() - c.permit_until) >= 0) {
+        c.permit_on = false;
+        esp_err_t r = c.a->permit_join(0, 0xFFFC);
+        ZB_LOGI(TAG, "permit join over, closed: %s", esp_err_to_name(r));
+        notify_status();
+    }
     zb_iv_tick();
     zb_group_tick(zb_ms());
     zb_ota_tick();

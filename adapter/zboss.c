@@ -654,7 +654,11 @@ static void lumi_manuf(void)
         z.lumi_set = want;
 }
 
-// homed permitJoin: the coordinator itself (dst 0x0000) for broadcast, then the target unless the NCP is an ESP32
+// Permit join: for a broadcast the coordinator itself (dst 0x0000), then the Mgmt_Permit_Joining_req to the routers
+// (0xFFFC) or to one router. Also on an ESP32 NCP (homed skips it there): without the broadcast a close leaves open
+// the routers that a joining router reopened by its own steering broadcast (#43). esp-coordinator before its
+// response_body_is_synthetic() fix answers a broadcast with the duration byte as "status" (no ZDP response exists
+// for a broadcast): that echo is a success, not an error.
 static esp_err_t zbs_permit(uint8_t seconds, uint16_t nwk)
 {
     uint8_t d[4] = {0, 0, seconds, 1}; // dst2 duration tc_significance
@@ -666,10 +670,16 @@ static esp_err_t zbs_permit(uint8_t seconds, uint16_t nwk)
             return e;
         }
     }
-    if (!nwk || z.esp)
+    if (!nwk)
         return e;
     mt_put16(d, nwk);
-    return req(ZBS_ZDO_PERMIT_JOINING_REQ, d, 4);
+    e = request_to(ZBS_ZDO_PERMIT_JOINING_REQ, next_tsn(), d, 4, true, REQ_TIMEOUT);
+    if (e != ESP_OK || !z.rsp_status)
+        return e;
+    if (nwk >= 0xFFF8 && z.rsp_status == (seconds == 0xFF ? 0xFE : seconds))
+        return ESP_OK; // the duration echo of an older esp-coordinator
+    ZB_LOGW(TAG, "permit join %04x: status 0x%02x", nwk, z.rsp_status);
+    return ESP_FAIL;
 }
 
 static esp_err_t zbs_send_aps(const zb_aps_tx_t *tx)

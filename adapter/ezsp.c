@@ -493,6 +493,7 @@ static esp_err_t ncp_setup(void)
 
 // ---------------------------------------------------------------- ops
 static esp_err_t ez_send_zdo(uint16_t dst, uint16_t cluster, const uint8_t *data, uint16_t len);
+static esp_err_t ez_bcast_zdo(uint16_t dst, uint16_t cluster, const uint8_t *data, uint16_t len);
 
 static esp_err_t ez_init(const zb_transport_cfg_t *t)
 {
@@ -672,11 +673,12 @@ static esp_err_t ez_permit(uint8_t seconds, uint16_t nwk)
         if ((e = req_st(EZSP_ID_SET_POLICY, pol, 3, SREQ_TIMEOUT)) != ESP_OK)
             return e;
     }
-    esp_err_t e = req_st(EZSP_ID_PERMIT_JOINING, &seconds, 1, SREQ_TIMEOUT);
-    if (e == ESP_OK && nwk && nwk != 0xFFFC && nwk != 0xFFFF) { // one router: forward the permit request
-        uint8_t p[2] = {seconds, 0};
+    esp_err_t e = req_st(EZSP_ID_PERMIT_JOINING, &seconds, 1, SREQ_TIMEOUT); // the coordinator only
+    uint8_t p[2] = {seconds, 0};
+    if (e == ESP_OK && nwk && nwk != 0xFFFC && nwk != 0xFFFF) // one router: forward the permit request
         e = ez_send_zdo(nwk, 0x0036, p, 2);
-    }
+    else if (e == ESP_OK && !seconds && ez_bcast_zdo(0xFFFC, 0x0036, p, 2) != ESP_OK) // close the routers too (#43)
+        ZB_LOGW(TAG, "permit join 0 broadcast failed");
     return e;
 }
 
@@ -732,6 +734,37 @@ static esp_err_t ez_send_aps(const zb_aps_tx_t *tx)
     *p++ = (uint8_t)tx->len;
     memcpy(p, tx->data, tx->len);
     return req_st(EZSP_ID_SEND_MULTICAST, d, (uint16_t)(p - d + tx->len), SREQ_TIMEOUT);
+}
+
+// ZDO broadcast (sendBroadcast); v14+ adds alias + nwk sequence before the APS frame and a 16 bit tag
+static esp_err_t ez_bcast_zdo(uint16_t dst, uint16_t cluster, const uint8_t *data, uint16_t len)
+{
+    uint8_t d[64], *p = d;
+    if (len > 32)
+        return ESP_ERR_INVALID_SIZE;
+    uint8_t tsn = ++z.zdo_tsn;
+    if (z.ver >= 14) {
+        p = mt_put16(p, 0); // alias
+        p = mt_put16(p, dst);
+        *p++ = 0; // nwk sequence
+    } else
+        p = mt_put16(p, dst);
+    p = mt_put16(p, 0); // profile ZDO
+    p = mt_put16(p, cluster);
+    *p++ = 0;
+    *p++ = 0;
+    p = mt_put16(p, 0); // options
+    p = mt_put16(p, 0); // group
+    *p++ = tsn;
+    *p++ = 0; // radius: max
+    if (z.ver >= 14)
+        p = mt_put16(p, tsn);
+    else
+        *p++ = tsn;
+    *p++ = (uint8_t)(len + 1);
+    *p++ = tsn;
+    memcpy(p, data, len);
+    return req_st(EZSP_ID_SEND_BROADCAST, d, (uint16_t)(p - d + len), SREQ_TIMEOUT);
 }
 
 // ZDO request to a device: AF message to endpoint 0, payload = TSN + data (as zstack.c)

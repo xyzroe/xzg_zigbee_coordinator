@@ -23,7 +23,9 @@ static esp_err_t f_send(const zb_aps_tx_t *t)
     memcpy(s_tx.data, t->data, t->len < sizeof(s_tx.data) ? t->len : sizeof(s_tx.data));
     return ESP_OK;
 }
-static const zb_adapter_ops_t s_fake = {.name = "fake", .send_aps = f_send};
+static int s_permits; static uint8_t s_permit_s; static uint16_t s_permit_nwk;
+static esp_err_t f_permit(uint8_t seconds, uint16_t nwk) { s_permits++; s_permit_s = seconds; s_permit_nwk = nwk; return ESP_OK; }
+static const zb_adapter_ops_t s_fake = {.name = "fake", .send_aps = f_send, .permit_join = f_permit};
 
 static int t_pub(const char *t, const char *d, int len, int qos, int retain) { (void)t; (void)d; (void)len; (void)qos; (void)retain; return 0; }
 static int t_sub(const char *t, int qos) { (void)t; (void)qos; return 0; }
@@ -78,6 +80,30 @@ int main(void)
     zb_mqtt_set_io(&s_io);
     zb_glue_init("");
     c.ready = true;
+    // #43: permit join 180 s. Half way a router joins and, by BDB network steering, broadcasts Mgmt_Permit_Join 180 s;
+    // Z-Stack reports it as ZDO_PERMIT_JOIN_IND. Our deadline must not move, and at its end the core must close the
+    // whole network by broadcast (the radio's own timer would not close the routers the joiner reopened).
+    CHECK(zb_permit_join(180) == ESP_OK && run() == 0 && s_permits == 1 && s_permit_s == 180);
+    CHECK(zb_core_permit_left() == 180);
+    c.permit_until = zb_ms() + 90000u; // 90 s of the window have passed
+    zb_evt_t pe = {.type = ZB_EVT_PERMIT, .status = 180};
+    zb_core_post(&pe);
+    run();
+    CHECK(zb_core_permit_left() <= 90 && zb_core_permit_left() >= 89); // not 180 again
+    tick();
+    CHECK(s_permits == 1); // still inside the window: nothing sent
+    c.permit_until = zb_ms() - 1;
+    tick();
+    CHECK(s_permits == 2 && s_permit_s == 0 && s_permit_nwk == 0xFFFC && zb_core_permit_left() == 0);
+    tick();
+    CHECK(s_permits == 2); // closed once
+    zb_core_post(&pe); // a window opened by someone else: we requested nothing, nothing shown
+    run();
+    CHECK(zb_core_permit_left() == 0);
+    CHECK(zb_permit_join(0) == ESP_OK && run() == 0 && s_permits == 3 && s_permit_s == 0 && zb_core_permit_left() == 0);
+    tick();
+    CHECK(s_permits == 3);
+
 
     const uint16_t in[] = {0, 3, 10, 6, 8};
     zb_device_t *d = zb_devdb_add(ieee, 0x16b6);
