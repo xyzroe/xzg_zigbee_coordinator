@@ -82,17 +82,26 @@ static int http_get(const char *url, const char *etag, char *etag_out, size_t ca
     memcpy(host, h, hl);
     if (p)
         snprintf(path, sizeof(path), "%s", p);
-    char *colon = strchr(host, ':');
+    char *hp = host, *colon;
+    if (host[0] == '[') { // "[2001:db8::5]:8080"
+        char *rb = strchr(host, ']');
+        if (!rb)
+            return -2;
+        *rb = 0;
+        hp = host + 1;
+        colon = rb[1] == ':' ? rb + 1 : NULL;
+    } else
+        colon = strchr(host, ':');
     if (colon) {
         *colon = 0;
         port = atoi(colon + 1);
     }
-    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *ai;
+    struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM}, *ai;
     char ps[8];
     snprintf(ps, sizeof(ps), "%d", port);
-    if (getaddrinfo(host, ps, &hints, &ai))
+    if (getaddrinfo(hp, ps, &hints, &ai))
         return -1;
-    int s = socket(AF_INET, SOCK_STREAM, 0);
+    int s = socket(ai->ai_family, SOCK_STREAM, 0);
     struct timeval tv = {.tv_sec = 10};
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     int r = connect(s, ai->ai_addr, ai->ai_addrlen);
@@ -102,7 +111,8 @@ static int http_get(const char *url, const char *etag, char *etag_out, size_t ca
         return -1;
     }
     char req[400];
-    int n = snprintf(req, sizeof(req), "GET %s HTTP/1.0\r\nHost: %s\r\n%s%s%sConnection: close\r\n\r\n", path, host,
+    int n = snprintf(req, sizeof(req), "GET %s HTTP/1.0\r\nHost: %s%s%s\r\n%s%s%sConnection: close\r\n\r\n", path,
+                     hp != host ? "[" : "", hp, hp != host ? "]" : "",
                      etag && etag[0] ? "If-None-Match: " : "", etag && etag[0] ? etag : "", etag && etag[0] ? "\r\n" : "");
     if (write(s, req, n) != n) {
         close(s);
