@@ -511,6 +511,22 @@ static void test_actions(void)
     r = act(d, "tuyaDataPoints", "status_2", "\"off\"");
     CHECK(!strcmp(r + 10, "0701000100@ef00/1"));
     ACT_EQ(d, "tuyaDataPoints", "ro", "true", "ERR0"); // no "action":true
+    // xyzroe/XZG#273 MOES TS0601 TRV: what the HA climate sends (temp_cmd_t, pr_mode_cmd_t) -> data point writes
+    set_opts(d, "{\"tuyaDataPoints\":{\"1\":{\"action\":true,\"name\":\"operationMode\",\"type\":\"enum\"},"
+                             "\"2\":{\"action\":true,\"name\":\"targetTemperature\",\"type\":\"value\"},"
+                             "\"3\":{\"divider\":10,\"name\":\"temperature\",\"type\":\"value\"}},"
+                             "\"operationMode\":{\"enum\":[\"program\",\"manual\",\"temporary\",\"away\"]},"
+                             "\"targetTemperature\":{\"max\":35,\"min\":10}}");
+    r = act(d, "tuyaDataPoints", "targetTemperature", "22");
+    CHECK(!strcmp(r + 10, "0202000400000016@ef00/1"));
+    r = act(d, "tuyaDataPoints", "targetTemperature", "21.5"); // no divider: whole degrees only (HA step must be 1)
+    CHECK(!strcmp(r + 10, "0202000400000016@ef00/1"));
+    r = act(d, "tuyaDataPoints", "targetTemperature", "5"); // clamped to min 10
+    CHECK(!strcmp(r + 10, "020200040000000a@ef00/1"));
+    r = act(d, "tuyaDataPoints", "operationMode", "\"manual\"");
+    CHECK(!strcmp(r + 10, "0104000101@ef00/1"));
+    r = act(d, "tuyaDataPoints", "temperature", "20"); // read-only data point
+    CHECK(!strncmp(r, "ERR", 3));
     ACT_EQ(d, "tuyaPowerOnStatus", "powerOnStatus", "\"on\"", "00XX02028030" "01@0006/1");
     ACT_EQ(d, "tuyaIndicatorMode", "indicatorMode", "\"inverted\"", "00XX0201803002@0006/1");
     ACT_EQ(d, "tuyaSwitchType", "switchType", "\"static\"", "00XX0230d03001@e001/1");

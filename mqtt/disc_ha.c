@@ -305,7 +305,9 @@ static int plan(const zb_device_t *d, const zb_expose_t *x, part_t *p)
     }
     else if (!strcmp(t, "thermostat"))
     {
-        if (!has_key(d, x, "thermostat"))
+        // homed publishes the climate for every thermostat expose of a description; Tuya TRVs decode it
+        // through tuyaDataPoints, so there is no "thermostat" handler to look for (#273)
+        if (!d->desc && !has_key(d, x, "thermostat"))
             return 0;
         p[0].k = K_CLIMATE;
     }
@@ -457,6 +459,84 @@ static void add_class(cJSON *o, const zb_expose_t *x)
         }
     if (x->state && (!strcmp(x->state, "measurement") || !strcmp(x->state, "total") || !strcmp(x->state, "increasing")))
         cJSON_AddStringToObject(o, "stat_cla", !strcmp(x->state, "increasing") ? "total_increasing" : x->state);
+}
+
+// option <name>_<ep> / <name> of the description (homed option("name" + suffix)), NULL = none
+static bool climate_opt(const zb_device_t *d, const zb_expose_t *x, const char *name, zb_val_t *v)
+{
+    const zb_desc_t *ds = (const zb_desc_t *)d->desc;
+    char k[48];
+    if (!ds)
+        return false;
+    if (x->multi)
+    {
+        snprintf(k, sizeof(k), "%s_%u", name, (unsigned)x->ep);
+        if (zb_desc_opt(ds, k, v))
+            return true;
+    }
+    return zb_desc_opt(ds, name, v);
+}
+
+static cJSON *climate_enum(const zb_device_t *d, const zb_expose_t *x, const char *name) // "enum" list as strings
+{
+    zb_val_t v, e;
+    cJSON *a = cJSON_CreateArray();
+    if (!climate_opt(d, x, name, &v) || !zb_val_get(&v, "enum", &e))
+        return a;
+    for (int i = 0, n = zb_val_count(&e); i < n; i++)
+    {
+        zb_val_t it;
+        const char *key = NULL, *s;
+        if (zb_val_at(&e, i, &it, &key) && (s = zb_val_str(&it)))
+            cJSON_AddItemToArray(a, cJSON_CreateString(s));
+    }
+    return a;
+}
+
+static bool climate_true(const zb_device_t *d, const zb_expose_t *x, const char *name)
+{
+    zb_val_t v;
+    return climate_opt(d, x, name, &v) && zb_val_type(&v) == cJSON_True;
+}
+
+static void climate_range(const zb_device_t *d, const zb_expose_t *x, double *mn, double *mx, double *step)
+{
+    zb_val_t v, n;
+    if (!d->desc)
+        return; // generic 0x0201: centi-degrees, 0.5 is fine
+    if (!climate_opt(d, x, "targetTemperature", &v) || zb_val_type(&v) != cJSON_Object)
+        v.d = NULL;
+    if (v.d)
+    {
+        if (zb_val_get(&v, "min", &n) && zb_val_type(&n) == cJSON_Number) *mn = zb_val_number(&n);
+        if (zb_val_get(&v, "max", &n) && zb_val_type(&n) == cJSON_Number) *mx = zb_val_number(&n);
+        if (*mx <= *mn)
+            *mx = *mn + 1;
+        if (zb_val_get(&v, "step", &n) && zb_val_type(&n) == cJSON_Number && zb_val_number(&n) > 0)
+        {
+            *step = zb_val_number(&n);
+            return;
+        }
+    }
+    // no step: the resolution of the Tuya data point (a value without divider takes whole degrees, 21.5 -> 22);
+    // ZCL 0x0201 (centi-degrees) keeps 0.5
+    zb_val_t dps, dp, f;
+    if (!climate_opt(d, x, "tuyaDataPoints", &dps) || zb_val_type(&dps) != cJSON_Object)
+        return;
+    for (int i = 0, c = zb_val_count(&dps); i < c; i++)
+    {
+        const char *k = NULL, *nm;
+        if (!zb_val_at(&dps, i, &dp, &k) || !zb_val_get(&dp, "name", &f) || !(nm = zb_val_str(&f)))
+            continue;
+        char want[48];
+        snprintf(want, sizeof(want), x->multi ? "targetTemperature_%u" : "targetTemperature", (unsigned)x->ep);
+        if (strcmp(nm, want) && strcmp(nm, "targetTemperature"))
+            continue;
+        *step = 1;
+        if (zb_val_get(&dp, "divider", &f) && zb_val_type(&f) == cJSON_Number && zb_val_number(&f) > 1)
+            *step = zb_val_number(&f) >= 10 ? 0.5 : 1.0 / zb_val_number(&f);
+        return;
+    }
 }
 
 static cJSON *emit(const zb_ha_ctx_t *c, const zb_device_t *d, const zb_expose_t *x, const part_t *p)
@@ -612,25 +692,78 @@ static cJSON *emit(const zb_ha_ctx_t *c, const zb_device_t *d, const zb_expose_t
             cJSON_AddStringToObject(o, "pos_cmd_t", set_topic(c, d, sk, sk2));
         }
     }
-    else // K_CLIMATE
+    else // K_CLIMATE, homed-common ThermostatObject::request()
     {
+        const zb_desc_t *ds = (const zb_desc_t *)d->desc;
+        cJSON *sys = climate_enum(d, x, "systemMode"), *opm = climate_enum(d, x, "operationMode");
+        cJSON *modes = cJSON_AddArrayToObject(o, "modes");
+        if (cJSON_GetArraySize(sys))
+        {
+            const cJSON *it;
+            cJSON_ArrayForEach(it, sys)
+                if (cJSON_IsString(it))
+                    cJSON_AddItemToArray(modes, cJSON_CreateString(!strcmp(it->valuestring, "fan") ? "fan_only" : it->valuestring));
+        }
+        else if (!ds) // generic 0x0201: the ZCL system modes
+        {
+            const char *m[] = {"off", "heat", "cool", "auto", "fan_only", "dry"};
+            for (size_t i = 0; i < sizeof(m) / sizeof(m[0]); i++) cJSON_AddItemToArray(modes, cJSON_CreateString(m[i]));
+        }
+        else // a TRV without systemMode (homed: "heat" only)
+            cJSON_AddItemToArray(modes, cJSON_CreateString("heat"));
+        bool has_sys = !ds || cJSON_GetArraySize(sys) > 0;
+        char buf[256];
         sub_key(d, x, "temperature", sk);
-        cJSON_AddStringToObject(o, "temp_stat_t", st);
-        tpl(o, "temp_tpl", T_VALUE, sk);
+        cJSON_AddStringToObject(o, "curr_temp_t", st);
+        tpl(o, "curr_temp_tpl", T_VALUE, sk);
         sub_key(d, x, "targetTemperature", sk);
+        cJSON_AddStringToObject(o, "temp_stat_t", st);
+        tpl(o, "temp_stat_tpl", T_VALUE, sk);
         cJSON_AddStringToObject(o, "temp_cmd_t", set_topic(c, d, sk, sk2));
         sub_key(d, x, "systemMode", sk);
         cJSON_AddStringToObject(o, "mode_stat_t", st);
-        tpl2(o, "mode_stat_tpl", sk);
-        cJSON_AddStringToObject(o, "mode_cmd_t", json_set_topic(c, d, sk2));
-        // HA says fan_only, the devices say fan
-        cJSON_AddStringToObject(o, "mode_cmd_tpl", "{{ {'systemMode': 'fan' if value == 'fan_only' else value} | tojson }}");
-        cJSON *modes = cJSON_AddArrayToObject(o, "modes");
-        const char *m[] = {"off", "heat", "cool", "auto", "fan_only", "dry"};
-        for (size_t i = 0; i < sizeof(m) / sizeof(m[0]); i++) cJSON_AddItemToArray(modes, cJSON_CreateString(m[i]));
-        cJSON_AddNumberToObject(o, "min_temp", 7);
-        cJSON_AddNumberToObject(o, "max_temp", 35);
-        cJSON_AddNumberToObject(o, "temp_step", 0.5);
+        if (has_sys)
+            tpl2(o, "mode_stat_tpl", sk);
+        else
+            cJSON_AddStringToObject(o, "mode_stat_tpl", "{{ 'heat' }}");
+        if (has_sys)
+        {
+            cJSON_AddStringToObject(o, "mode_cmd_t", json_set_topic(c, d, sk2));
+            snprintf(buf, sizeof(buf), "{{ {'%s': 'fan' if value == 'fan_only' else value} | tojson }}", sk); // HA says fan_only
+            cJSON_AddStringToObject(o, "mode_cmd_tpl", buf);
+        }
+        if (cJSON_GetArraySize(opm))
+        {
+            sub_key(d, x, "operationMode", sk);
+            cJSON *pm = cJSON_AddArrayToObject(o, "pr_mode_ops");
+            const cJSON *it;
+            cJSON_ArrayForEach(it, opm)
+                if (cJSON_IsString(it))
+                    cJSON_AddItemToArray(pm, cJSON_CreateString(it->valuestring));
+            cJSON_AddStringToObject(o, "pr_mode_stat_t", st);
+            tpl(o, "pr_mode_val_tpl", T_VALUE, sk);
+            cJSON_AddStringToObject(o, "pr_mode_cmd_t", set_topic(c, d, sk, sk2));
+        }
+        if (climate_true(d, x, "runningStatus"))
+        {
+            sub_key(d, x, "running", sk);
+            char mk[48], act[320]; // two 48-byte keys, three times
+            sub_key(d, x, "systemMode", mk);
+            if (cJSON_GetArraySize(sys) || !ds) // homed: heating/cooling/fan by the system mode, idle while not running
+                snprintf(act, sizeof(act), "{{ 'idle' if value_json.%s in [false, 0, 'off'] else ('cooling' if value_json.%s == 'cool' "
+                         "else 'fan' if value_json.%s == 'fan' else 'heating') }}", sk, mk, mk);
+            else
+                snprintf(act, sizeof(act), "{{ 'idle' if value_json.%s in [false, 0, 'off'] else 'heating' }}", sk);
+            cJSON_AddStringToObject(o, "act_t", st);
+            cJSON_AddStringToObject(o, "act_tpl", act);
+        }
+        double mn = 7, mx = 35, step = 0.5;
+        climate_range(d, x, &mn, &mx, &step);
+        cJSON_AddNumberToObject(o, "min_temp", mn);
+        cJSON_AddNumberToObject(o, "max_temp", mx);
+        cJSON_AddNumberToObject(o, "temp_step", step);
+        cJSON_Delete(sys);
+        cJSON_Delete(opm);
     }
     if (x->opt && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(x->opt, "diagnostic")))
         cJSON_AddStringToObject(o, "ent_cat", "diagnostic");
