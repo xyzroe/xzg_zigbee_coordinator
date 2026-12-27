@@ -5,6 +5,11 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-27
+
+- Fix: the TCP transport of a serial radio and the device library client work over IPv6.
+- Fix: `tools/logrecv.py` listens on IPv6 and IPv4.
+
 ## [0.7.3] - 2026-12-27
 
 - Fix: Home Assistant gets a `climate` entity for Tuya TRVs (TS0601) and other devices that report the thermostat through data points.
