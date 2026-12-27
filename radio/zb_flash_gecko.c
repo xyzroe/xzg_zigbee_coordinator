@@ -70,7 +70,7 @@ static int check(zb_flash_t *j)
         uint32_t fb = c->lo >= 0x08000000u ? 0x08000000u : 0, cb = zb_radio_efr32_flash_base(j->cfg.chip);
         if (cb == UINT32_MAX)
             warn(j, "EFR32 series unknown: check the file matches the chip");
-        else if (cb != fb && !j->cfg.force)
+        else if (cb != fb) // never forced: the bootloader accepts it and writes nothing usable (seen on MG24)
             return zb_flash_fail(j, "file is for flash base 0x%08lx, chip uses 0x%08lx", (unsigned long)fb, (unsigned long)cb);
     }
     if (c->sl_signed)

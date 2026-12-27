@@ -253,7 +253,7 @@ int main(int argc, char **argv)
     r = run(&f, "EFR32MG21", false, false, len, 64, false);
     CHECK(r.r_end == 0 && r.chk.sl_signed && r.chk.warn[0]);
 
-    // MG24 file on MG21: refused before any XMODEM byte; OK with force
+    // MG24 file on MG21: refused before any XMODEM byte, also with force
     len = build(0, 0x08000000, 3000, false, false);
     memset(&f, 0, sizeof(f));
     r = run(&f, "EFR32MG21", false, false, len, 100, false);
@@ -262,7 +262,7 @@ int main(int argc, char **argv)
     CHECK(!strcmp(r.chk.family, "EFR32S2@0x08000000"));
     memset(&f, 0, sizeof(f));
     r = run(&f, "EFR32MG21", true, false, len, 100, false);
-    CHECK(r.r_end == 0 && f.ran == 1);
+    CHECK(r.r_end < 0 && strstr(r.chk.err, "flash base") && f.soh_seen == 0 && f.ran == 0);
     // same file on MG24: fine; unknown series: warn
     memset(&f, 0, sizeof(f));
     r = run(&f, "EFR32MG24", false, false, len, 512, false);
