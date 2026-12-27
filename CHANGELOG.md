@@ -5,6 +5,12 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-27
+
+- Fix: Home Assistant gets a `climate` entity for Tuya TRVs (TS0601) and other devices that report the thermostat through data points.
+- Fix: climate current and target temperature were published under the wrong keys.
+- Fix: climate modes, temperature limits and step come from the device description; operation modes are offered as presets and the running state as the action.
+
 ## [0.7.2] - 2026-12-24
 
 - Feature: optional Image Page Request (OTA cmd 0x04), default OFF: `zb_ota_set_page(bool)` / `zb_ota_get_page()`. When on, a page is served as a paced burst of Image Block Responses (spacing = max(device Response Spacing, `min_block_period_ms`)). `zb_ota_status_t` gains `use_page`, `page_mode`. Off = unchanged (UNSUP_CLUSTER_COMMAND).
