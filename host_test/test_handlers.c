@@ -1138,6 +1138,44 @@ static void test_issue44_egony(void)
     freedev(d);
 }
 
+// issue #44 end to end: the repository override custom/efekta_egony_flower.json (HOMEd format, upstream record
+// without its wrong illuminance "raw") through the HOMEd converter; frames of the user report (fw 2.1.3).
+static void test_issue44_egony_custom(void)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%s", __FILE__);
+    char *sl = strrchr(path, '/');
+    snprintf(sl ? sl + 1 : path, sizeof(path) - (size_t)(sl ? sl + 1 - path : 0), "../custom/efekta_egony_flower.json");
+    FILE *f = fopen(path, "rb");
+    CHECK(f != NULL);
+    if (!f) return;
+    static char buf[8192];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    int err = -1;
+    static const uint16_t c1[] = { 0x0000, 0x0003, 0x000A, 0x0402 }, c2[] = { 0x0001, 0x0408 }, c3[] = { 0x0400 };
+    zb_device_t *d = mkdev(3, c1, 4);
+    d->ep[0].ep = 3; d->ep[0].in = (uint16_t *)c3; d->ep[0].n_in = 1;
+    d->ep[1].ep = 2; d->ep[1].in = (uint16_t *)c2; d->ep[1].n_in = 2;
+    d->ep[2].ep = 1;
+    d->desc = zb_homed_parse(buf, n, "EfektaLab_for_you", "Egony_Flower", "efekta", &err);
+    CHECK(d->desc != NULL);
+    if (!d->desc) { freedev(d); return; }
+    CHECK(!zb_fmt_multi_ep(d->desc));
+    uint8_t b[32];
+    const char *pt[] = { "temperature", NULL }, *pm[] = { "batteryPercentage", "moisture", NULL }, *pi[] = { "illuminance", NULL };
+    zb_handlers_rx(d, 1, 0x0402, b, (uint16_t)hex("18 01 0a 0000 29 5309", b), pt);
+    zb_handlers_rx(d, 2, 0x0408, b, (uint16_t)hex("18 01 0a 0000 21 8813", b), pm);
+    zb_handlers_rx(d, 2, 0x0001, b, (uint16_t)hex("18 01 0a 2100 20 c8", b), pm);
+    zb_handlers_rx(d, 3, 0x0400, b, (uint16_t)hex("18 01 0a 0000 21 0c69", b), pi);
+    const char *want[] = { "battery", "illuminance", "temperature", "moisture" };
+    for (size_t i = 0; i < 4; i++) CHECK(cJSON_GetObjectItem(d->state, want[i]) != NULL);
+    CHECK(cJSON_GetObjectItem(d->state, "illuminance")->valuedouble == 489);
+    CHECK(cJSON_GetObjectItem(d->state, "illuminance_raw") && cJSON_GetObjectItem(d->state, "illuminance_raw")->valuedouble == 26892);
+    freedev(d);
+}
+
 int main(void)
 {
     zb_handlers_set_tx(mock_tx);
@@ -1146,6 +1184,7 @@ int main(void)
         s_opts_desc = i == 1;
         test_lumi_motion_golden();
         if (!i) test_issue44_egony();
+        if (!i) test_issue44_egony_custom();
         test_generic_options();
         test_zcl();
         test_zcl_readrsp();
