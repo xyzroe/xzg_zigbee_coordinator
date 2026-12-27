@@ -12,6 +12,8 @@
 #define ID_GET_EUI64 0x0026
 #define ID_GET_BL_VERSION 0x0091
 #define ID_GET_VALUE 0x00AA
+#define ID_LAUNCH_BL 0x008F
+#define BL_MODE_NORMAL 0x01
 #define VALUE_VERSION_INFO 0x11
 #define MFG_STRING 0x01
 #define MFG_BOARD_NAME 0x02
@@ -227,5 +229,22 @@ bool zb_radio_gecko_menu(const zb_radio_io_t *io, char *ver, size_t vsize)
     return zr_gecko_banner(b, n, ver, vsize);
 }
 
-// launchStandaloneBootloader (owner: task-A). STUB.
-bool zb_radio_ezsp_launch_bootloader(const zb_radio_io_t *io) { return false; }
+// launchStandaloneBootloader(mode NORMAL): ASH reset + version handshake first; status 0 = the NCP reboots
+// into the Gecko bootloader (the caller switches to 115200).
+bool zb_radio_ezsp_launch_bootloader(const zb_radio_io_t *io)
+{
+    zb_radio_ezsp_info_t o;
+    memset(&o, 0, sizeof(o));
+    ctx_t c = {.io = io};
+    if (!ash_reset(&c, 4000) || !ezsp_version(&c, 4, &o))
+        return false;
+    if (o.proto != 4) {
+        uint8_t want = o.proto;
+        if (!ezsp_version(&c, want, &o) || o.proto != want)
+            return false;
+    }
+    uint8_t mode = BL_MODE_NORMAL, r[4];
+    int n = ezsp_cmd(&c, ID_LAUNCH_BL, &mode, 1, o.proto < 8, r, sizeof(r), 2000);
+    zr_log(io, "ezsp: launch bootloader -> %s 0x%02x", n >= 1 ? "status" : "no answer", n >= 1 ? r[0] : 0);
+    return n >= 1 && r[0] == 0;
+}
