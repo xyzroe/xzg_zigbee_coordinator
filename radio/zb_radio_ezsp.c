@@ -204,9 +204,16 @@ bool zb_radio_ezsp_probe(const zb_radio_io_t *io, zb_radio_ezsp_info_t *o)
         o->plat = r[2];
         o->micro = r[3];
         o->phy = r[4];
-        if (o->plat == 4)
-            snprintf(o->chip, sizeof(o->chip), o->micro >= 20 && o->micro <= 29 ? "EFR32MG%u" : "EFR32 (micro %u)", o->micro);
+        zr_log(io, "ezsp: bl 0x%04x plat %u micro %u phy %u", o->bl_ver, o->plat, o->micro, o->phy);
     }
+    // EFR32 series only from the tokens: the micro byte is EmberZNet's EmberMicro enum, not MG21/MG24
+    char tok[sizeof(o->board) + sizeof(o->mfg) + 1];
+    snprintf(tok, sizeof(tok), "%s %s", o->board, o->mfg);
+    const char *ser = zb_radio_efr32_series(tok);
+    if (ser)
+        snprintf(o->chip, sizeof(o->chip), "%s", ser);
+    else if (o->have_bl && o->plat == 4)
+        snprintf(o->chip, sizeof(o->chip), "EFR32");
     zr_log(io, "ezsp: v%u, stack type %u, stack 0x%04x build %d", o->proto, o->stack_type, o->stack_ver, o->build);
     return true;
 }
