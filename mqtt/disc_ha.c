@@ -502,13 +502,41 @@ static bool climate_true(const zb_device_t *d, const zb_expose_t *x, const char 
 static void climate_range(const zb_device_t *d, const zb_expose_t *x, double *mn, double *mx, double *step)
 {
     zb_val_t v, n;
+    if (!d->desc)
+        return; // generic 0x0201: centi-degrees, 0.5 is fine
     if (!climate_opt(d, x, "targetTemperature", &v) || zb_val_type(&v) != cJSON_Object)
+        v.d = NULL;
+    if (v.d)
+    {
+        if (zb_val_get(&v, "min", &n) && zb_val_type(&n) == cJSON_Number) *mn = zb_val_number(&n);
+        if (zb_val_get(&v, "max", &n) && zb_val_type(&n) == cJSON_Number) *mx = zb_val_number(&n);
+        if (*mx <= *mn)
+            *mx = *mn + 1;
+        if (zb_val_get(&v, "step", &n) && zb_val_type(&n) == cJSON_Number && zb_val_number(&n) > 0)
+        {
+            *step = zb_val_number(&n);
+            return;
+        }
+    }
+    // no step: the resolution of the Tuya data point (a value without divider takes whole degrees, 21.5 -> 22);
+    // ZCL 0x0201 (centi-degrees) keeps 0.5
+    zb_val_t dps, dp, f;
+    if (!climate_opt(d, x, "tuyaDataPoints", &dps) || zb_val_type(&dps) != cJSON_Object)
         return;
-    if (zb_val_get(&v, "min", &n) && zb_val_type(&n) == cJSON_Number) *mn = zb_val_number(&n);
-    if (zb_val_get(&v, "max", &n) && zb_val_type(&n) == cJSON_Number) *mx = zb_val_number(&n);
-    if (zb_val_get(&v, "step", &n) && zb_val_type(&n) == cJSON_Number && zb_val_number(&n) > 0) *step = zb_val_number(&n);
-    if (*mx <= *mn)
-        *mx = *mn + 1;
+    for (int i = 0, c = zb_val_count(&dps); i < c; i++)
+    {
+        const char *k = NULL, *nm;
+        if (!zb_val_at(&dps, i, &dp, &k) || !zb_val_get(&dp, "name", &f) || !(nm = zb_val_str(&f)))
+            continue;
+        char want[48];
+        snprintf(want, sizeof(want), x->multi ? "targetTemperature_%u" : "targetTemperature", (unsigned)x->ep);
+        if (strcmp(nm, want) && strcmp(nm, "targetTemperature"))
+            continue;
+        *step = 1;
+        if (zb_val_get(&dp, "divider", &f) && zb_val_type(&f) == cJSON_Number && zb_val_number(&f) > 1)
+            *step = zb_val_number(&f) >= 10 ? 0.5 : 1.0 / zb_val_number(&f);
+        return;
+    }
 }
 
 static cJSON *emit(const zb_ha_ctx_t *c, const zb_device_t *d, const zb_expose_t *x, const part_t *p)

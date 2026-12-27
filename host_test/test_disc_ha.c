@@ -393,7 +393,7 @@ static void test_climate_trv(void)
         CHECK(cJSON_GetArraySize(m) == 1 && !strcmp(cJSON_GetArrayItem(m, 0)->valuestring, "heat"));
         CHECK(!strcmp(STR("mode_stat_tpl"), "{{ 'heat' }}"));
         CHECK(cJSON_GetObjectItem(c, "mode_cmd_t") == NULL); // no systemMode data point
-        CHECK(NUM("min_temp") == 10 && NUM("max_temp") == 35 && NUM("temp_step") == 0.5);
+        CHECK(NUM("min_temp") == 10 && NUM("max_temp") == 35 && NUM("temp_step") == 1); // dp 2 has no divider: whole degrees
         CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(c, "pr_mode_ops")) == 4);
         CHECK(!strcmp(STR("pr_mode_cmd_t"), "XZG-80/zigbee/a4c1380123456789/set/operationMode"));
         CHECK(!strcmp(STR("act_tpl"), "{{ 'idle' if value_json.running in [false, 0, 'off'] else 'heating' }}"));
@@ -429,6 +429,75 @@ static void test_climate_generic(void)
     cJSON_Delete(o);
     free(d.ep[0].in);
     free(d.ep);
+}
+
+// every thermostat description of a device DB directory (ZB_DB_DIR, e.g. zigbee-db-local/v2/d): valid HA climate
+static void test_climate_db(void)
+{
+    const char *dir = getenv("ZB_DB_DIR");
+    if (!dir)
+        return;
+    static const char *const ha_modes[] = {"off", "heat", "cool", "auto", "dry", "fan_only", "heat_cool"};
+    char cmd[700], path[600];
+    snprintf(cmd, sizeof(cmd), "grep -l '\"thermostat\"' '%s'/*.json", dir);
+    FILE *ls = popen(cmd, "r");
+    int n = 0, bad0 = s_fail;
+    while (ls && fgets(path, sizeof(path), ls))
+    {
+        path[strcspn(path, "\n")] = 0;
+        char *js = slurp(path);
+        if (!js) continue;
+        zb_device_t d;
+        mkdev(&d, "a4c13800000000bb", "T", "m", "x");
+        static const uint16_t in[] = {0x0201, 0xef00};
+        d.n_ep = 1;
+        d.ep = calloc(1, sizeof(zb_endpoint_t));
+        ep_add(&d.ep[0], 1, in, 2);
+        int err = 0;
+        d.desc = zb_fmt_desc_parse(js, strlen(js), "m", "x", &err);
+        free(js);
+        if (!d.desc) { printf("  skip %s (err %d)\n", path, err); free(d.ep[0].in); free(d.ep); continue; }
+        cJSON *o = configs(&d);
+        int found = 0, f0 = s_fail;
+        for (const cJSON *c = o->child; c; c = c->next)
+        {
+            if (!strstr(c->string, "/climate/"))
+                continue;
+            found++;
+            const cJSON *m = cJSON_GetObjectItem(c, "modes"), *it;
+            CHECK(cJSON_GetArraySize(m) > 0);
+            cJSON_ArrayForEach(it, m)
+            {
+                bool ok = false;
+                for (size_t i = 0; i < sizeof(ha_modes) / sizeof(ha_modes[0]); i++) ok |= cJSON_IsString(it) && !strcmp(it->valuestring, ha_modes[i]);
+                if (!ok) printf("  %s: mode %s\n", path, cJSON_IsString(it) ? it->valuestring : "?");
+                CHECK(ok);
+            }
+            const cJSON *pm = cJSON_GetObjectItem(c, "pr_mode_ops");
+            cJSON_ArrayForEach(it, pm)
+                CHECK(cJSON_IsString(it) && strcmp(it->valuestring, "none")); // HA rejects the preset "none"
+            const char *need[] = {"curr_temp_t", "curr_temp_tpl", "temp_stat_t", "temp_stat_tpl", "temp_cmd_t", "mode_stat_t", "mode_stat_tpl"};
+            for (size_t i = 0; i < sizeof(need) / sizeof(need[0]); i++) CHECK(cJSON_IsString(cJSON_GetObjectItem(c, need[i])));
+            CHECK(!!cJSON_GetObjectItem(c, "mode_cmd_t") == !!cJSON_GetObjectItem(c, "mode_cmd_tpl"));
+            if (pm) CHECK(cJSON_IsString(cJSON_GetObjectItem(c, "pr_mode_cmd_t")) && cJSON_IsString(cJSON_GetObjectItem(c, "pr_mode_val_tpl")));
+            double mn = cJSON_GetObjectItem(c, "min_temp")->valuedouble, mx = cJSON_GetObjectItem(c, "max_temp")->valuedouble,
+                   st = cJSON_GetObjectItem(c, "temp_step")->valuedouble;
+            CHECK(mn < mx && st > 0 && st <= mx - mn);
+            if (getenv("ZB_DB_VERBOSE"))
+                printf("  %s: modes %d presets %d %.1f..%.1f/%.1f act %d\n", strrchr(path, '/') + 1, cJSON_GetArraySize(m),
+                       cJSON_GetArraySize(pm), mn, mx, st, cJSON_GetObjectItem(c, "act_tpl") != NULL);
+        }
+        if (!found) printf("  %s: no climate\n", path);
+        CHECK(found > 0);
+        if (s_fail != f0) printf("  ^ %s\n", path);
+        n++;
+        cJSON_Delete(o);
+        zb_fmt_desc_free((zb_desc_t *)d.desc);
+        free(d.ep[0].in);
+        free(d.ep);
+    }
+    if (ls) pclose(ls);
+    printf("  climate db: %d thermostat descriptions, %d failures\n", n, s_fail - bad0);
 }
 
 static void ticks(int n)
@@ -575,6 +644,7 @@ int main(int argc, char **argv)
         test_generic();
         test_climate_trv();
         test_climate_generic();
+        test_climate_db();
         test_generic_leleka();
         test_queue();
     }

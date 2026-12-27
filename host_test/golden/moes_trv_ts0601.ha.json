@@ -55,7 +55,7 @@
 		"act_tpl":	"{{ 'idle' if value_json.running in [false, 0, 'off'] else 'heating' }}",
 		"min_temp":	10,
 		"max_temp":	35,
-		"temp_step":	0.5
+		"temp_step":	1
 	},
 	"homeassistant/sensor/a4c1380123456789/position/config":	{
 		"name":	"position",
