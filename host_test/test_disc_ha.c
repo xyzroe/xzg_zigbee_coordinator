@@ -114,6 +114,7 @@ typedef struct { const char *file, *ieee, *name, *manuf, *model; } golden_t;
 static const golden_t s_golden[] = {
     { "sonoff_s60zbtpf", "00124b0012a0b1c2", "Plug", "SONOFF", "S60ZBTPF" },
     { "aqara_rtcgq11lm", "00158d000a1b2c3d", "Motion sensor", "LUMI", "lumi.sensor_motion.aq2" },
+    { "moes_trv_ts0601", "a4c1380123456789", "TRV", "_TZE200_moestrv", "TS0601" }, // xyzroe/XZG#273
 };
 #define N_GOLDEN ((int)(sizeof(s_golden) / sizeof(s_golden[0])))
 
@@ -369,6 +370,67 @@ static void test_generic(void)
     free(d.ep);
 }
 
+// xyzroe/XZG#273: Tuya TS0601 TRV (MOES): the thermostat is decoded by tuyaDataPoints, no "thermostat" handler
+static void test_climate_trv(void)
+{
+    zb_device_t d;
+    load_desc(&d, &s_golden[2]);
+    cJSON *o = configs(&d);
+    char t[160];
+    snprintf(t, sizeof(t), "%s/climate/a4c1380123456789/thermostat/config", s_prefix);
+    const cJSON *c = cJSON_GetObjectItem(o, t);
+    CHECK(c != NULL);
+    if (c)
+    {
+        const char *st = "XZG-80/zigbee/a4c1380123456789/state";
+#define STR(k) (cJSON_GetObjectItem(c, k) && cJSON_GetObjectItem(c, k)->valuestring ? cJSON_GetObjectItem(c, k)->valuestring : "")
+#define NUM(k) (cJSON_GetObjectItem(c, k) ? cJSON_GetObjectItem(c, k)->valuedouble : -999)
+        CHECK(!strcmp(STR("curr_temp_t"), st) && !strcmp(STR("curr_temp_tpl"), "{{ value_json.temperature }}"));
+        CHECK(!strcmp(STR("temp_stat_t"), st) && !strcmp(STR("temp_stat_tpl"), "{{ value_json.targetTemperature }}"));
+        CHECK(!strcmp(STR("temp_cmd_t"), "XZG-80/zigbee/a4c1380123456789/set/targetTemperature"));
+        CHECK(cJSON_GetObjectItem(c, "temp_tpl") == NULL); // not an HA climate key
+        const cJSON *m = cJSON_GetObjectItem(c, "modes");
+        CHECK(cJSON_GetArraySize(m) == 1 && !strcmp(cJSON_GetArrayItem(m, 0)->valuestring, "heat"));
+        CHECK(!strcmp(STR("mode_stat_tpl"), "{{ 'heat' }}"));
+        CHECK(cJSON_GetObjectItem(c, "mode_cmd_t") == NULL); // no systemMode data point
+        CHECK(NUM("min_temp") == 10 && NUM("max_temp") == 35 && NUM("temp_step") == 0.5);
+        CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(c, "pr_mode_ops")) == 4);
+        CHECK(!strcmp(STR("pr_mode_cmd_t"), "XZG-80/zigbee/a4c1380123456789/set/operationMode"));
+        CHECK(!strcmp(STR("act_tpl"), "{{ 'idle' if value_json.running in [false, 0, 'off'] else 'heating' }}"));
+#undef STR
+#undef NUM
+    }
+    cJSON_Delete(o);
+}
+
+// generic 0x0201 thermostat: ZCL modes, current vs target temperature on the right HA keys
+static void test_climate_generic(void)
+{
+    static const uint16_t in[] = {0x0201};
+    zb_device_t d;
+    mkdev(&d, "a4c13800000000aa", "Thermostat", "unknown", "unknown");
+    d.n_ep = 1;
+    d.ep = calloc(1, sizeof(zb_endpoint_t));
+    ep_add(&d.ep[0], 1, in, 1);
+    d.lib_state = ZB_LIB_GENERIC;
+    cJSON *o = configs(&d);
+    char t[160];
+    snprintf(t, sizeof(t), "%s/climate/a4c13800000000aa/thermostat/config", s_prefix);
+    const cJSON *c = cJSON_GetObjectItem(o, t);
+    CHECK(c != NULL);
+    if (c)
+    {
+        const cJSON *cu = cJSON_GetObjectItem(c, "curr_temp_tpl"), *ta = cJSON_GetObjectItem(c, "temp_stat_tpl");
+        CHECK(cJSON_IsString(cu) && !strcmp(cu->valuestring, "{{ value_json.temperature }}"));
+        CHECK(cJSON_IsString(ta) && !strcmp(ta->valuestring, "{{ value_json.targetTemperature }}"));
+        CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(c, "modes")) == 6);
+        CHECK(cJSON_GetObjectItem(c, "mode_cmd_t") != NULL);
+    }
+    cJSON_Delete(o);
+    free(d.ep[0].in);
+    free(d.ep);
+}
+
 static void ticks(int n)
 {
     for (int i = 0; i < n; i++)
@@ -511,6 +573,8 @@ int main(int argc, char **argv)
     {
         test_content();
         test_generic();
+        test_climate_trv();
+        test_climate_generic();
         test_generic_leleka();
         test_queue();
     }

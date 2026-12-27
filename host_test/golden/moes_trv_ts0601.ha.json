@@ -1,0 +1,276 @@
+{
+	"homeassistant/sensor/a4c1380123456789/battery/config":	{
+		"name":	"battery",
+		"uniq_id":	"zb_a4c1380123456789_battery",
+		"avty":	[{
+				"t":	"XZG-80/status"
+			}, {
+				"t":	"XZG-80/zigbee/a4c1380123456789/avail"
+			}],
+		"avty_mode":	"all",
+		"dev":	{
+			"ids":	["zb_a4c1380123456789"],
+			"name":	"TRV",
+			"mf":	"_TZE200_moestrv",
+			"mdl":	"TS0601",
+			"sw":	"1.0.2",
+			"via_device":	"XZG-89F7"
+		},
+		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"val_tpl":	"{{ value_json.battery }}",
+		"unit_of_meas":	"%",
+		"dev_cla":	"battery",
+		"stat_cla":	"measurement"
+	},
+	"homeassistant/climate/a4c1380123456789/thermostat/config":	{
+		"name":	"thermostat",
+		"uniq_id":	"zb_a4c1380123456789_thermostat",
+		"avty":	[{
+				"t":	"XZG-80/status"
+			}, {
+				"t":	"XZG-80/zigbee/a4c1380123456789/avail"
+			}],
+		"avty_mode":	"all",
+		"dev":	{
+			"ids":	["zb_a4c1380123456789"],
+			"name":	"TRV",
+			"mf":	"_TZE200_moestrv",
+			"mdl":	"TS0601",
+			"sw":	"1.0.2",
+			"via_device":	"XZG-89F7"
+		},
+		"modes":	["heat"],
+		"curr_temp_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"curr_temp_tpl":	"{{ value_json.temperature }}",
+		"temp_stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"temp_stat_tpl":	"{{ value_json.targetTemperature }}",
+		"temp_cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/targetTemperature",
+		"mode_stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"mode_stat_tpl":	"{{ 'heat' }}",
+		"pr_mode_ops":	["program", "manual", "temporary", "away"],
+		"pr_mode_stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"pr_mode_val_tpl":	"{{ value_json.operationMode }}",
+		"pr_mode_cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/operationMode",
+		"act_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"act_tpl":	"{{ 'idle' if value_json.running in [false, 0, 'off'] else 'heating' }}",
+		"min_temp":	10,
+		"max_temp":	35,
+		"temp_step":	0.5
+	},
+	"homeassistant/sensor/a4c1380123456789/position/config":	{
+		"name":	"position",
+		"uniq_id":	"zb_a4c1380123456789_position",
+		"avty":	[{
+				"t":	"XZG-80/status"
+			}, {
+				"t":	"XZG-80/zigbee/a4c1380123456789/avail"
+			}],
+		"avty_mode":	"all",
+		"dev":	{
+			"ids":	["zb_a4c1380123456789"],
+			"name":	"TRV",
+			"mf":	"_TZE200_moestrv",
+			"mdl":	"TS0601",
+			"sw":	"1.0.2",
+			"via_device":	"XZG-89F7"
+		},
+		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"val_tpl":	"{{ value_json.position }}",
+		"unit_of_meas":	"%"
+	},
+	"homeassistant/switch/a4c1380123456789/childLock/config":	{
+		"name":	"childLock",
+		"uniq_id":	"zb_a4c1380123456789_childLock",
+		"avty":	[{
+				"t":	"XZG-80/status"
+			}, {
+				"t":	"XZG-80/zigbee/a4c1380123456789/avail"
+			}],
+		"avty_mode":	"all",
+		"dev":	{
+			"ids":	["zb_a4c1380123456789"],
+			"name":	"TRV",
+			"mf":	"_TZE200_moestrv",
+			"mdl":	"TS0601",
+			"sw":	"1.0.2",
+			"via_device":	"XZG-89F7"
+		},
+		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"val_tpl":	"{{ 'on' if value_json.childLock in [true, 'on', 1] else 'off' }}",
+		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/childLock",
+		"pl_on":	"on",
+		"pl_off":	"off"
+	},
+	"homeassistant/switch/a4c1380123456789/ecoMode/config":	{
+		"name":	"ecoMode",
+		"uniq_id":	"zb_a4c1380123456789_ecoMode",
+		"avty":	[{
+				"t":	"XZG-80/status"
+			}, {
+				"t":	"XZG-80/zigbee/a4c1380123456789/avail"
+			}],
+		"avty_mode":	"all",
+		"dev":	{
+			"ids":	["zb_a4c1380123456789"],
+			"name":	"TRV",
+			"mf":	"_TZE200_moestrv",
+			"mdl":	"TS0601",
+			"sw":	"1.0.2",
+			"via_device":	"XZG-89F7"
+		},
+		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"val_tpl":	"{{ 'on' if value_json.ecoMode in [true, 'on', 1] else 'off' }}",
+		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/ecoMode",
+		"pl_on":	"on",
+		"pl_off":	"off"
+	},
+	"homeassistant/number/a4c1380123456789/ecoTemperature/config":	{
+		"name":	"ecoTemperature",
+		"uniq_id":	"zb_a4c1380123456789_ecoTemperature",
+		"avty":	[{
+				"t":	"XZG-80/status"
+			}, {
+				"t":	"XZG-80/zigbee/a4c1380123456789/avail"
+			}],
+		"avty_mode":	"all",
+		"dev":	{
+			"ids":	["zb_a4c1380123456789"],
+			"name":	"TRV",
+			"mf":	"_TZE200_moestrv",
+			"mdl":	"TS0601",
+			"sw":	"1.0.2",
+			"via_device":	"XZG-89F7"
+		},
+		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"val_tpl":	"{{ value_json.ecoTemperature }}",
+		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/ecoTemperature",
+		"min":	10,
+		"max":	30,
+		"mode":	"box",
+		"unit_of_meas":	"°C"
+	},
+	"homeassistant/switch/a4c1380123456789/boost/config":	{
+		"name":	"boost",
+		"uniq_id":	"zb_a4c1380123456789_boost",
+		"avty":	[{
+				"t":	"XZG-80/status"
+			}, {
+				"t":	"XZG-80/zigbee/a4c1380123456789/avail"
+			}],
+		"avty_mode":	"all",
+		"dev":	{
+			"ids":	["zb_a4c1380123456789"],
+			"name":	"TRV",
+			"mf":	"_TZE200_moestrv",
+			"mdl":	"TS0601",
+			"sw":	"1.0.2",
+			"via_device":	"XZG-89F7"
+		},
+		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"val_tpl":	"{{ 'on' if value_json.boost in [true, 'on', 1] else 'off' }}",
+		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/boost",
+		"pl_on":	"on",
+		"pl_off":	"off"
+	},
+	"homeassistant/number/a4c1380123456789/boostTimeout/config":	{
+		"name":	"boostTimeout",
+		"uniq_id":	"zb_a4c1380123456789_boostTimeout",
+		"avty":	[{
+				"t":	"XZG-80/status"
+			}, {
+				"t":	"XZG-80/zigbee/a4c1380123456789/avail"
+			}],
+		"avty_mode":	"all",
+		"dev":	{
+			"ids":	["zb_a4c1380123456789"],
+			"name":	"TRV",
+			"mf":	"_TZE200_moestrv",
+			"mdl":	"TS0601",
+			"sw":	"1.0.2",
+			"via_device":	"XZG-89F7"
+		},
+		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"val_tpl":	"{{ value_json.boostTimeout }}",
+		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/boostTimeout",
+		"min":	60,
+		"max":	900,
+		"step":	10,
+		"mode":	"slider",
+		"unit_of_meas":	"s"
+	},
+	"homeassistant/number/a4c1380123456789/temperatureLow/config":	{
+		"name":	"temperatureLow",
+		"uniq_id":	"zb_a4c1380123456789_temperatureLow",
+		"avty":	[{
+				"t":	"XZG-80/status"
+			}, {
+				"t":	"XZG-80/zigbee/a4c1380123456789/avail"
+			}],
+		"avty_mode":	"all",
+		"dev":	{
+			"ids":	["zb_a4c1380123456789"],
+			"name":	"TRV",
+			"mf":	"_TZE200_moestrv",
+			"mdl":	"TS0601",
+			"sw":	"1.0.2",
+			"via_device":	"XZG-89F7"
+		},
+		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"val_tpl":	"{{ value_json.temperatureLow }}",
+		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/temperatureLow",
+		"min":	0,
+		"max":	15,
+		"mode":	"box",
+		"unit_of_meas":	"°C"
+	},
+	"homeassistant/number/a4c1380123456789/temperatureHigh/config":	{
+		"name":	"temperatureHigh",
+		"uniq_id":	"zb_a4c1380123456789_temperatureHigh",
+		"avty":	[{
+				"t":	"XZG-80/status"
+			}, {
+				"t":	"XZG-80/zigbee/a4c1380123456789/avail"
+			}],
+		"avty_mode":	"all",
+		"dev":	{
+			"ids":	["zb_a4c1380123456789"],
+			"name":	"TRV",
+			"mf":	"_TZE200_moestrv",
+			"mdl":	"TS0601",
+			"sw":	"1.0.2",
+			"via_device":	"XZG-89F7"
+		},
+		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"val_tpl":	"{{ value_json.temperatureHigh }}",
+		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/temperatureHigh",
+		"min":	15,
+		"max":	45,
+		"mode":	"box",
+		"unit_of_meas":	"°C"
+	},
+	"homeassistant/number/a4c1380123456789/temperatureOffset/config":	{
+		"name":	"temperatureOffset",
+		"uniq_id":	"zb_a4c1380123456789_temperatureOffset",
+		"avty":	[{
+				"t":	"XZG-80/status"
+			}, {
+				"t":	"XZG-80/zigbee/a4c1380123456789/avail"
+			}],
+		"avty_mode":	"all",
+		"dev":	{
+			"ids":	["zb_a4c1380123456789"],
+			"name":	"TRV",
+			"mf":	"_TZE200_moestrv",
+			"mdl":	"TS0601",
+			"sw":	"1.0.2",
+			"via_device":	"XZG-89F7"
+		},
+		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
+		"val_tpl":	"{{ value_json.temperatureOffset }}",
+		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/temperatureOffset",
+		"min":	-9,
+		"max":	9,
+		"mode":	"box",
+		"unit_of_meas":	"°C"
+	}
+}
