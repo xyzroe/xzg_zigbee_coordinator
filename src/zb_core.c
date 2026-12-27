@@ -573,12 +573,16 @@ esp_err_t xzg_zigbee_start(const xzg_zigbee_config_t *cfg)
     c.cfg = *cfg;
     snprintf(c.url, sizeof(c.url), "%s", cfg->transport.url ? cfg->transport.url : "");
     c.cfg.transport.url = c.url;
+    const zb_adapter_ops_t *a;
     switch (cfg->adapter) {
-    case ZB_ADP_ZSTACK: c.a = &zb_adapter_zstack; break;
-    case ZB_ADP_EZSP: c.a = &zb_adapter_ezsp; break;
-    case ZB_ADP_ZBOSS: c.a = &zb_adapter_zboss; break;
+    case ZB_ADP_ZSTACK: a = &zb_adapter_zstack; break;
+    case ZB_ADP_EZSP: a = &zb_adapter_ezsp; break;
+    case ZB_ADP_ZBOSS: a = &zb_adapter_zboss; break;
     default: ZB_LOGE(TAG, "adapter %d not supported yet", cfg->adapter); return ESP_ERR_NOT_SUPPORTED;
     }
+    if (!a->alloc())
+        return ESP_ERR_NO_MEM;
+    c.a = a; // after alloc(): other tasks call get_info()
     c.q = zb_queue_new(sizeof(zb_evt_t), CONFIG_XZG_ZIGBEE_QUEUE_LEN);
     c.lock = zb_mutex_new();
     if (!c.q || !c.lock)

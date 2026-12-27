@@ -834,6 +834,7 @@ static void lib_watch(void) // every tick, core task
 
 void zb_glue_tick(void) // 100 ms, core task
 {
+    zb_lib_tick();
     lib_watch();
     boot_tick(zb_ms());
     defer_tick(zb_ms());

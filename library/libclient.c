@@ -33,6 +33,7 @@ typedef struct { uint32_t hash; char manuf[ZB_LIB_MANUF_MAX + 1], model[ZB_LIB_M
 
 static struct {
     bool run;
+    bool task;          // the zb_lib task exists; under mtx
     char url[ZB_LIB_URL_MAX + 1];
     char root[64], ext[96];
     uint32_t ext_sig; // names/sizes/mtimes of the external files: a change drops the RAM and negative cache
@@ -816,14 +817,57 @@ static void done(uint32_t hash, esp_err_t r)
         zb_lib_release(d);
 }
 
+static bool work_due(uint32_t now) // under mtx
+{
+    if (L.url[0] && (int32_t)(now - L.index_due) >= 0)
+        return true;
+    for (int i = 0; i < JOBS; i++)
+        if (L.jobs[i].hash && (int32_t)(now - L.jobs[i].due) >= 0)
+            return true;
+    return false;
+}
+
+// The task exists only while there is work, and IDLE_S longer: its stack is internal RAM.
+#define IDLE_S 5
+static void lib_task(void *arg);
+static void task_start(void) // under mtx
+{
+    static bool failed;
+    if (L.task || !L.run)
+        return;
+    L.task = zb_task("zb_lib", lib_task, NULL, 6144, 3);
+    if (!L.task && !failed)
+        ZB_LOGW(TAG, "no memory for the task, trying again");
+    failed = !L.task;
+}
+
+void zb_lib_tick(void)
+{
+    if (!L.run)
+        return;
+    zb_mutex_lock(L.mtx);
+    if (!L.task && work_due(now_s()))
+        task_start();
+    zb_mutex_unlock(L.mtx);
+}
+
 static void lib_task(void *arg)
 {
     (void)arg;
-    uint32_t last_req = 0;
+    static uint32_t last_req; // over the end of the task: the gap between requests stays
+    uint32_t busy = now_s();
     // no work buffer: every level allocates exactly its file (root ~5 KB, manufacturer < 12 KB, description) and frees it
-    L.index_due = now_s();
-    while (L.run) {
+    for (;;) {
         zb_sem_take(L.wake, 1000);
+        zb_mutex_lock(L.mtx);
+        if (work_due(now_s()))
+            busy = now_s();
+        else if (now_s() - busy >= IDLE_S) {
+            L.task = false; // decided under the lock: a request after this starts a new task
+            zb_mutex_unlock(L.mtx);
+            break;
+        }
+        zb_mutex_unlock(L.mtx);
         if (L.url[0] && (int32_t)(now_s() - L.index_due) >= 0)
             root_refresh();
         bool ext_checked = false;
@@ -921,12 +965,10 @@ esp_err_t zb_lib_init(const zb_lib_cfg_t *cfg)
     L.mtx = zb_mutex_new();
     L.wake = zb_sem_new();
     L.cond = L.url[0] ? ZB_LIB_COND_OK : ZB_LIB_COND_OFF;
+    L.index_due = now_s();
     L.run = true;
     ZB_LOGI(TAG, "url \"%s\", cache %s, external %s", L.url, L.root, L.ext[0] ? L.ext : "-");
-    if (!zb_task("zb_lib", lib_task, NULL, 6144, 3)) {
-        L.run = false;
-        return ESP_ERR_NO_MEM;
-    }
+    zb_lib_tick();
     return ESP_OK;
 }
 
@@ -945,11 +987,16 @@ void zb_lib_set_url(const char *url)
     for (int i = 0; i < JOBS; i++) // waiting for the old server: now
         L.jobs[i].due = L.index_due;
     L.gen++;
+    if (L.url[0])
+        task_start();
     zb_mutex_unlock(L.mtx);
     zb_sem_give(L.wake);
 }
 
 uint32_t zb_lib_gen(void) { return L.gen; }
+#ifdef ZB_HOST
+bool zb_lib_test_task(void) { return L.task; }
+#endif
 
 const char *zb_lib_cond_str(zb_lib_cond_t c)
 {
@@ -1030,6 +1077,7 @@ esp_err_t zb_lib_request(uint32_t hash, const char *manuf, const char *model)
     j->fails = 0;
     j->due = now_s();
     j->hash = hash;
+    task_start(); // on failure zb_lib_tick() tries again
     zb_mutex_unlock(L.mtx);
     zb_sem_give(L.wake);
     return ESP_OK;

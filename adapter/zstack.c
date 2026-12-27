@@ -15,7 +15,7 @@ static const char *TAG = "zstack";
 #define ZB_EP_HA 1
 #define ZB_EP_GP 242
 
-static struct {
+typedef struct {
     const zb_transport_t *tr;
     zb_transport_cfg_t cfg;
     char url[96];
@@ -35,7 +35,10 @@ static struct {
     zb_adapter_info_t info;
     uint8_t product; // 0 = 1.2, 1 = 3.x.0, 2 = 3.0.x
     uint32_t rx_frames, tx_frames;
-} z;
+} state_t;
+static state_t *s_z; // from zs_alloc(), then kept: the adapters that are not used take no RAM
+#define z (*s_z)
+static bool zs_alloc(void) { return s_z || (s_z = zb_calloc(1, sizeof(*s_z))); }
 
 // ---------------------------------------------------------------- low level
 static esp_err_t write_frame(uint16_t cmd, const uint8_t *d, uint8_t len)
@@ -416,6 +419,8 @@ static esp_err_t read_version(void)
 
 static esp_err_t zs_init(const zb_transport_cfg_t *t)
 {
+    if (!zs_alloc())
+        return ESP_ERR_NO_MEM;
     zb_mutex_t *m1 = z.req_mtx, *m2 = z.tx_mtx; // re-init after a failed start: keep the OS objects
     zb_sem_t *s1 = z.srsp_sem, *s2 = z.areq_sem;
     memset(&z, 0, sizeof(z));
@@ -786,6 +791,7 @@ static void zs_deinit(void)
 
 const zb_adapter_ops_t zb_adapter_zstack = {
     .name = "zstack",
+    .alloc = zs_alloc,
     .init = zs_init,
     .reset = zs_reset,
     .start = zs_start,

@@ -16,6 +16,7 @@ typedef struct { char name[16]; char fw[32]; uint64_t ieee; uint16_t pan_id; uin
 typedef struct { uint16_t dst_nwk; uint8_t dst_ep, src_ep; uint16_t profile, cluster; uint8_t radius; bool group; const uint8_t *data; uint16_t len; uint8_t tsn; } zb_aps_tx_t;
 typedef struct zb_adapter_ops {
   const char *name;
+  bool (*alloc)(void); // memory of the adapter, once, before anything else is called; init() does it too
   esp_err_t (*init)(const zb_transport_cfg_t *t);
   esp_err_t (*reset)(bool hard);
   esp_err_t (*start)(const zb_network_cfg_t *n);

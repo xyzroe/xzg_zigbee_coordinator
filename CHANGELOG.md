@@ -5,6 +5,11 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-27
+
+- About 6 KB less internal RAM: the task of the device library runs only while it has work.
+- 2-3 KB less static RAM: only the adapter in use (EZSP, Z-Stack or ZBOSS) gets memory, and none with Zigbee off. `zb_adapter_ops_t` has a new member `alloc`.
+
 ## [0.7.5] - 2026-12-27
 
 - Fix: permit join closes at the requested time: the core owns the deadline and closes the network by broadcast (also on routers with EZSP and ZBOSS).
