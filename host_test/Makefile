@@ -1,4 +1,4 @@
-# Host unit tests / harness for xzg_zigbee_coordinator (no IDF). `make test`, `make harness`.
+# Host unit tests / harness for xzg_radio_component (no IDF). `make test`, `make harness`.
 C = ..
 CJ ?= $(firstword $(wildcard ../../../managed_components/espressif__cjson/cJSON $(HOME)/xzg_development/XZG_esp-idf/managed_components/espressif__cjson/cJSON))
 CFLAGS += -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -g -I$(C)/include -I$(C)/adapter -I$(C)/core -I$(C)/transport -I. -I$(CJ) -DZB_HOST=1
@@ -10,6 +10,14 @@ $(B)/test_codec: test_codec.c $(C)/adapter/mt.c $(C)/core/zclf.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^ -lm
 $(B)/test_ezsp: test_ezsp.c $(C)/adapter/ash.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
+$(B)/test_radio_fw: test_radio_fw.c $(wildcard $(C)/radio/*.c) $(C)/adapter/mt.c $(C)/adapter/zboss_frame.c | $(B)
+	$(CC) $(CFLAGS) -I$(C)/radio -fsanitize=address,undefined -o $@ $^
+$(B)/test_flash_ti: test_flash_ti.c $(wildcard $(C)/radio/*.c) $(C)/adapter/mt.c $(C)/adapter/zboss_frame.c | $(B)
+	$(CC) $(CFLAGS) -I$(C)/radio -fsanitize=address,undefined -o $@ $^
+$(B)/test_flash_gecko: test_flash_gecko.c $(wildcard $(C)/radio/*.c) $(C)/adapter/mt.c $(C)/adapter/zboss_frame.c | $(B)
+	$(CC) $(CFLAGS) -I$(C)/radio -fsanitize=address,undefined -o $@ $^
+$(B)/test_flash_esp: test_flash_esp.c $(wildcard $(C)/radio/*.c) $(C)/adapter/mt.c $(C)/adapter/zboss_frame.c | $(B)
+	$(CC) $(CFLAGS) -I$(C)/radio -fsanitize=address,undefined -o $@ $^
 $(B)/test_radio: test_radio.c $(wildcard $(C)/radio/*.c) $(C)/adapter/mt.c $(C)/adapter/zboss_frame.c | $(B)
 	$(CC) $(CFLAGS) -I$(C)/radio -fsanitize=address,undefined -o $@ $^
 $(B)/test_zboss: test_zboss.c $(C)/adapter/zboss_frame.c | $(B)
@@ -44,7 +52,11 @@ $(B)/test_ota: test_ota.c $(C)/core/ota.c $(C)/core/ota_hdr.c $(C)/core/zclf.c |
 	$(CC) $(CFLAGS) -Istub -I$(C)/src -fsanitize=address,undefined -o $@ $^ -lm
 $(B)/test_power: test_power.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
-test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss $(B)/test_radio $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview $(B)/test_clusters $(B)/test_set $(B)/test_boot $(B)/test_atomic $(B)/test_ota
+test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss $(B)/test_radio $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview $(B)/test_clusters $(B)/test_set $(B)/test_boot $(B)/test_atomic $(B)/test_ota $(B)/test_radio_fw $(B)/test_flash_ti $(B)/test_flash_gecko $(B)/test_flash_esp
+	$(B)/test_radio_fw
+	$(B)/test_flash_ti
+	$(B)/test_flash_gecko
+	$(B)/test_flash_esp
 	$(B)/test_ota
 	$(B)/test_atomic
 	$(B)/test_set

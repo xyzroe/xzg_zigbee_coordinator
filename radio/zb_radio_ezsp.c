@@ -1,6 +1,7 @@
 // Silabs EmberZNet NCP probe over ASH (synchronous, own minimal ASH state) + Gecko bootloader menu.
 // Ported from XZG_esp-idf main/zbprobe_ezsp.c; framing from zb_ash_codec.h (shared with the full EZSP adapter).
 #include "zb_radio_int.h"
+#include "zb_radio_fw.h"
 #include "zb_ash_codec.h"
 #include <stdio.h>
 #include <string.h>
@@ -11,6 +12,8 @@
 #define ID_GET_EUI64 0x0026
 #define ID_GET_BL_VERSION 0x0091
 #define ID_GET_VALUE 0x00AA
+#define ID_LAUNCH_BL 0x008F
+#define BL_MODE_NORMAL 0x01
 #define VALUE_VERSION_INFO 0x11
 #define MFG_STRING 0x01
 #define MFG_BOARD_NAME 0x02
@@ -203,9 +206,16 @@ bool zb_radio_ezsp_probe(const zb_radio_io_t *io, zb_radio_ezsp_info_t *o)
         o->plat = r[2];
         o->micro = r[3];
         o->phy = r[4];
-        if (o->plat == 4)
-            snprintf(o->chip, sizeof(o->chip), o->micro >= 20 && o->micro <= 29 ? "EFR32MG%u" : "EFR32 (micro %u)", o->micro);
+        zr_log(io, "ezsp: bl 0x%04x plat %u micro %u phy %u", o->bl_ver, o->plat, o->micro, o->phy);
     }
+    // EFR32 series only from the tokens: the micro byte is EmberZNet's EmberMicro enum, not MG21/MG24
+    char tok[sizeof(o->board) + sizeof(o->mfg) + 1];
+    snprintf(tok, sizeof(tok), "%s %s", o->board, o->mfg);
+    const char *ser = zb_radio_efr32_series(tok);
+    if (ser)
+        snprintf(o->chip, sizeof(o->chip), "%s", ser);
+    else if (o->have_bl && o->plat == 4)
+        snprintf(o->chip, sizeof(o->chip), "EFR32");
     zr_log(io, "ezsp: v%u, stack type %u, stack 0x%04x build %d", o->proto, o->stack_type, o->stack_ver, o->build);
     return true;
 }
@@ -217,4 +227,24 @@ bool zb_radio_gecko_menu(const zb_radio_io_t *io, char *ver, size_t vsize)
     io->write(io->ctx, &cr, 1);
     int n = zr_collect(io, b, sizeof(b), 700);
     return zr_gecko_banner(b, n, ver, vsize);
+}
+
+// launchStandaloneBootloader(mode NORMAL): ASH reset + version handshake first; status 0 = the NCP reboots
+// into the Gecko bootloader (the caller switches to 115200).
+bool zb_radio_ezsp_launch_bootloader(const zb_radio_io_t *io)
+{
+    zb_radio_ezsp_info_t o;
+    memset(&o, 0, sizeof(o));
+    ctx_t c = {.io = io};
+    if (!ash_reset(&c, 4000) || !ezsp_version(&c, 4, &o))
+        return false;
+    if (o.proto != 4) {
+        uint8_t want = o.proto;
+        if (!ezsp_version(&c, want, &o) || o.proto != want)
+            return false;
+    }
+    uint8_t mode = BL_MODE_NORMAL, r[4];
+    int n = ezsp_cmd(&c, ID_LAUNCH_BL, &mode, 1, o.proto < 8, r, sizeof(r), 2000);
+    zr_log(io, "ezsp: launch bootloader -> %s 0x%02x", n >= 1 ? "status" : "no answer", n >= 1 ? r[0] : 0);
+    return n >= 1 && r[0] == 0;
 }

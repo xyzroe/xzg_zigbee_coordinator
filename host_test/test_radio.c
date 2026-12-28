@@ -3,13 +3,15 @@
 #include "zb_radio.h"
 #include "mt.h"
 #include "zboss_frame.h"
+#include "zb_ash_codec.h"
+#include "zb_radio_fw.h"
 #include <stdio.h>
 #include <string.h>
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-typedef enum { SIM_NONE, SIM_ZNP, SIM_ZBOSS, SIM_EZSP, SIM_GECKO } sim_kind_t;
+typedef enum { SIM_NONE, SIM_ZNP, SIM_ZBOSS, SIM_EZSP, SIM_GECKO, SIM_NCP } sim_kind_t;
 static struct {
     sim_kind_t kind;
     int baud, want_baud; // answers only at want_baud
@@ -22,6 +24,9 @@ static struct {
     char trace[256];
     uint8_t in[256];
     int in_n;
+    const char *board, *mfg; // SIM_NCP: MFG tokens
+    uint8_t ncp_frm, bl_status;
+    int launched;            // launchStandaloneBootloader mode seen (+1)
 } S;
 
 static void push(const uint8_t *d, size_t n)
@@ -49,6 +54,37 @@ static void zbs_resp(uint8_t seq, uint16_t cmd, uint8_t tsn, const uint8_t *d, s
     uint16_t c = zbs_crc16(b, body);
     f[7] = c; f[8] = c >> 8;
     push(f, 9 + body);
+}
+
+// SIM_NCP: EmberZNet NCP (EZSP v7, legacy frames) behind ASH
+static void ncp_reply(uint8_t host_ctl, uint8_t seq, uint8_t id, const uint8_t *b, size_t n)
+{
+    uint8_t body[64], out[140];
+    body[0] = (uint8_t)((S.ncp_frm << 4) | ((((host_ctl >> 4) & 7) + 1) & 7));
+    S.ncp_frm = (S.ncp_frm + 1) & 7;
+    body[1] = seq; body[2] = 0x80; body[3] = id;
+    memcpy(body + 4, b, n);
+    ash_randomize(body + 1, 3 + n);
+    int l = ash_build(body, 4 + n, out, sizeof(out));
+    push(out, (size_t)l);
+}
+
+static void ncp_frame(uint8_t *f, int n)
+{
+    if ((n = ash_unstuff_check(f, (size_t)n)) < 1) return;
+    if (f[0] == 0xC0) { static const uint8_t ra[] = {0xC1, 0x02, 0x0B}; uint8_t o[16]; S.ncp_frm = 0; push(o, (size_t)ash_build(ra, 3, o, sizeof(o))); return; }
+    if (f[0] & 0x80 || n < 4) return; // ACK / NAK
+    ash_randomize(f + 1, (size_t)(n - 1));
+    uint8_t seq = f[1], id = f[3], r[40];
+    size_t rn = 0;
+    if (id == 0x00) { r[0] = 7; r[1] = 2; r[2] = 0x00; r[3] = 0x74; rn = 4; }
+    else if (id == 0xAA) { r[0] = 1; rn = 1; }
+    else if (id == 0x26) { for (int i = 0; i < 8; i++) r[i] = (uint8_t)(i + 1); rn = 8; }
+    else if (id == 0x0B) { const char *t = n > 4 && f[4] == 0x02 ? S.board : S.mfg; size_t l = strlen(t); r[0] = (uint8_t)l; memcpy(r + 1, t, l); rn = 1 + l; }
+    else if (id == 0x91) { r[0] = 0x01; r[1] = 0x19; r[2] = 4; r[3] = 24; r[4] = 1; rn = 5; } // micro 24 on every EFR32
+    else if (id == 0x8F) { S.launched = n > 4 ? f[4] + 1 : 0; r[0] = S.bl_status; rn = 1; }
+    else return;
+    ncp_reply(f[0], seq, id, r, rn);
 }
 
 static int sim_write(void *ctx, const uint8_t *d, size_t n)
@@ -111,6 +147,12 @@ static int sim_write(void *ctx, const uint8_t *d, size_t n)
     } else if (S.kind == SIM_EZSP) {
         for (size_t i = 0; i + 1 < n; i++)
             if (d[i] == 0xC0 && d[i + 1] == 0x38) { static const uint8_t ra[] = {0x1A, 0xC1, 0x02, 0x0B, 0x0A, 0x52, 0x7E}; push(ra, sizeof(ra)); }
+    } else if (S.kind == SIM_NCP) {
+        for (size_t i = 0; i < n; i++) {
+            if (d[i] == 0x1A) S.in_n = 0; // CANCEL
+            else if (d[i] == 0x7E) { if (S.in_n) ncp_frame(S.in, S.in_n); S.in_n = 0; }
+            else if (S.in_n < (int)sizeof(S.in)) S.in[S.in_n++] = d[i];
+        }
     } else if (S.kind == SIM_GECKO && n == 1 && d[0] == '\r') {
         static const char m[] = "\r\nGecko Bootloader v2.04.02\r\n1. upload gbl\r\nBL > ";
         push((const uint8_t *)m, sizeof(m) - 1);
@@ -210,6 +252,27 @@ int main(void)
     // EZSP RSTACK, Gecko menu
     sim(SIM_EZSP, 115200);
     CHECK(zb_radio_ezsp_ping(&io, 200));
+    // EZSP probe: series from the MFG tokens, never from the micro byte
+    sim(SIM_NCP, 115200);
+    S.board = "Dongle-M"; S.mfg = "SONOFF";
+    CHECK(zb_radio_probe(&io, ZB_RADIO_EZSP, false, &inf));
+    CHECK(!strcmp(inf.chip, "EFR32MG24") && !strcmp(inf.ezsp.chip, "EFR32MG24") && inf.ezsp.micro == 24 && inf.ezsp.plat == 4);
+    CHECK(!strcmp(inf.fw, "EmberZNet 7.4.0.0 build 0 (EZSP v7)") && !strcmp(inf.bl, "1.09.01"));
+    sim(SIM_NCP, 115200);
+    S.board = ""; S.mfg = "";
+    CHECK(zb_radio_probe(&io, ZB_RADIO_EZSP, false, &inf) && !strcmp(inf.chip, "EFR32"));
+    sim(SIM_NCP, 115200);
+    S.board = "ZB-GW03"; S.mfg = "";
+    CHECK(zb_radio_probe(&io, ZB_RADIO_EZSP, false, &inf) && !strcmp(inf.chip, "EFR32MG21"));
+    // launchStandaloneBootloader: mode 1, status 0 = ok, non-zero = refused, silent NCP = false
+    sim(SIM_NCP, 115200);
+    CHECK(zb_radio_ezsp_launch_bootloader(&io) && S.launched == 2);
+    sim(SIM_NCP, 115200);
+    S.bl_status = 0x35;
+    CHECK(!zb_radio_ezsp_launch_bootloader(&io) && S.launched == 2);
+    sim(SIM_NONE, 115200);
+    CHECK(!zb_radio_ezsp_launch_bootloader(&io));
+
     sim(SIM_GECKO, 115200);
     char bl[16] = "";
     CHECK(zb_radio_gecko_menu(&io, bl, sizeof(bl)) && !strcmp(bl, "2.04.02"));

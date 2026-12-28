@@ -1,11 +1,11 @@
-menu "XZG Zigbee local coordinator"
+menu "XZG radio component (radio tools, Zigbee local coordinator)"
     config XZG_ZIGBEE
         bool "Local Zigbee coordinator (experimental)"
         depends on IDF_TARGET_ESP32S3 || IDF_TARGET_ESP32
         default n
         select XZG_ZIGBEE_RADIO
         help
-            Builds xzg_zigbee_coordinator (contracts: docs/ZIGBEE_INTERFACES.md).
+            Builds xzg_radio_component (contracts: docs/ZIGBEE_INTERFACES.md).
             ESP32 (4 MB, no PSRAM): the app does not fit the 1.56 MB OTA slots of partitions.csv,
             use the overlay sdkconfig.defaults.zb4mb (partitions_4mb_zb.csv, one 3.1 MB app slot).
             Off: no code from this component is linked.
@@ -17,6 +17,13 @@ menu "XZG Zigbee local coordinator"
             TI ROM bootloader chip id, Gecko bootloader version, reset / bootloader-entry sequences, autodetect.
             UART and lines through host callbacks; no coordinator, fits the normal partition table.
             Selected automatically by XZG_ZIGBEE.
+    config XZG_ZIGBEE_RADIO_FLASH
+        bool "Radio firmware flashing (TI BSL, Silabs Gecko bootloader, Espressif ROM)"
+        depends on XZG_ZIGBEE_RADIO
+        default y
+        help
+            include/zb_flash.h: streaming checks and writers for radio firmware files (.hex / .gbl / .bin).
+            Adds about 12 KB of code; RAM only while a job runs.
     config XZG_ZIGBEE_QUEUE_LEN
         int "Core event queue length"
         depends on XZG_ZIGBEE
