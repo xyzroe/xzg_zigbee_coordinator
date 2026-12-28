@@ -1,5 +1,5 @@
 name: "xzg_radio_component"
-version: "0.7.6"
+version: "0.8.0"
 maintainers: ["xyzroe <i@xyzroe.cc>"]
 description: "Zigbee / Thread radio component for ESP32 / ESP32-S3: radio chip and firmware detection, firmware flashing (TI BSL, Silabs Gecko bootloader, Espressif ROM) and an optional local Zigbee coordinator (Z-Stack, EZSP, ZBOSS) with MQTT, Home Assistant / HOMEd discovery and a REST API"
 url: "https://github.com/xyzroe/xzg_radio_component"

@@ -5,6 +5,19 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-28
+
+- Renamed to **xzg_radio_component** (repository `xyzroe/xzg_radio_component`; GitHub redirects the old URLs). Update the
+  dependency key in your `idf_component.yml`; Kconfig options and the public API (`zb_*`, `xzg_zigbee_*`) are unchanged.
+- New: radio firmware flashing (`zb_flash.h`, `CONFIG_XZG_ZIGBEE_RADIO_FLASH`, default on with the radio tools), streamed with
+  about 3 KB of state: TI ROM BSL (Intel HEX, CCFG bootloader pin check, CRC-checked second pass, CCFG written last),
+  Silabs Gecko bootloader (GBL over XMODEM, entry by EZSP `launchStandaloneBootloader`), Espressif ROM (ESP32-H2 / C6 `.bin`).
+  Images for another chip family, TI flash size or EFR32 flash base are refused even with `force`.
+- New: firmware type probes for non-NCP radios (`zb_radio_fw.h`): OpenThread RCP (Spinel), Silabs multipan (CPC), Silabs router
+  (CLI version); EFR32 series from the board / manufacturing tokens.
+- New: `zb_core_pause()` closes the coordinator transport so the host can flash the radio and resume.
+- All of it works in the radio-only build (`CONFIG_XZG_ZIGBEE=n`, about 24 KB of flash).
+
 ## [0.7.6] - 2026-12-27
 
 - About 6 KB less internal RAM: the task of the device library runs only while it has work.
