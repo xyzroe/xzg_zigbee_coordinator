@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dbci.py - CI build of the xzg_radio_component device library "ddb" (docs/ZIGBEE_LIBRARY.md, "CI and publishing").
+"""dbci.py - CI build of the xzg_zigbee_coordinator device library "ddb" (docs/ZIGBEE_LIBRARY.md, "CI and publishing").
 
   dbci.py --upstream <homed-service-zigbee clone> [--common <homed-common clone>] [--custom custom/] --out <db dir> [--prev <db dir>]
 

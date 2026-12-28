@@ -1,16 +1,9 @@
-# xzg_radio_component (was xzg_zigbee_coordinator): radio detection / firmware flashing and the local Zigbee coordinator (host-side stack for TI Z-Stack, Silicon Labs EZSP and ZBOSS NCP radios).
-# Nothing is compiled unless CONFIG_XZG_ZIGBEE_RADIO (radio tools) or CONFIG_XZG_ZIGBEE (coordinator) is set; the headers in include/ are always exported.
-# CONFIG_XZG_ZIGBEE_RADIO alone (selected by XZG_ZIGBEE) builds only the radio helpers (include/zb_radio.h).
+# xzg_zigbee_coordinator: local Zigbee coordinator (host-side stack for TI Z-Stack, Silicon Labs EZSP and ZBOSS NCP radios).
+# Sources are compiled only when CONFIG_XZG_ZIGBEE is set; the headers in include/ are always exported.
+# Radio chip detection and firmware flashing live in xzg_radio_component (manifest dependency); the adapters reuse its
+# frame codecs (mt.h, zboss_frame.h, zb_ash_codec.h). XZG_ZIGBEE selects XZG_ZIGBEE_RADIO of that component.
 # The only symbol the host application provides is the optional zb_sse_send (see include/xzg_zigbee_port.h).
 set(zb_srcs)
-if(CONFIG_XZG_ZIGBEE_RADIO)
-    # radio helpers + the pure codecs they share with the adapters (MT, ZBOSS frames; ASH is header-only)
-    list(APPEND zb_srcs "radio/zb_radio.c" "radio/zb_radio_ezsp.c" "radio/zb_radio_detect.c" "radio/zb_radio_fw.c" "adapter/mt.c" "adapter/zboss_frame.c")
-    if(CONFIG_XZG_ZIGBEE_RADIO_FLASH)
-        # firmware flashing of the radio (include/zb_flash.h): dispatcher + TI BSL / Gecko XMODEM / Espressif ROM engines
-        list(APPEND zb_srcs "radio/zb_flash.c" "radio/zb_flash_ti.c" "radio/zb_flash_gecko.c" "radio/zb_flash_esp.c")
-    endif()
-endif()
 if(CONFIG_XZG_ZIGBEE)
     list(APPEND zb_srcs
         # core + glue
@@ -34,6 +27,6 @@ idf_component_register(
     SRCS ${zb_srcs}
     WHOLE_ARCHIVE # weak hooks (zb_glue.c, handlers) must be linked although nothing references them strongly
     INCLUDE_DIRS "include"
-    PRIV_INCLUDE_DIRS "src" "adapter" "radio" "core" "transport" "zcl" "handlers"
+    PRIV_INCLUDE_DIRS "src" "adapter" "core" "transport" "zcl" "handlers"
     REQUIRES esp_common esp_http_server espressif__cjson
     PRIV_REQUIRES esp_timer esp_http_client esp_driver_uart lwip mbedtls nvs_flash)

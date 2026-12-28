@@ -15,7 +15,6 @@ Every number is tagged:
 
 | Mode | Kconfig | Boards | RAM |
 |---|---|---|---|
-| Radio helpers only | `XZG_ZIGBEE_RADIO` | any, normal partition table | no tasks, no heap: 1.0 KB static data (**M**) |
 | Full coordinator, with PSRAM | `XZG_ZIGBEE` | ESP32 + PSRAM (4 MB mapped), ESP32-S3 (2 MB) | device records, descriptions and JSON trees in PSRAM; internal RAM stays nearly flat with the device count |
 | Full coordinator, no PSRAM | `XZG_ZIGBEE` | ESP32 4 MB (`sdkconfig.defaults.zb4mb`: one 3.1 MB app slot, the 1.56 MB OTA slots are too small) | everything in internal RAM: 24 devices recommended, every model |
 
@@ -172,19 +171,21 @@ Task stacks always stay in internal RAM: these tasks write NVS and LittleFS.
 
 Component archive in the XZG firmware builds, bytes (**M**, `idf.py size-components` on the linker maps of 2026-12-22;
 ESP32 = `sdkconfig.defaults` + `sdkconfig.defaults.esp32` + `sdkconfig.defaults.zb8mb`, S3 = `sdkconfig.defaults.s3zb`).
-Nothing of the component runs from IRAM. The radio-only row is a firmware build of 2026-12-15 (radio code unchanged since).
+Nothing of the component runs from IRAM. Since 0.8.0 the radio tools (detection, flashing, the MT / ZBOSS frame codecs) are the
+separate component [xzg_radio_component](https://github.com/xyzroe/xzg_radio_component); the radio-only row below is a firmware
+build of 2026-12-15 kept for history, current numbers are in that repository.
 
 | Build | Flash code | Flash rodata | Static RAM (`.bss` + `.data`) | Total |
 |---|---|---|---|---|
 | ESP32, v0.4.2, full coordinator | 142453 | 12792 | 9311 | 164556 |
 | ESP32-S3, v0.4.2, full coordinator | 140804 | 12792 | 9311 | 162907 |
 | ESP32, v0.4.1, full coordinator | 142231 | 12792 | 23179 | 178202 |
-| ESP32, radio helpers only (`XZG_ZIGBEE_RADIO`) | 7971 | 1628 | 1052 | 10651 |
+| ESP32, radio helpers only (`XZG_ZIGBEE_RADIO`, now xzg_radio_component) | 7971 | 1628 | 1052 | 10651 |
 
 - v0.5.0 makes the ESP32 app image 7.8 KB larger than v0.4.3 (1725792 -> 1733632 bytes).
 - The whole ESP32 app with the coordinator has 1.30 MB of code and 0.30 MB of flash data; the component is about 11 %
   of the code. Static RAM of the whole app dropped from 95.1 KB to 81.2 KB with v0.4.2.
 - There is no Kconfig switch for the handlers, the library client or MQTT / discovery: with `XZG_ZIGBEE` all of them are
-  linked and only the host hooks decide whether they run. The radio helpers are the only smaller build.
+  linked and only the host hooks decide whether they run. A smaller build is xzg_radio_component alone (no coordinator).
 - Flash partitions: ESP32 4 MB without PSRAM needs `sdkconfig.defaults.zb4mb` (`partitions_4mb_zb.csv`), 8 MB flash with
   PSRAM uses `sdkconfig.defaults.zb8mb` (`partitions_8mb_esp32_zb.csv`).
