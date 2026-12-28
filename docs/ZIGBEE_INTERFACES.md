@@ -245,3 +245,40 @@ Shared files (`main/api.c`, `main/mqtt.c`, `main/uarts.c`, `main/main.c`, compon
 - Commands to a group: APS multicast, dst endpoint 0xFF (`zb_core_send_group` -> `zb_aps_tx_t.group`): ZStack `AF_DATA_REQUEST_EXT` addrMode 1 (group), EZSP `sendMulticast` (v14+ layout with broadcast address/alias for v14+).
 - REST: `GET /api/zigbee/groups[?id=N]`; `POST /api/zigbee/groups {"action":"create","id","name"?}` (existing id = rename), `{"action":"delete","id"}` (= `DELETE ?id=N`), `{"action":"member","id","ieee","ep","cmd":"add|remove|removeAll|view|membership","force"?}`, `{"action":"set","id","values":{..}}`. Answers `{"ok",...,"error"?}` like the device actions.
 - Web: tab "Groups" on /zigbee (create/delete, members, controls of the group exposes) and tab "Groups" in the device card (membership per endpoint).
+
+## 10. Application change hook (automations)
+
+`xzg_zigbee_config_t.change` (`include/xzg_zigbee.h`, v0.9.0), the same pattern as `received` of xzg_ir_component and
+`change` of xzg_ble_component: a function pointer in the start config, copied at `xzg_zigbee_start()`. NULL = off: no ring
+is allocated and nothing is recorded.
+
+| Kind | When | Fields |
+|---|---|---|
+| `ZB_CH_VALUE` | a state key got a different value (report, reset timer) | `key` (with `_<ep>` as on MQTT), `ep`, `val`, `old` (NULL = key is new) |
+| `ZB_CH_ACTION` | an event key (`action*`, `event*`, `scene*`) was written; also when equal to the last one | `key`, `val`; `old` NULL |
+| `ZB_CH_JOINED` / `ZB_CH_LEFT` | new device announced / left or removed | |
+| `ZB_CH_INTERVIEW` | interview done | `status` 0 finished, 1 failed |
+| `ZB_CH_ONLINE` / `ZB_CH_OFFLINE` | heard again after offline (or first activity after the start) / availability timeout | |
+| `ZB_CH_SET_RESULT` | the device reported back after a set (0) or did not answer after the one retry (1) | `key` = first key of the set, `ep`, `status` |
+| `ZB_CH_GROUP_RESULT` | a group request finished | `ieee` = group pseudo-IEEE, `id` `group_<n>`, `status` = ZCL status |
+| `ZB_CH_NETWORK` | coordinator state or permit join changed | `ieee` 0; read `xzg_zigbee_status_json()` outside the callback |
+
+`val` / `old` are JSON literal text (`21.5`, `true`, `"on"`); a string longer than 45 characters is cut and closed with a quote.
+All pointers are borrowed for the length of the call.
+
+**Threading.** Producers (handlers `zb_handlers_rx` / `zb_handlers_reset_apply` through `zb_handlers_on_change()`, the core
+and the glue) only append to a ring of 16 records (`src/zb_change.c`, about 3.4 KB heap, only when the hook is set). The core
+task empties the ring with `zb_change_flush()` after each step, **after `zb_core_unlock()`** (`core_step_evt` /
+`core_step_tick` in `src/zb_core.c`), so the subscriber never runs under the core lock. It runs on the `zb_core` stack
+(8 KB): it must not block or wait for the core; `xzg_zigbee_set()` / `zb_cmd_post()` only queue and are allowed;
+`xzg_zigbee_get()` / `xzg_zigbee_online()` take the core lock briefly and are allowed too (the lock is free there). When more
+than 16 records come from one step the oldest are dropped and counted (`changeDrops` in `xzg_zigbee_status_json()`, present
+only with the hook set). Group state values (`groupState`) are not reported as `ZB_CH_VALUE`; values written optimistically by
+a set before the device answers are not either (the answer is).
+
+**Getter / set.** `xzg_zigbee_get(ieee, key, out, n, &age_s)` copies one state value as JSON text (any task, short core
+lock); `age_s` is the time since the device was last heard. `xzg_zigbee_online()` counts active, not offline devices.
+`xzg_zigbee_set(ieee, ep, json)` = `zb_cmd_post(ZB_CMD_SET, ...)`: device or group pseudo-IEEE, `ep` 0 = default, only
+queues (`ESP_FAIL` when the queue is full).
+
+Host test: `host_test/test_change.c` (drives the real core steps with a fake adapter; the subscriber checks the lock depth).

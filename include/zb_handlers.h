@@ -37,7 +37,11 @@ int zb_handlers_rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *
 uint32_t zb_handlers_reset_timeout_ms(const zb_device_t *d, const char *key); // 0 = no reset option for this key
 void zb_handlers_reset_restore(const zb_device_t *d); // arm keys still active (restored from flash, options changed)
 int zb_handlers_reset_due(uint32_t now, uint64_t *ieee, char *key, size_t ks); // 1 = one expired timer popped
-bool zb_handlers_reset_apply(zb_device_t *d, const char *key);                 // true = value changed
+bool zb_handlers_reset_apply(zb_device_t *d, const char *key);
+// Per-key change tap (zb_handlers_rx and zb_handlers_reset_apply), called with the caller's lock held, before the old item is
+// replaced. ep = endpoint of a "_<ep>" key, 0 = none; ev = event key (sent also when unchanged; old = NULL). NULL = off.
+typedef void (*zb_handlers_change_fn)(const zb_device_t *d, const char *key, uint8_t ep, const cJSON *val, const cJSON *old, bool ev);
+void zb_handlers_on_change(zb_handlers_change_fn fn);                 // true = value changed
 void zb_handlers_reset_forget(uint64_t ieee);                                  // device removed / options changed
 
 // Apply MQTT/API set {"status":"on","level_2":100}. `actions` = NULL-terminated action names from the
