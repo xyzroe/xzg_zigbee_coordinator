@@ -129,6 +129,8 @@ int zb_flash_feed(zb_flash_t *j, const uint8_t *d, size_t n)
     int r = j->e->feed(j, d, n);
     if (r < 0 && j->phase != ZB_FLASH_ERROR)
         zb_flash_fail(j, "write failed");
+    else if (r >= 0 && j->cfg.progress && (j->done >> 13) != ((j->done - (uint32_t)n) >> 13))
+        j->cfg.progress(j->cfg.ctx, j->phase, j->done, j->cfg.total); // byte progress every 8 KB
     return r < 0 ? -1 : 0;
 }
 

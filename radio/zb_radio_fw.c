@@ -225,6 +225,36 @@ bool zb_radio_cpc_probe(const zb_radio_io_t *io, zb_radio_fw_t *out, int timeout
     return false;
 }
 
+
+// ---- Silabs Zigbee router (Z3 CLI on the UART, e.g. Sonoff zigbeerouter) ----
+// "version\r\n" -> "stack ver. [7.5.0 GA build 0]". Read-only CLI command.
+bool zb_radio_cli_probe(const zb_radio_io_t *io, zb_radio_fw_t *out, int timeout_ms)
+{
+    static const char cmd[] = "\r\nversion\r\n", key[] = "stack ver. [";
+    memset(out, 0, sizeof(*out));
+    zr_drain(io);
+    io->write(io->ctx, (const uint8_t *)cmd, sizeof(cmd) - 1);
+    size_t k = 0, n = 0;
+    for (int64_t dl = zr_now_ms() + timeout_ms;;) {
+        int c = zr_rd(io, dl);
+        if (c < 0)
+            return false;
+        if (k < sizeof(key) - 1) {
+            k = c == key[k] ? k + 1 : c == key[0];
+            continue;
+        }
+        if (c == ']' || c == ' ' || c < 0x20 || c > 0x7E || n >= sizeof(out->ver) - 1)
+            break;
+        out->ver[n++] = (char)c;
+    }
+    out->ver[n] = 0;
+    if (!n)
+        return false;
+    out->type = ZB_FW_TYPE_ROUTER;
+    zr_log(io, "cli: router stack %s", out->ver);
+    return true;
+}
+
 bool zb_radio_fw_probe(const zb_radio_io_t *io, const int *bauds, zb_radio_fw_t *out)
 {
     static const int def[] = {460800, 115200, 0};
@@ -237,7 +267,7 @@ bool zb_radio_fw_probe(const zb_radio_io_t *io, const int *bauds, zb_radio_fw_t 
     for (; *bauds; bauds++) {
         if (*bauds > 0)
             io->set_baud(io->ctx, *bauds);
-        if (zb_radio_spinel_probe(io, out, 600) || zb_radio_cpc_probe(io, out, 600)) {
+        if (zb_radio_spinel_probe(io, out, 600) || zb_radio_cpc_probe(io, out, 600) || zb_radio_cli_probe(io, out, 800)) {
             out->baud = *bauds > 0 ? *bauds : 0;
             return true;
         }

@@ -7,7 +7,7 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-typedef enum { R_NONE, R_SPINEL, R_CPC } rk_t;
+typedef enum { R_NONE, R_SPINEL, R_CPC, R_CLI } rk_t;
 static struct {
     rk_t kind;
     int baud, want_baud;
@@ -69,6 +69,9 @@ static int r_write(void *ctx, const uint8_t *d, size_t n)
         uint16_t c = xm(f, 5); f[5] = c; f[6] = c >> 8;
         c = xm(f + 7, 20) ^ (R.bad_fcs ? 1 : 0); f[27] = c; f[28] = c >> 8;
         push(f, 29);
+    } else if (R.kind == R_CLI && n >= 9 && memmem(d, n, "version\r\n", 9)) {
+        static const char a[] = "\r\nZ3Light>version\r\nstack ver. [7.5.0 GA build 0]\r\n\r\nZ3Light>";
+        push((const uint8_t *)a, sizeof(a) - 1);
     }
     return (int)n;
 }
@@ -133,6 +136,15 @@ int main(void)
     CHECK(!zb_radio_cpc_probe(&io, &f, 300));
     radio(R_SPINEL, 115200);
     CHECK(!zb_radio_cpc_probe(&io, &f, 300));
+
+    // router CLI: "version" -> stack ver.; Spinel / CPC frames get no answer from it
+    radio(R_CLI, 115200);
+    CHECK(zb_radio_cli_probe(&io, &f, 300) && f.type == ZB_FW_TYPE_ROUTER && !strcmp(f.ver, "7.5.0"));
+    radio(R_SPINEL, 115200);
+    CHECK(!zb_radio_cli_probe(&io, &f, 300) && f.type == 0);
+    radio(R_CLI, 0);
+    R.want_baud = 115200;
+    CHECK(zb_radio_fw_probe(&io, NULL, &f) && f.baud == 115200 && f.type == ZB_FW_TYPE_ROUTER);
 
     // fw_probe: default order 460800 then 115200; stops at the first answer
     radio(R_CPC, 0);

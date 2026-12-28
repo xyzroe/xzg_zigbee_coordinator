@@ -24,7 +24,9 @@ typedef struct {
 bool zb_radio_spinel_probe(const zb_radio_io_t *io, zb_radio_fw_t *out, int timeout_ms);
 // Silabs CPC (multipan RCP): system endpoint reset / version. false = no CPC answer.
 bool zb_radio_cpc_probe(const zb_radio_io_t *io, zb_radio_fw_t *out, int timeout_ms);
-// Tries Spinel and CPC over the bauds in `bauds` (0-terminated; NULL = 460800, 115200) via io->set_baud.
+// Silabs Zigbee router CLI: "version" -> "stack ver. [x.y.z ...]". false = no CLI answer.
+bool zb_radio_cli_probe(const zb_radio_io_t *io, zb_radio_fw_t *out, int timeout_ms);
+// Tries Spinel, CPC and the router CLI over the bauds in `bauds` (0-terminated; NULL = 460800, 115200) via io->set_baud.
 // Leaves the UART at the baud that answered (or the last tried). false = nothing answered.
 bool zb_radio_fw_probe(const zb_radio_io_t *io, const int *bauds, zb_radio_fw_t *out);
 
