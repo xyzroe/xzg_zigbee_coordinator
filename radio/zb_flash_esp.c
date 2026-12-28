@@ -287,10 +287,13 @@ static int check_hdr(zb_flash_t *j)
         snprintf(c->family, sizeof(c->family), "%s", nm);
     else
         snprintf(c->family, sizeof(c->family), "ESP chip %u", c->esp_chip_id);
-    if (!nm && !j->cfg.force)
-        return zb_flash_fail(j, "unknown ESP chip id %u (force to allow)", c->esp_chip_id);
-    if (nm && j->cfg.chip && j->cfg.chip[0] && strcmp(nm, j->cfg.chip) && !j->cfg.force)
+    bool known = j->cfg.chip && j->cfg.chip[0];
+    // another chip's image never runs, and its bootloader at 0x0 replaces the radio's own: refused even with force
+    if (known && nm && strcmp(nm, j->cfg.chip))
         return zb_flash_fail(j, "image is for %s, radio is %s", nm, j->cfg.chip);
+    if (!nm && (known || !j->cfg.force))
+        return zb_flash_fail(j, known ? "unknown ESP chip id %u, radio is %s" : "unknown ESP chip id %u (force to allow)",
+                             c->esp_chip_id, known ? j->cfg.chip : "");
     if (!j->cfg.chip || !j->cfg.chip[0])
         snprintf(c->warn, sizeof(c->warn), "radio chip unknown");
     else if (!c->esp_merged)

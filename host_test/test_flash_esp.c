@@ -242,19 +242,28 @@ int main(void)
     s = run(&r, "ESP32-H2", false, true, len, 0, 4096);
     CHECK(s.r_end < 0 && strstr(s.chk.err, "partition"));
 
-    // C6 image on H2: refused (no traffic), OK with force
+    // C6 image on H2: refused (no traffic), even with force (hardware: an S3 image overwrote the H2 bootloader)
     len = mk(0x0D, false, 0x9000);
     memset(&r, 0, sizeof(r));
     s = run(&r, "ESP32-H2", false, false, len, (uint32_t)len, 4096);
     CHECK(s.r_end < 0 && strstr(s.chk.err, "ESP32-C6") && r.syncs == 0);
-    md5ref(len, r.md5hex);
+    memset(&r, 0, sizeof(r));
     s = run(&r, "ESP32-H2", true, false, len, (uint32_t)len, 4096);
+    CHECK(s.r_end < 0 && strstr(s.chk.err, "ESP32-C6") && r.syncs == 0);
+    // radio chip unknown: a C6 image is written with a warning
+    memset(&r, 0, sizeof(r));
+    md5ref(len, r.md5hex);
+    s = run(&r, "", true, false, len, (uint32_t)len, 4096);
     CHECK(s.r_end == 0);
 
-    // unknown chip id
+    // unknown chip id: refused on a known radio even with force; force allows it on an unknown radio
     len = mk(0x77, false, 0x100);
     s = run(&r, "ESP32-H2", false, true, len, 0, 4096);
     CHECK(s.r_end < 0 && strstr(s.chk.err, "unknown"));
+    s = run(&r, "ESP32-H2", true, true, len, 0, 4096);
+    CHECK(s.r_end < 0 && strstr(s.chk.err, "unknown"));
+    s = run(&r, NULL, true, true, len, 0, 4096);
+    CHECK(s.r_end == 0);
 
     // app-only image -> 0x10000
     len = mk(0x10, true, 0x5432);
