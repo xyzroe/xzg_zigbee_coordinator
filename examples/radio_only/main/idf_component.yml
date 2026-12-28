@@ -1,5 +1,0 @@
-dependencies:
-  idf: ">=6.1"
-  xzg_radio_component:
-    version: "*"
-    override_path: "../../.."

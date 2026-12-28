@@ -1,34 +1,24 @@
 <div align="center">
 
-# xzg_radio_component
+# xzg_zigbee_coordinator
 
-**Zigbee / Thread radio component for ESP-IDF: tells what radio chip and firmware sit on a UART, flashes new radio firmware (TI, Silicon Labs, Espressif), and optionally runs a full local Zigbee coordinator on the ESP32.**
+**Local Zigbee coordinator for ESP-IDF: the Zigbee stack runs on a TI Z-Stack, Silicon Labs EZSP or DSR ZBOSS radio, everything above it runs on the ESP32.**
 
-<a href="https://github.com/xyzroe/xzg_radio_component/releases"><img src="https://img.shields.io/github/v/release/xyzroe/xzg_radio_component" alt="GitHub version"></img></a>
-<a href="https://github.com/xyzroe/xzg_radio_component/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/xyzroe/xzg_radio_component/ci.yml?label=ci" alt="CI"></img></a>
+<a href="https://github.com/xyzroe/xzg_zigbee_coordinator/releases"><img src="https://img.shields.io/github/v/release/xyzroe/xzg_zigbee_coordinator" alt="GitHub version"></img></a>
+<a href="https://github.com/xyzroe/xzg_zigbee_coordinator/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/xyzroe/xzg_zigbee_coordinator/ci.yml?label=ci" alt="CI"></img></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-orange" alt="License"></img></a>
 <a href="https://github.com/espressif/esp-idf"><img src="https://img.shields.io/badge/ESP--IDF-%E2%89%A5%206.1-red" alt="ESP-IDF"></img></a>
 <a href="#-supported-hardware"><img src="https://img.shields.io/badge/targets-ESP32%20%7C%20ESP32--S3-blue" alt="Targets"></img></a>
-<a href="https://github.com/xyzroe/xzg_radio_component/issues"><img src="https://img.shields.io/github/issues/xyzroe/xzg_radio_component" alt="GitHub Issues"></img></a>
+<a href="https://github.com/xyzroe/xzg_zigbee_coordinator/issues"><img src="https://img.shields.io/github/issues/xyzroe/xzg_zigbee_coordinator" alt="GitHub Issues"></img></a>
 
 </div>
 
 ## 📖 About
 
-`xzg_radio_component` (formerly `xzg_zigbee_coordinator`; the old GitHub URLs redirect here) has two layers:
-
-- **Radio tools** (`CONFIG_XZG_ZIGBEE_RADIO`, about 24 KB of flash): detect the chip and the running firmware on a UART
-  (Z-Stack, EmberZNet EZSP, ZBOSS, OpenThread RCP, Silabs multipan, router images, bootloaders), drive the reset /
-  bootloader lines, and **flash new radio firmware** (TI ROM BSL `.hex`, Silabs Gecko bootloader `.gbl`, Espressif ROM `.bin`).
-  No coordinator, no MQTT; fits a normal partition table.
-- **Local Zigbee coordinator** (`CONFIG_XZG_ZIGBEE`, selects the radio tools): the radio (a CC26x2 / CC1352 running Z-Stack 3.x.0,
-  a Silicon Labs EmberZNet NCP speaking EZSP over ASH, or a DSR ZBOSS NCP speaking the ZBOSS NCP Serial Protocol v1.5) is attached
-  over a UART or a TCP socket; the component drives it, keeps the device database, interviews devices, translates ZCL into
-  homed-style properties/actions and publishes them over MQTT with Home Assistant and HOMEd discovery. A small REST API lets a web UI
-  manage the network.
-
-The name is "radio component", not "RCP": in Zigbee / Thread an RCP is radio-only firmware, while this component mostly works with NCP
-firmware (the stack on the radio chip).
+`xzg_zigbee_coordinator` turns an ESP32 / ESP32-S3 into the brain of a Zigbee network. The radio (a CC26x2 / CC1352 running Z-Stack 3.x.0, or a
+Silicon Labs EmberZNet NCP speaking EZSP over ASH, or a DSR ZBOSS NCP speaking the ZBOSS NCP Serial Protocol v1.5) is attached over a UART or a TCP socket (serial-to-network bridge); the component
+drives it, keeps the device database, interviews devices, translates ZCL into homed-style properties/actions and publishes them over
+MQTT with Home Assistant and HOMEd discovery. A small REST API lets a web UI manage the network.
 
 It is written from scratch in C and modelled on [u236/homed-service-zigbee](https://github.com/u236/homed-service-zigbee) (GPL-3.0);
 names of properties, actions and exposes follow homed. Device descriptions are not compiled in: they are downloaded on demand from a
@@ -39,11 +29,6 @@ The component has **no dependency on the application**. The application passes a
 
 ## ⭐ Features
 
-- Radio detection: protocol, baud and BSL polarity autodetect; firmware type and version (coordinator, router, Thread RCP, multipan,
-  bootloader only); chip model (TI ROM bootloader, EFR32 series, ESP32-H2 / C6 ROM); IEEE address
-- Radio firmware flashing, streamed (the file is never held in RAM, about 3 KB state): TI CC2538 / CC26x2 / CC13x2 / CC2674 over the
-  ROM BSL, Silabs EFR32 Series 2 over the Gecko bootloader (XMODEM), ESP32-H2 / C6 over the Espressif ROM loader; file checks
-  before anything is erased (chip / flash size / EFR32 flash base, TI CCFG bootloader pin), verify and restart
 - Radio drivers: **Z-Stack (MT)**, **EZSP v8+ (ASH)** and **ZBOSS NCP (Serial Protocol v1.5)**, selected at run time
 - Transports: **UART** (optionally RTS/CTS) and **TCP** (`tcp://host:port`), with hardware-reset callback
 - Network formation, permit join, device interview, rename / remove / re-interview, groups, binding and reporting setup
@@ -53,21 +38,17 @@ The component has **no dependency on the application**. The application passes a
 - Home Assistant MQTT discovery and HOMEd custom device definitions
 - REST `/api/zigbee/*` for `esp_http_server`, diagnostics and network map
 - IDF-free parts are covered by host tests (no hardware needed)
+- Radio chip detection and radio firmware flashing come from [xzg_radio_component](https://github.com/xyzroe/xzg_radio_component)
+  (a dependency of this component); `zb_core_pause()` frees the radio UART for it
 
 ## 🧩 Supported hardware
 
 | Adapter | Status |
 |---|---|
-| TI Z-Stack 3.x.0 (CC2652 / CC1352), `ZB_ADP_ZSTACK` | implemented (`adapter/zstack.c`, `mt.c`) |
+| TI Z-Stack 3.x.0 (CC2652 / CC1352), `ZB_ADP_ZSTACK` | implemented (`adapter/zstack.c`, MT codec `mt.c` from xzg_radio_component) |
 | Silicon Labs EmberZNet, EZSP v8+ over ASH, `ZB_ADP_EZSP` | implemented (`adapter/ezsp.c`, `ash.c`); checked with EZSP v13 and v19 NCPs |
-| DSR ZBOSS NCP, Serial Protocol v1.5, `ZB_ADP_ZBOSS` | implemented (`adapter/zboss.c`, `zboss_frame.c`); checked with an ESP32-H2 running tostmann/esp-coordinator v1.5.83 (UART 460800 8N1, no flow control); ESP32-C6 with the same firmware should behave the same (not tested); other ZBOSS NCPs (e.g. Nordic nRF52) need testing |
+| DSR ZBOSS NCP, Serial Protocol v1.5, `ZB_ADP_ZBOSS` | implemented (`adapter/zboss.c`, frame codec `zboss_frame.c` from xzg_radio_component); checked with an ESP32-H2 running tostmann/esp-coordinator v1.5.83 (UART 460800 8N1, no flow control); ESP32-C6 with the same firmware should behave the same (not tested); other ZBOSS NCPs (e.g. Nordic nRF52) need testing |
 | Zigate, ESP Zigbee | enum values reserved, no driver |
-
-| Radio firmware flashing | File | Checked on hardware |
-|---|---|---|
-| TI CC2538 / CC26x2 / CC13x2 / CC2674, ROM BSL | Intel HEX | CC2652P2 (Z-Stack coordinator and router images, 115200 / 460800) |
-| Silicon Labs EFR32 Series 2, Gecko bootloader | GBL | EFR32MG24 (EmberZNet NCP, router, OpenThread RCP, multipan) |
-| Espressif ESP32-H2 / C6, ROM loader | merged or app `.bin` | ESP32-H2 (ZBOSS NCP, OpenThread RCP) |
 
 Supported chips: **ESP32-S3** (device records in PSRAM when available) and **ESP32** (internal heap, needs a large app partition,
 see the Kconfig help).
@@ -78,35 +59,22 @@ Use the component as a git dependency in the `idf_component.yml` of your main co
 
 ```yaml
 dependencies:
-  xyzroe/xzg_radio_component:
-    git: https://github.com/xyzroe/xzg_radio_component.git
+  xyzroe/xzg_zigbee_coordinator:
+    git: https://github.com/xyzroe/xzg_zigbee_coordinator.git
     version: v0.8.0   # tag, branch or commit
 ```
 
-Enable the coordinator with `CONFIG_XZG_ZIGBEE=y`, or only the radio tools with `CONFIG_XZG_ZIGBEE_RADIO=y` (the component compiles nothing
-otherwise). Kconfig option names and the public API (`zb_*`, `xzg_zigbee_*`) did not change with the rename.
+The component manager also fetches [xyzroe/xzg_radio_component](https://github.com/xyzroe/xzg_radio_component) `v0.8.0`, a
+dependency of this component (frame codecs `mt.h`, `zboss_frame.h`, `zb_ash_codec.h`; `CONFIG_XZG_ZIGBEE` selects its
+`CONFIG_XZG_ZIGBEE_RADIO`).
 
-### Radio tools only (no coordinator)
+Enable it with `CONFIG_XZG_ZIGBEE=y` (the component compiles nothing otherwise), then start it.
 
-`CONFIG_XZG_ZIGBEE_RADIO=y` (+ `CONFIG_XZG_ZIGBEE_RADIO_FLASH=y`, default) with `CONFIG_XZG_ZIGBEE=n` builds only `radio/` and two
-codecs. Everything for detection and flashing is in this build; the host passes its UART and RST/BSL lines as callbacks
-(`zb_radio_io_t`), see [examples/radio_only](examples/radio_only).
+Radio tools without the coordinator (chip / firmware detection, reset and bootloader sequences, radio firmware flashing) are
+the separate component [xzg_radio_component](https://github.com/xyzroe/xzg_radio_component): depend on it alone and leave
+`CONFIG_XZG_ZIGBEE=n`.
 
-- `zb_radio.h`: `zb_radio_detect()` (protocol / baud / BSL polarity), `zb_radio_probe()` (firmware version, chip, IEEE),
-  TI `zb_radio_ti_identify()`, ESP `zb_radio_esp_identify()`, Gecko `zb_radio_gecko_menu()`, reset / bootloader sequences
-  (`zb_radio_seq_run()`).
-- `zb_radio_fw.h`: firmware type of non-NCP radios: `zb_radio_fw_probe()` (Spinel / CPC / router CLI), EFR32 series helpers.
-- `zb_flash.h`: one job = `zb_flash_begin()` -> `zb_flash_feed()` (file bytes in order, any chunk size) -> `zb_flash_end()`.
-  `dry_run` checks a file without UART traffic; TI files are checked in a first pass and written in a second pass with the same
-  CRC-32, so a bad CCFG never reaches the chip. `force` accepts an unknown chip, never an image for another chip family or flash
-  size or a TI image with a disabled / different bootloader pin. Progress through a callback.
-
-The [XZG firmware](https://github.com/xyzroe/XZG) uses this layer for its UART page (radio card: detect, firmware from the
-XZG-MT repository, a link or a file) and `/api/radiofw/*`; a build with `CONFIG_XZG_ZIGBEE=n` keeps all of it (checked on hardware:
-EFR32MG24 detection and a Gecko flash from the web UI).
-
-### Full coordinator
-
+Full coordinator:
 
 ```c
 #include "xzg_zigbee.h"
@@ -159,8 +127,13 @@ The branch holds `index.json` -> `m/<manufacturer hash>.json` -> `d/<content has
 `report.md`.
 
 The firmware downloads it on demand (setting `libUrl` / `zbLibUrl`, empty = generic devices only) from
-`https://raw.githubusercontent.com/xyzroe/xzg_radio_component/ddb` (no trailing slash; the repository must be public) and caches
+`https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/ddb` (no trailing slash; the repository must be public) and caches
 it. For local work: `sh tools/libserver.sh 8099` builds and serves the library, then `libUrl = http://<host>:8099`.
+
+> [!WARNING]
+> Gateways in the field download the library from this exact repository and branch. Never rename, transfer or make
+> private the `xyzroe/xzg_zigbee_coordinator` repository, and never move or rename the `ddb` branch or its files
+> (`index.json`, `m/`, `d/`, `b1/`): every installed firmware would lose its device descriptions.
 
 **Own devices:** a description in the HOMEd format can be added to ddb with a PR to `custom/`, or put on a device as an
 **external converter** (`<fs root>/external/*.json`, e.g. `/fs_data/zb/external/`), which wins over ddb and needs no
@@ -173,9 +146,7 @@ Tools: `dbgen.py` (also `--check` validator and `--c-tables` for `library/zb_hom
 
 | Symbol | Default | Meaning |
 |---|---|---|
-| `XZG_ZIGBEE` | n | build the component (selects `XZG_ZIGBEE_RADIO`) |
-| `XZG_ZIGBEE_RADIO` | n | radio tools only (`zb_radio.h`, `zb_radio_fw.h`), e.g. for a firmware with the normal partition table |
-| `XZG_ZIGBEE_RADIO_FLASH` | y | radio firmware flashing (`zb_flash.h`), about 12 KB of code |
+| `XZG_ZIGBEE` | n | build the component (selects `XZG_ZIGBEE_RADIO` of xzg_radio_component) |
 | `XZG_ZIGBEE_QUEUE_LEN` | 32 | core event queue length |
 | `XZG_ZIGBEE_MAX_DEVICES` | 400 with PSRAM, else 64 | upper bound of the configurable device count |
 
@@ -187,7 +158,8 @@ Tools: `dbgen.py` (also `--check` validator and `--c-tables` for `library/zb_hom
 - `zb_http.h`: `zb_http_set_hooks()` (access check, config getter) and `zb_http_register(httpd_handle_t)`
 - `zb_mqtt.h`, `zb_disc.h`, `disc_homed.h`: MQTT transport, discovery and HOMEd settings are passed in as function tables
   (`zb_mqtt_set_io`, `zb_disc_set_io`, `zb_disc_homed_set_io`, ...), so the component never owns the MQTT client
-- `zb_ash_codec.h`: ASH framing and EZSP split primitives (pure C, usable by the host for radio probing)
+- `zb_core.h`: `zb_core_pause(on, wait_ms)` closes the coordinator transport (and reopens it with a full re-init), e.g. while the
+  host flashes the radio with xzg_radio_component
 
 ### Memory
 
@@ -198,15 +170,16 @@ RAM. JSON trees (device state and options, API answers, discovery) come from cJS
 
 **Memory footprint:** with PSRAM the internal heap stays nearly flat with the device count (40 devices / 30 models: 131-136 KB
 free on an ESP32 or ESP32-S3); without PSRAM about 1.5-2.5 KB internal per device, up to 24 devices (docs/memory.md). The component
-needs 142 KB of flash code and 12.5 KB of rodata (radio tools with flashing only: 20 KB code + 3.3 KB rodata + 1 KB DRAM). Tables, what grows per device and
+needs 142 KB of flash code and 12.5 KB of rodata; the radio tools it uses are counted in xzg_radio_component. Tables, what grows per device and
 per model: [docs/memory.md](docs/memory.md).
 
 ## 🧪 Tests
 
-Host tests need only a C compiler and a cJSON source tree (`managed_components/espressif__cjson` or `CJSON_DIR` / `CJSON`):
+Host tests need only a C compiler, a cJSON source tree (`managed_components/espressif__cjson` or `CJSON_DIR` / `CJSON`) and a
+checkout of xzg_radio_component (`R`, absolute path or relative to `host_test/`; default: `xzg_radio_component` next to this repository):
 
 ```sh
-sh host_test/run.sh        # codec, EZSP/ASH, ZBOSS, interview, groups, handlers, HOMEd parity, discovery goldens, library
+R=$PWD/../xzg_radio_component sh host_test/run.sh        # codec, EZSP/ASH, ZBOSS driver, interview, groups, handlers, HOMEd parity, discovery goldens, library
 ```
 
 `run_dbci.sh` and `run_libclient.sh` use the tools in `tools/` and need a clone of

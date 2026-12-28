@@ -1,7 +1,9 @@
-# xzg_radio_component: contracts (phase 1, 2026-12-12)
+# xzg_zigbee_coordinator: contracts (phase 1, 2026-12-12)
 
 Binding contracts for the parallel work lines of the local Zigbee coordinator (plan: `docs/zigbee-local-coordinator-plan.md`).
 Changing anything here = PR touching this file first, then code. Headers in `include/` are the C source of truth; this file explains them.
+Radio chip detection, firmware flashing and the shared frame codecs (`mt.h`, `zboss_frame.h`, `zb_ash_codec.h`) are in the
+dependency [xzg_radio_component](https://github.com/xyzroe/xzg_radio_component) since 0.8.0; the adapters here include its headers.
 
 ## 0. Decisions (taken by the contracts author, revisit via PR)
 
@@ -227,7 +229,7 @@ Shared files (`main/api.c`, `main/mqtt.c`, `main/uarts.c`, `main/main.c`, compon
 - Switching the radio (zbAdapter/zbUart/zbUrl) drops the saved zbNet (`zb_core_forget_network`): the next start adopts the network the new NCP holds, so two NCPs keep their own networks (before: the previous radio's params did not match -> re-form). The device list is shared; devices of the other network go offline by availability.
 - Limits: no multicast/group tables beyond homed's, no NCP firmware update, no source-route table export; the TCP bridge allows one client on 6638.
 
-## ZBOSS adapter (`adapter/zboss_frame.[ch]`, `adapter/zboss.c`; mechanism ported from homed `zboss.cpp`)
+## ZBOSS adapter (`zboss_frame.[ch]` of xzg_radio_component, `adapter/zboss.c`; mechanism ported from homed `zboss.cpp`)
 - Framing: DE AD, len16, type 0x06, flags (ACK, retransmit, 2-bit seq, ack seq, first/last), CRC8 of the header, CRC16 (KERMIT) of the body; every data frame is ACKed; requests are retransmitted 3x with the same sequence after 1 s without ACK. Parser resyncs on garbage, counts CRC errors and the ESP32 "ESP-ROM" boot banner.
 - Requests one at a time; ZDO (0x02xx except permit join) and APSDE-DATA wait for the ACK only: the late response becomes ZB_EVT_ZDO_RX (converted to the standard ZDP layout; a pending table keeps the target nwk per tsn) or ZB_EVT_TX_STATUS (tsn = ZCL tsn, status = NCP status). ZDO without a ZBOSS command (anything but nwk/ieee addr, node/simple/active, bind/unbind, mgmt lqi/bind/leave/permit) returns ESP_ERR_NOT_SUPPORTED, as in homed.
 - Startup as homed startCoordinator: TC policies, compare role/channel mask/PAN (+ext) with zbNet; mismatch or reset_nwk = NCP_RESET(2) factory reset, role, mask, PAN, NWK key, NWK_FORMATION (ext = configured or coordinator IEEE), reboot, PAN check, NWK_START_WITHOUT_FORMATION; then endpoints 1 (HA) and 242 (GP), rx-on-idle, ED timeout, max children. Adopt = start the stored network, ESP_ERR_NOT_FOUND if none. An unsolicited boot frame (NCP reboot) posts ZB_EVT_ADAPTER_ERR status 2.

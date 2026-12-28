@@ -10,11 +10,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: cJSON
         run: git clone --depth 1 https://github.com/DaveGamble/cJSON.git /tmp/cjson
+      - name: xzg_radio_component (codecs used by the adapters)
+        run: git clone --depth 1 --branch v0.8.0 https://github.com/xyzroe/xzg_radio_component.git /tmp/radio
       - name: Host tests
         env:
           # the test processes exit without freeing their fixtures; LeakSanitizer (Linux only) would flag them
           ASAN_OPTIONS: detect_leaks=0
-        run: CJSON=/tmp/cjson/cJSON.c CJSON_DIR=/tmp/cjson CJ=/tmp/cjson sh host_test/run.sh
+        run: CJSON=/tmp/cjson/cJSON.c CJSON_DIR=/tmp/cjson CJ=/tmp/cjson R=/tmp/radio sh host_test/run.sh
   example:
     runs-on: ubuntu-latest
     container: espressif/idf:release-v6.1
@@ -25,10 +27,4 @@ jobs:
         run: |
           . $IDF_PATH/export.sh
           idf.py set-target esp32s3
-          idf.py build
-      - name: Build examples/radio_only for ESP32 (XZG_ZIGBEE_RADIO only)
-        working-directory: examples/radio_only
-        run: |
-          . $IDF_PATH/export.sh
-          idf.py set-target esp32
           idf.py build

@@ -115,8 +115,8 @@ tuyaDailyThermostatProgram 39, switchMode 35, tuyaOperationMode 24).
 
 ### Hosting
 
-The library is served from the public branch `ddb` of https://github.com/xyzroe/xzg_radio_component via `raw.githubusercontent.com` (no token needed).
-Set `zbLibUrl = https://raw.githubusercontent.com/xyzroe/xzg_radio_component/ddb` (no trailing slash, max 127 chars);
+The library is served from the public branch `ddb` of https://github.com/xyzroe/xzg_zigbee_coordinator via `raw.githubusercontent.com` (no token needed).
+Set `zbLibUrl = https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/ddb` (no trailing slash, max 127 chars);
 the client fetches `<zbLibUrl>/index.json`, `m/<hash>.json`, `b1/<hash>.xzd` (or `d/<hash>.json`).
 
 ### TLS, limits, cache
