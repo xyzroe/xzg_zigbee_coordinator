@@ -321,11 +321,11 @@ static void test_refusals(void)
     strcpy(cc, ":00000001FF\r\n");
     hex_n = strlen(hex);
     CHECK(run("CC2652R", true, false, 0, 4096, 0, &c) < 0 && strstr(c.err, "no CCFG"));
-    // P7 file on CC2652R: refused, ok with force (dry run); write with force refused before CCFG
+    // P7 file on CC2652R: refused, even with force; write with force refused before CCFG
     img_new(704, 15, 1, 0);
     hex_make();
     CHECK(run("CC2652R", true, false, 0, 4096, 0, &c) < 0 && strstr(c.err, "704K"));
-    CHECK(run("CC2652R", true, true, 0, 4096, 0, &c) == 0 && strstr(c.warn, "forced"));
+    CHECK(run("CC2652R", true, true, 0, 4096, 0, &c) < 0 && strstr(c.err, "704K"));
     CHECK(run("CC2652P7", true, false, 0, 4096, 0, &c) == 0 && !strcmp(c.family, "CC26X2-704K"));
     CHECK(run("CC1352P7", true, false, 0, 4096, 0, &c) == 0);
     CHECK(run(NULL, true, false, 0, 4096, 0, &c) == 0 && strstr(c.warn, "unknown"));

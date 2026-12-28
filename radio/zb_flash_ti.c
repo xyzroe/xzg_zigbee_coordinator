@@ -335,10 +335,8 @@ static int check(zb_flash_t *j) // final file checks: 0 ok, -1 refused (chk->err
     if (!cc) {
         if (!c->warn[0])
             snprintf(c->warn, sizeof(c->warn), "chip unknown, file is %s", c->family);
-    } else if (cc != f) {
-        if (!j->cfg.force)
-            return zb_flash_fail(j, "file is %s, chip %s", c->family, j->cfg.chip);
-        snprintf(c->warn, sizeof(c->warn), "forced: file %s on %s", c->family, j->cfg.chip);
+    } else if (cc != f) { // never forced: the image cannot run there and leaves the radio in its ROM BSL
+        return zb_flash_fail(j, "file is %s, chip %s", c->family, j->cfg.chip);
     }
     return 0;
 }
