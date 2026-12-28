@@ -5,6 +5,8 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-28
+
 - New: application change hook `xzg_zigbee_config_t.change` for automations (IR/BLE style): changed values with key/new/old,
   actions (also repeated), join, leave, interview, online/offline, set result (answered / no answer after the retry), group
   result and network changes, also without MQTT. Called in the core task after the core lock is released; NULL = off, no heap
