@@ -11,7 +11,7 @@
 #include "zb_port.h"
 
 struct zb_sem { pthread_mutex_t m; pthread_cond_t c; int v; };
-struct zb_mutex { pthread_mutex_t m; };
+struct zb_mutex { pthread_mutex_t m; int depth; };
 struct zb_queue { pthread_mutex_t m; pthread_cond_t c; size_t item, depth, head, n; uint8_t *buf; };
 
 static char s_root[256] = "/tmp/zbhost";
@@ -68,8 +68,9 @@ zb_mutex_t *zb_mutex_new(void)
     zb_mutex_t *m = calloc(1, sizeof(*m)); pthread_mutexattr_t a; pthread_mutexattr_init(&a);
     pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE); pthread_mutex_init(&m->m, &a); return m;
 }
-void zb_mutex_lock(zb_mutex_t *m) { pthread_mutex_lock(&m->m); }
-void zb_mutex_unlock(zb_mutex_t *m) { pthread_mutex_unlock(&m->m); }
+void zb_mutex_lock(zb_mutex_t *m) { pthread_mutex_lock(&m->m); m->depth++; }
+void zb_mutex_unlock(zb_mutex_t *m) { m->depth--; pthread_mutex_unlock(&m->m); }
+int zb_mutex_depth(zb_mutex_t *m) { return m->depth; } // tests: how often the mutex is held now (0 = free)
 zb_queue_t *zb_queue_new(size_t item, size_t depth)
 {
     zb_queue_t *q = calloc(1, sizeof(*q)); q->item = item; q->depth = depth; q->buf = calloc(depth, item);

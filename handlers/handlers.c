@@ -470,6 +470,8 @@ static uint8_t first_ep(const zb_device_t *d, uint16_t cluster)
     for (int i = 0; i < d->n_ep; i++) if (ep_has(&d->ep[i], cluster)) return d->ep[i].ep;
     return d->n_ep ? d->ep[0].ep : 1;
 }
+static zb_handlers_change_fn s_change;
+void zb_handlers_on_change(zb_handlers_change_fn fn) { s_change = fn; }
 static bool is_event_key(const char *k)
 {
     return !strncmp(k, "action", 6) || !strncmp(k, "event", 5) || !strncmp(k, "scene", 5);
@@ -525,6 +527,7 @@ static int rx(zb_device_t *d, uint8_t ep, uint16_t cluster, const uint8_t *zcl, 
         if (ev || !old || !cJSON_Compare(old, it, true))
         {
             changed++;
+            if (s_change) s_change(d, key, sfx || has ? ep : 0, it, ev ? NULL : old, ev);
             cJSON *v = cJSON_Duplicate(it, true);
             put(d->state, key, v);
         }
@@ -663,6 +666,13 @@ int zb_handlers_reset_due(uint32_t now, uint64_t *ieee, char *key, size_t ks)
         }
     return 0;
 }
+static uint8_t ep_of(const char *key)
+{
+    char base[40];
+    uint8_t ep = 0;
+    split_key(key, base, sizeof(base), &ep);
+    return ep;
+}
 bool zb_handlers_reset_apply(zb_device_t *d, const char *key)
 {
     const char *pv = s_pop_val;
@@ -671,8 +681,11 @@ bool zb_handlers_reset_apply(zb_device_t *d, const char *key)
     if (pv && d) // explicit value from zbh_reset_set() (e.g. LUMI button "hold")
     {
         if (!d->state) d->state = cJSON_CreateObject();
-        if (cJSON_IsString(v) && !strcmp(v->valuestring, pv) && !is_event_key(key)) return false;
-        put(d->state, key, cJSON_CreateString(pv));
+        bool ev = is_event_key(key);
+        if (cJSON_IsString(v) && !strcmp(v->valuestring, pv) && !ev) return false;
+        cJSON *nv = cJSON_CreateString(pv);
+        if (s_change) s_change(d, key, ep_of(key), nv, ev ? NULL : v, ev);
+        put(d->state, key, nv);
         return true;
     }
     char base[40];
@@ -680,7 +693,9 @@ bool zb_handlers_reset_apply(zb_device_t *d, const char *key)
     split_key(key, base, sizeof(base), &ep);
     if (!v || !rst_active(v, base)) return false;
     const char *rv = rst_val(base);
-    put(d->state, key, rv ? cJSON_CreateString(rv) : cJSON_CreateFalse());
+    cJSON *nv = rv ? cJSON_CreateString(rv) : cJSON_CreateFalse();
+    if (s_change) s_change(d, key, ep, nv, is_event_key(key) ? NULL : v, is_event_key(key));
+    put(d->state, key, nv);
     return true;
 }
 void zb_handlers_reset_forget(uint64_t ieee)

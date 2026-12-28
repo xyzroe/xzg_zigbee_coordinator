@@ -5,6 +5,13 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+- New: application change hook `xzg_zigbee_config_t.change` for automations (IR/BLE style): changed values with key/new/old,
+  actions (also repeated), join, leave, interview, online/offline, set result (answered / no answer after the retry), group
+  result and network changes, also without MQTT. Called in the core task after the core lock is released; NULL = off, no heap
+  (else a 16-record ring of about 3.4 KB; overflow drops the oldest, counted as `changeDrops` in the status).
+- New: `xzg_zigbee_get()` (one state value as JSON text, with its age), `xzg_zigbee_online()`, `xzg_zigbee_set()` (queues a set
+  for a device or a group).
+
 ## [0.8.0] - 2026-12-28
 
 - **Breaking:** radio chip detection and radio firmware tools moved to the new component

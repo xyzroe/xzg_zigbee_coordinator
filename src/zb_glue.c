@@ -16,6 +16,7 @@
 #include "zb_groups.h"
 #include "zb_power.h"
 #include "zb_avail.h"
+#include "zb_change.h"
 
 static const char *TAG = "zb_glue";
 
@@ -27,6 +28,16 @@ static struct { uint64_t ieee; uint8_t ep, tries; uint32_t due; char json[96]; }
 #define DEFER_N 4
 #define DEFER_MS 120000u
 static struct { uint64_t ieee; uint8_t ep; uint32_t ms; char json[96]; } s_defer[DEFER_N];
+// first key of a set (SET_RESULT key), "" when none
+static void set_result(uint64_t ieee, uint8_t ep, const char *json, int status)
+{
+    if (!zb_change_on())
+        return;
+    cJSON *v = cJSON_Parse(json);
+    const char *k = cJSON_IsObject(v) && v->child ? v->child->string : NULL;
+    zb_change_add(ZB_CH_SET_RESULT, zb_dev_find(ieee), ieee, ep, k, NULL, NULL, status);
+    cJSON_Delete(v);
+}
 static bool set_busy(const zb_device_t *d) { return d->interview != ZB_IV_DONE || d->lib_state == ZB_LIB_PENDING; }
 static void sse_state(const zb_device_t *d);
 static void rst_tick(uint32_t now) // homed "<property>ResetTimeout" for any property (handlers keep the timers)
@@ -607,8 +618,10 @@ void zb_hook_aps_rx(zb_device_t *d, const zb_evt_t *e)
     if (n > 0) {
         d->st_dirty = true;
         zb_group_on_state(d); // the groups of this endpoint show the last report
-        if (s_pend.ieee == d->ieee)
+        if (s_pend.ieee == d->ieee) {
             s_pend.ieee = 0; // the device answered the set
+            set_result(d->ieee, s_pend.ep, s_pend.json, 0);
+        }
         sse_state(d); // before publish: MQTT removes event keys
         zb_mqtt_publish_device(d, false);
     }
@@ -854,8 +867,11 @@ void zb_glue_tick(void) // 100 ms, core task
                 zb_handlers_set(d, s_pend.ep, v, names_for(d, s_pend.ep, true, buf, ZB_LIB_MAX_REF + 1));
             cJSON_Delete(v);
             s_pend.due = now + 3000;
-        } else
+        } else {
+            if (d)
+                set_result(s_pend.ieee, s_pend.ep, s_pend.json, 1); // no answer after the retry
             s_pend.ieee = 0;
+        }
     }
     static uint32_t last, ping_last;
     if (now - last < 1000)
@@ -894,6 +910,7 @@ void zb_glue_tick(void) // 100 ms, core task
             ZB_LOGW(TAG, "%s: offline (silent %lu s)", d->name, (unsigned long)((now - seen) / 1000));
             zb_trace_ev("%s %04x offline (silent %lu s)", d->name, d->nwk, (unsigned long)((now - seen) / 1000));
             zb_mqtt_publish_avail(d->ieee, false);
+            zb_change_add(ZB_CH_OFFLINE, d, 0, 0, NULL, NULL, NULL, 0);
             zb_hook_device_event(d, "updated");
         }
         if (d->st_dirty && now - d->st_saved_ms > STATE_SAVE_MS) {

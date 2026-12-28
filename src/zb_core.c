@@ -8,6 +8,8 @@
 #include "zb_zclf.h"
 #include "zb_lib.h"
 #include "zb_power.h"
+#include "zb_change.h"
+#include "zb_handlers.h"
 
 double zbh_opt_num(const zb_device_t *d, const char *key, double def); // handlers/handlers_priv.h: device/library options
 
@@ -97,13 +99,33 @@ esp_err_t zb_core_save(const zb_device_t *cd)
     return e;
 }
 
+static bool zb_core_change_init(void (*cb)(const zb_change_t *c));
+static void change_event(const zb_device_t *d, const char *event)
+{
+    if (!zb_change_on() || !d)
+        return;
+    if (!strcmp(event, "joined"))
+        zb_change_add(ZB_CH_JOINED, d, 0, 0, NULL, NULL, NULL, 0);
+    else if (!strcmp(event, "left"))
+        zb_change_add(ZB_CH_LEFT, d, 0, 0, NULL, NULL, NULL, 0);
+    else if (!strcmp(event, "interviewFinished") || !strcmp(event, "interviewFailed"))
+        zb_change_add(ZB_CH_INTERVIEW, d, 0, 0, NULL, NULL, NULL, event[9] == 'F' && event[10] == 'a');
+    else if (!strcmp(event, "groupRequest")) {
+        uint16_t group;
+        uint8_t status;
+        zb_group_last(NULL, &group, &status);
+        zb_change_add(ZB_CH_GROUP_RESULT, d, 0, 0, NULL, NULL, NULL, status);
+    }
+}
 void zb_core_notify(const zb_device_t *d, const char *event)
 {
+    change_event(d, event);
     if (zb_hook_device_event)
         zb_hook_device_event(d, event);
 }
 static void notify_status(void)
 {
+    zb_change_add(ZB_CH_NETWORK, NULL, 0, 0, NULL, NULL, NULL, 0);
     if (zb_hook_status)
         zb_hook_status();
 }
@@ -229,6 +251,8 @@ cJSON *xzg_zigbee_status_json(void)
     if (zb_devdb_skipped()) // saved devices above the limit: not loaded, their records stay on the flash
         cJSON_AddNumberToObject(j, "skipped", zb_devdb_skipped());
     cJSON_AddNumberToObject(j, "rxDrop", c.rx_drop);
+    if (zb_change_on())
+        cJSON_AddNumberToObject(j, "changeDrops", zb_change_drops());
     static const char *const fs[] = {"ok", "noCache", "full"};
     cJSON_AddStringToObject(j, "storage", fs[zb_fs_state()]);
     cJSON_AddNumberToObject(j, "uptime", c.started ? (zb_ms() - c.started) / 1000 : 0);
@@ -264,6 +288,7 @@ static void touch(zb_device_t *d, uint8_t lqi)
     if (!d->active || d->offline) {
         if (d->offline)
             zb_trace_ev("%s %04x online again", d->name, d->nwk);
+        zb_change_add(ZB_CH_ONLINE, d, 0, 0, NULL, NULL, NULL, 0);
         d->active = true;
         d->offline = false;
         zb_core_notify(d, "updated");
@@ -556,6 +581,23 @@ static void tick(void)
     }
 }
 
+// One step of the core task. The application hook runs after the core lock is released (zb_change_flush).
+static void core_step_evt(zb_evt_t *e)
+{
+    zb_core_lock();
+    dispatch(e);
+    zb_core_unlock();
+    zb_free(e->data);
+    zb_change_flush();
+}
+static void core_step_tick(void)
+{
+    zb_core_lock();
+    tick();
+    zb_core_unlock();
+    zb_change_flush();
+}
+
 static void core_task(void *arg)
 {
     (void)arg;
@@ -568,17 +610,11 @@ static void core_task(void *arg)
     }
     uint32_t last = zb_ms();
     for (;;) {
-        if (zb_queue_recv(c.q, &e, 100)) {
-            zb_core_lock();
-            dispatch(&e);
-            zb_core_unlock();
-            zb_free(e.data);
-        }
+        if (zb_queue_recv(c.q, &e, 100))
+            core_step_evt(&e);
         if (zb_ms() - last >= 100) {
             last = zb_ms();
-            zb_core_lock();
-            tick();
-            zb_core_unlock();
+            core_step_tick();
         }
     }
 }
@@ -609,6 +645,7 @@ esp_err_t xzg_zigbee_start(const xzg_zigbee_config_t *cfg)
     zb_devdb_init(zb_fs_root(), cfg->max_devices);
     zb_devdb_load();
     zb_groups_init();
+    zb_core_change_init(cfg->change); // NULL: no heap
     if (zb_glue_init)
         zb_glue_init(cfg->lib_url);
     c.started = zb_ms();
@@ -651,4 +688,70 @@ void zb_core_set_max_devices(uint16_t n)
     zb_devdb_set_max(n);
     c.cfg.max_devices = n;
     zb_core_unlock();
+}
+
+// ------------------------------------------------------------ application hook / getter
+static void handlers_change(const zb_device_t *d, const char *key, uint8_t ep, const cJSON *val, const cJSON *old, bool ev)
+{
+    zb_change_add(ev ? ZB_CH_ACTION : ZB_CH_VALUE, d, 0, ep, key, val, old, 0);
+}
+static bool zb_core_change_init(void (*cb)(const zb_change_t *c))
+{
+    if (!cb)
+        return true;
+    if (!zb_change_init(cb)) {
+        ZB_LOGE(TAG, "change hook: no memory, off");
+        return false;
+    }
+    zb_handlers_on_change(handlers_change);
+    return true;
+}
+
+bool xzg_zigbee_get(uint64_t ieee, const char *key, char *out, size_t n, uint32_t *age_s)
+{
+    if (!c.ready || !key || !out || !n)
+        return false;
+    bool ok = false;
+    zb_core_lock();
+    zb_device_t *d = zb_dev_find(ieee);
+    const cJSON *v = d && d->state ? cJSON_GetObjectItemCaseSensitive(d->state, key) : NULL;
+    if (v) {
+        char *p = cJSON_PrintUnformatted(v);
+        if (p) {
+            snprintf(out, n, "%s", p);
+            cJSON_free(p);
+            ok = true;
+            if (age_s) {
+                uint32_t now = zb_unix();
+                *age_s = d->last_seen && now >= d->last_seen ? now - d->last_seen : 0;
+            }
+        }
+    }
+    zb_core_unlock();
+    return ok;
+}
+
+int xzg_zigbee_online(void)
+{
+    if (!c.ready)
+        return 0;
+    int n = 0;
+    zb_core_lock();
+    for (int i = 0; i < zb_dev_count(); i++) {
+        const zb_device_t *d = zb_dev_at(i);
+        if (d->active && !d->offline && !d->removed && !zb_is_group(d->ieee))
+            n++;
+    }
+    zb_core_unlock();
+    return n;
+}
+
+esp_err_t xzg_zigbee_set(uint64_t ieee, uint8_t ep, const char *json)
+{
+    if (!json)
+        return ESP_ERR_INVALID_ARG;
+    size_t l = strlen(json);
+    if (!l || l > 0xFFFF)
+        return ESP_ERR_INVALID_ARG;
+    return zb_cmd_post(ZB_CMD_SET, ieee, ep, json, (uint16_t)l);
 }

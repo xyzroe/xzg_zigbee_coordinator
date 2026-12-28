@@ -89,6 +89,7 @@ xzg_zigbee_config_t cfg = {
                                  // Device records and groups.json are saved there atomically (fsync + rename), so a power cut
                                  // leaves the old or the new record. Use a partition that is not rewritten by updates.
     .fs_free = my_fs_free,      // optional: its free bytes (esp_littlefs_info() ...), so that it is never filled up
+    .change = my_change,        // optional: value / action / availability / set result hook (automations), see below
 };
 ESP_ERROR_CHECK(xzg_zigbee_start(&cfg));
 ```
@@ -154,6 +155,12 @@ Tools: `dbgen.py` (also `--check` validator and `--c-tables` for `library/zb_hom
 
 - `xzg_zigbee.h`: `xzg_zigbee_start(const xzg_zigbee_config_t *)` (adapter, transport, channel, library URL, max devices),
   `xzg_zigbee_status_json()`
+- Automations (like `received` of xzg_ir_component and `change` of xzg_ble_component): `cfg.change` gets every changed
+  value (`ZB_CH_VALUE`, key/new/old as JSON text), every action/event/scene (`ZB_CH_ACTION`, also when repeated), join, leave,
+  interview, online/offline, set and group results and network changes, also without MQTT. It runs in the core task after the
+  core lock is released and must not block; NULL = off, no RAM. `xzg_zigbee_get(ieee, key, out, n, &age_s)` reads one value,
+  `xzg_zigbee_online()` counts reachable devices, `xzg_zigbee_set(ieee, ep, json)` queues a set for a device or a group.
+  See [docs/ZIGBEE_INTERFACES.md §10](docs/ZIGBEE_INTERFACES.md#10-application-change-hook-automations).
 - `xzg_zigbee_port.h`: host-provided weak hooks (`zb_sse_send` for server-sent events)
 - `zb_http.h`: `zb_http_set_hooks()` (access check, config getter) and `zb_http_register(httpd_handle_t)`
 - `zb_mqtt.h`, `zb_disc.h`, `disc_homed.h`: MQTT transport, discovery and HOMEd settings are passed in as function tables
