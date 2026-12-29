@@ -11,7 +11,7 @@ jobs:
       - name: cJSON
         run: git clone --depth 1 https://github.com/DaveGamble/cJSON.git /tmp/cjson
       - name: xzg_radio_component (codecs used by the adapters)
-        run: git init -q /tmp/radio && git -C /tmp/radio fetch -q --depth 1 https://github.com/xyzroe/xzg_radio_component.git b09842fff00e7de39c556108112a6f3b4db5df0c && git -C /tmp/radio checkout -q FETCH_HEAD # same pin as idf_component.yml
+        run: git init -q /tmp/radio && git -C /tmp/radio fetch -q --depth 1 https://github.com/xyzroe/xzg_radio_component.git v0.9.0 && git -C /tmp/radio checkout -q FETCH_HEAD # same pin as idf_component.yml
       - name: Host tests
         env:
           # the test processes exit without freeing their fixtures; LeakSanitizer (Linux only) would flag them
