@@ -15,7 +15,7 @@ dependencies:
   # radio chip detection / flashing and the frame codecs the adapters share (mt.h, zboss_frame.h, zb_ash_codec.h)
   xyzroe/xzg_radio_component:
     git: "https://github.com/xyzroe/xzg_radio_component.git"
-    version: "d93589112acca966bacd2f9094fb67a64d5144f6" # zb_radio_cmd_t (radio PR #1); re-pin to its release tag
+    version: "eedb1ed110ed1f916dd7a8218f291825a35aed86" # zb_radio_cmd_t (radio PR #1); re-pin to its release tag
 files:
   exclude:
     - "host_test/**/*"
