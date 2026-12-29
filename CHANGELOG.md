@@ -5,6 +5,10 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
+- Radio loan hands the negotiated EZSP version to the borrower (`zb_radio_cmd_t.ezsp_ver`); xzg_radio_component v0.10.0.
+
 - TX power is applied: new `xzg_zigbee_config_t.tx_power_set` / `tx_power` (signed dBm; zero-initialised = firmware default,
   nothing sent) and `xzg_zigbee_set_tx_power()`. Z-Stack `SYS_SET_TX_POWER`, EZSP `setRadioPower` + read back, ZBOSS
   `SET_TX_POWER` / `GET_TX_POWER`, sent after every network start. Status: `txPower`, `txPowerSet`, `txPowerError`.
