@@ -5,6 +5,11 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+- Command-level radio loan (`zb_lend.h`): the running EZSP / Z-Stack adapter lends a `zb_radio_cmd_t` (xzg_radio_component)
+  to host code, e.g. for the channel energy scan that lives in that component. Requests go through the adapter's own request
+  path, unsolicited frames are copied to the borrower. New optional adapter op `cmd`. No chip or scan logic here.
+- xzg_radio_component pinned to the commit with `zb_radio_cmd_t`.
+
 ## [0.9.0] - 2026-12-28
 
 - New: application change hook `xzg_zigbee_config_t.change` for automations (IR/BLE style): changed values with key/new/old,
