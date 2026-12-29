@@ -20,10 +20,13 @@ int main(void)
 {
     zb_radio_cmd_t r;
     s_a = &zb_adapter_ezsp;
+    CHECK(!zb_lend_active());
     CHECK(zb_lend_begin(&r) == 0);
+    CHECK(zb_lend_active()); // the core postpones an adapter restart meanwhile
     CHECK(r.ezsp_ver == 13);
     CHECK(zb_lend_begin(&r) == -2);
     zb_lend_end();
+    CHECK(!zb_lend_active());
     s_a = &zb_adapter_zstack;
     r.ezsp_ver = 77;
     CHECK(zb_lend_begin(&r) == 0);
