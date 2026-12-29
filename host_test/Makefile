@@ -61,7 +61,7 @@ test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_
 	$(B)/test_groups
 .PHONY: all test
 
-CORE = $(R)/src/mt.c $(C)/adapter/zstack.c $(C)/adapter/ash.c $(C)/adapter/ezsp.c $(C)/adapter/zboss.c $(R)/src/zboss_frame.c $(C)/transport/zb_tcp.c $(C)/core/zclf.c $(C)/core/zdo.c $(C)/core/devdb.c $(C)/core/groups.c \
+CORE = $(R)/src/mt.c $(C)/src/zb_lend.c $(C)/adapter/zstack.c $(C)/adapter/ash.c $(C)/adapter/ezsp.c $(C)/adapter/zboss.c $(R)/src/zboss_frame.c $(C)/transport/zb_tcp.c $(C)/core/zclf.c $(C)/core/zdo.c $(C)/core/devdb.c $(C)/core/groups.c \
        $(C)/core/interview.c $(C)/core/network.c $(C)/core/zb_trace.c $(C)/core/ota.c $(C)/core/ota_hdr.c $(C)/src/zb_core.c $(C)/src/zb_change.c $(C)/library/libclient.c $(C)/library/zb_fmt.c $(C)/library/zb_blob.c $(C)/library/zb_lru.c $(C)/library/zb_homed.c $(C)/library/zb_homed_tab.c $(C)/src/zb_glue.c $(C)/src/zb_diag.c $(C)/src/zb_attrs.c $(C)/src/zb_avail.c \
        $(C)/zcl/zcl.c $(wildcard $(C)/handlers/*.c) $(C)/mqtt/zb_mqtt.c $(C)/mqtt/disc_ha.c $(C)/mqtt/disc_homed.c port_posix.c $(CJ)/cJSON.c
 HCFLAGS = $(CFLAGS) -Ihost -I$(C)/src -I$(C)/zcl -I$(C)/handlers -I../../main -pthread $(WEAKU)

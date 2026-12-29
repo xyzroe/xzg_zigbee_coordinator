@@ -9,6 +9,7 @@
 #include "mt.h"
 #include "zb_ash_codec.h"
 #include "zb_adapter.h"
+#include "zb_lend.h"
 #include "zb_port.h"
 #include "zb_trace.h"
 #include "zb_transport.h"
@@ -161,6 +162,7 @@ static void on_handler(const ash_frame_t *f)
     const uint8_t *d = f->data + f->off;
     uint8_t n = (uint8_t)(f->len - f->off);
     zb_evt_t e = {0};
+    zb_lend_feed(f->id, d, n); // command-level loan (zb_lend.h): a copy, processing below continues
     switch (f->id) {
     case EZSP_ID_STACK_STATUS_HANDLER: // status
         if (n < 1)
@@ -787,6 +789,17 @@ static esp_err_t ez_send_zdo(uint16_t dst, uint16_t cluster, const uint8_t *data
     return send_uni(&tx, dst, 0, 0, 0, (uint16_t)(OPT_RETRY | OPT_ROUTE_DISCOVERY | OPT_ADDRESS_DISCOVERY));
 }
 
+static int ez_cmd(uint16_t id, const uint8_t *pl, uint8_t n, uint8_t *rsp, size_t max, int tmo)
+{
+    ash_frame_t f;
+    if (req_to(id, pl, n, &f, (uint32_t)tmo) != ESP_OK)
+        return -1;
+    size_t bl = f.len > f.off ? (size_t)(f.len - f.off) : 0;
+    bl = bl > max ? max : bl;
+    memcpy(rsp, f.data + f.off, bl);
+    return (int)bl;
+}
+
 static esp_err_t ez_get_info(zb_adapter_info_t *out)
 {
     *out = z.info;
@@ -826,4 +839,5 @@ const zb_adapter_ops_t zb_adapter_ezsp = {
     .get_info = ez_get_info,
     .leave = ez_leave,
     .deinit = ez_deinit,
+    .cmd = ez_cmd,
 };

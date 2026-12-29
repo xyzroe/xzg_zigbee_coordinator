@@ -4,6 +4,7 @@
 #include <string.h>
 #include "mt.h"
 #include "zb_adapter.h"
+#include "zb_lend.h"
 #include "zb_port.h"
 #include "zb_trace.h"
 #include "zb_transport.h"
@@ -128,6 +129,7 @@ static void on_areq(const mt_frame_t *f)
 {
     const uint8_t *d = f->data;
     zb_evt_t e = {0};
+    zb_lend_feed(f->cmd, d, f->len); // command-level loan (zb_lend.h): a copy, processing below continues
     switch (f->cmd) {
     case MT_AF_INCOMING_MSG: // group2 cluster2 src2 srcEp dstEp bcast lqi sec ts4 tsn len data
         if (f->len < 17 || f->len < 17 + d[16])
@@ -762,6 +764,16 @@ static esp_err_t zs_send_zdo(uint16_t dst, uint16_t cluster, const uint8_t *data
     return sreq_st(MT_AF_DATA_REQUEST, d, (p - d) + tl);
 }
 
+static int zs_cmd(uint16_t id, const uint8_t *pl, uint8_t n, uint8_t *rsp, size_t max, int tmo)
+{
+    mt_frame_t f;
+    if (sreq_to(id, pl, n, &f, (uint32_t)tmo) != ESP_OK)
+        return -1;
+    size_t bl = f.len > max ? max : f.len;
+    memcpy(rsp, f.data, bl);
+    return (int)bl;
+}
+
 static esp_err_t zs_get_info(zb_adapter_info_t *out)
 {
     *out = z.info;
@@ -801,4 +813,5 @@ const zb_adapter_ops_t zb_adapter_zstack = {
     .get_info = zs_get_info,
     .leave = zs_leave,
     .deinit = zs_deinit,
+    .cmd = zs_cmd,
 };

@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
 // Radio driver interface, see docs/ZIGBEE_INTERFACES.md §1
@@ -26,6 +27,9 @@ typedef struct zb_adapter_ops {
   esp_err_t (*get_info)(zb_adapter_info_t *out);
   esp_err_t (*leave)(uint64_t ieee, uint16_t nwk, bool rejoin);
   void (*deinit)(void);
+  // optional, zb_lend.h: one raw command (EZSP frame id / ZNP cmd0<<8|cmd1) through the adapter's request path;
+  // response payload length (EZSP: body after the frame id, ZNP: SRSP data) or -1
+  int (*cmd)(uint16_t id, const uint8_t *pl, uint8_t n, uint8_t *rsp, size_t max, int timeout_ms);
 } zb_adapter_ops_t;
 extern const zb_adapter_ops_t zb_adapter_zstack;
 extern const zb_adapter_ops_t zb_adapter_ezsp;

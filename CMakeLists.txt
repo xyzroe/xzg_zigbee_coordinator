@@ -7,7 +7,7 @@ set(zb_srcs)
 if(CONFIG_XZG_ZIGBEE)
     list(APPEND zb_srcs
         # core + glue
-        "src/zb_core.c" "src/zb_glue.c" "src/zb_diag.c" "src/zb_attrs.c" "src/zb_avail.c" "src/zb_change.c"
+        "src/zb_core.c" "src/zb_lend.c" "src/zb_glue.c" "src/zb_diag.c" "src/zb_attrs.c" "src/zb_avail.c" "src/zb_change.c"
         "core/devdb.c" "core/groups.c" "core/interview.c" "core/zdo.c" "core/zclf.c" "core/network.c"
         "core/zb_trace.c" "core/zb_port_esp.c" "core/ota_hdr.c" "core/ota.c"
         # transports and radio adapters (Z-Stack MT, EZSP over ASH, ZBOSS NCP)
