@@ -864,6 +864,8 @@ static void ez_deinit(void)
         z.tr->close();
 }
 
+static uint8_t ez_proto_ver(void) { return z.ver; }
+
 const zb_adapter_ops_t zb_adapter_ezsp = {
     .name = "ezsp",
     .alloc = ez_alloc,
@@ -879,4 +881,5 @@ const zb_adapter_ops_t zb_adapter_ezsp = {
     .cmd = ez_cmd,
     .set_tx_power = ez_set_tx_power,
     .read_counters = ez_read_counters,
+    .proto_ver = ez_proto_ver,
 };

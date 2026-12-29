@@ -42,6 +42,8 @@ typedef struct zb_adapter_ops {
   esp_err_t (*set_tx_power)(int8_t dbm);
   // optional: read AND clear the chip counters, add them to *acc (fields the chip does not have are left alone)
   esp_err_t (*read_counters)(zb_radio_counters_t *acc);
+  // optional: negotiated protocol version (EZSP), 0 = unknown; zb_lend_begin() hands it to the borrower
+  uint8_t (*proto_ver)(void);
 } zb_adapter_ops_t;
 extern const zb_adapter_ops_t zb_adapter_zstack;
 extern const zb_adapter_ops_t zb_adapter_ezsp;

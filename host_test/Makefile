@@ -45,7 +45,8 @@ $(B)/test_radiocnt: test_radiocnt.c $(C)/core/radiocnt.c | $(B)
 	$(CC) $(CFLAGS) -Istub -fsanitize=address,undefined -o $@ $^
 $(B)/test_power: test_power.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
-test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview $(B)/test_clusters $(B)/test_set $(B)/test_change $(B)/test_boot $(B)/test_atomic $(B)/test_ota $(B)/test_radiocnt $(B)/test_txpower
+test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview $(B)/test_clusters $(B)/test_set $(B)/test_change $(B)/test_boot $(B)/test_atomic $(B)/test_ota $(B)/test_radiocnt $(B)/test_txpower $(B)/test_lend
+	$(B)/test_lend
 	$(B)/test_radiocnt
 	$(B)/test_txpower
 	$(B)/test_ota
@@ -96,3 +97,6 @@ $(B)/test_libclient: test_libclient.c $(C)/library/libclient.c $(C)/library/zb_f
 	$(CC) $(HCFLAGS) -o $@ $^ -lm
 libclient: $(B)/test_libclient
 .PHONY: libclient
+# radio loan: zb_lend_begin() fills ezsp_ver from the EZSP adapter (fake adapters, stubbed core)
+$(B)/test_lend: test_lend.c $(C)/src/zb_lend.c port_posix.c | $(B)
+	$(CC) $(HCFLAGS) $(GSAN) -o $@ $^
