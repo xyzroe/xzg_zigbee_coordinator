@@ -509,8 +509,13 @@ static esp_err_t commission(const zb_network_cfg_t *n)
         return ESP_FAIL;
     soft_reset();
     if (keep && !(nv_read(ZCD_NV_EXTADDR, 0, now, &nl) == ESP_OK && nl == 8 && !memcmp(now, ieee, 8))) {
-        // the stack reads 0x0001 at init only: write, then a plain reset (startup option is 0 again) applies it
-        bool ok = nv_write(ZCD_NV_EXTADDR, ieee, 8) == ESP_OK && soft_reset() == ESP_OK;
+        // Z-Stack keeps startup option 0x03 and rewrites 0x0001 from CCFG at every boot while it is set: the clear is
+        // done (this reset), so drop the option first, then write the address and reset once more to apply it
+        uint8_t zero = 0;
+        bool ok = nv_write(ZCD_NV_STARTUP_OPTION, &zero, 1) == ESP_OK && nv_write(ZCD_NV_EXTADDR, ieee, 8) == ESP_OK &&
+                  soft_reset() == ESP_OK;
+        nl = sizeof(now);
+        ok = ok && nv_read(ZCD_NV_EXTADDR, 0, now, &nl) == ESP_OK && nl == 8 && !memcmp(now, ieee, 8);
         ZB_LOGW(TAG, "IEEE %02x%02x%02x%02x%02x%02x%02x%02x kept across the clearing reset: %s", ieee[7], ieee[6],
                 ieee[5], ieee[4], ieee[3], ieee[2], ieee[1], ieee[0], ok ? "ok" : "failed");
     }
