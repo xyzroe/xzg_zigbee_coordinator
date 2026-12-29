@@ -102,17 +102,7 @@ cd examples/minimal && idf.py set-target esp32s3 && idf.py build
 
 ## 🏗️ Architecture
 
-```text
- application (Wi-Fi / Ethernet, HTTP server, MQTT client, settings)
-      |  xzg_zigbee_start(cfg) + hook tables (zb_http_hooks_t, zb_mqtt_io_t, zb_disc_io_t, ...)
- +----+------------------------------------------------------------------+
- | api/      REST            mqtt/   state, set/cmd, HA + HOMEd discovery |
- | handlers/ + zcl/  properties / actions       library/  device library  |
- | src/ + core/  zb_core task, device DB, interview, ZDO, groups, network |
- | adapter/  Z-Stack MT | EZSP+ASH | ZBOSS   transport/  UART | TCP       |
- +-----------------------------------------------------------------------+
-      radio: CC26x2 / CC1352 (Z-Stack), EFR32 (EZSP) or ESP32-H2 / C6 (ZBOSS)
-```
+<p align="center"><img src="https://raw.githubusercontent.com/xyzroe/xzg_zigbee_coordinator/main/docs/diagrams/architecture.svg" alt="Architecture: application, api/ and mqtt/, handlers and library, zb_core, adapter/, transport/, radio" width="480"></p>
 
 Everything above `adapter/` runs in one task (`zb_core`); other tasks only post to its queue. Details and contracts:
 [docs/ZIGBEE_INTERFACES.md](docs/ZIGBEE_INTERFACES.md), debugging: [docs/ZIGBEE_DEBUG.md](docs/ZIGBEE_DEBUG.md).
