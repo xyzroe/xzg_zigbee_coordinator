@@ -44,8 +44,18 @@ typedef struct {
 // buffered per core step; when the ring is full the oldest is dropped and counted ("changeDrops" in the status).
 typedef struct { zb_adapter_type_t adapter; zb_transport_cfg_t transport; uint8_t channel; const char *lib_url; uint16_t max_devices; const char *fs_root; size_t (*fs_free)(void);
     void (*on_network)(uint8_t channel, uint16_t pan_id);
-    void (*change)(const zb_change_t *c); } xzg_zigbee_config_t;
+    void (*change)(const zb_change_t *c);
+    // TX power: tx_power_set = false (zero-initialised) leaves the radio at its firmware default; else tx_power dBm is
+    // sent after every network start. The radio clamps or refuses it; the status shows the value in effect.
+    bool tx_power_set; int8_t tx_power; } xzg_zigbee_config_t;
 esp_err_t xzg_zigbee_start(const xzg_zigbee_config_t *cfg);
+// New TX power, any task; applied by the core task when the network is up. set = false: back to the firmware default,
+// which the radio takes only at its next reset (none of the radios has a "default" command); the status says so.
+esp_err_t xzg_zigbee_set_tx_power(bool set, int8_t dbm);
+// Radio counters since start / the last reset (ZB_RC_NA = not available on this radio); any task.
+// Chip counters (EZSP) are collected every 60 s. since_s may be NULL. false = coordinator not started.
+bool xzg_zigbee_counters(zb_radio_counters_t *out, uint32_t *since_s);
+void xzg_zigbee_counters_reset(void);
 cJSON *xzg_zigbee_status_json(void); // §4 status object, caller frees
 // Last value of a state key, any task except inside `change` (short core lock). out gets the JSON literal text (cut to n).
 // age_s (may be NULL): seconds since the device was last heard. false = unknown device or key.

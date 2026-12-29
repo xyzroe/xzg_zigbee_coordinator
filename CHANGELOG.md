@@ -5,6 +5,13 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+- TX power is applied: new `xzg_zigbee_config_t.tx_power_set` / `tx_power` (signed dBm; zero-initialised = firmware default,
+  nothing sent) and `xzg_zigbee_set_tx_power()`. Z-Stack `SYS_SET_TX_POWER`, EZSP `setRadioPower` + read back, ZBOSS
+  `SET_TX_POWER` / `GET_TX_POWER`, sent after every network start. Status: `txPower`, `txPowerSet`, `txPowerError`.
+  `zb_adapter_info_t.tx_power` is now `int8_t` with `tx_power_known`.
+- Radio counters: `GET /api/zigbee/counters`, `POST /api/zigbee/counters?reset=1`, `xzg_zigbee_counters()`. Send results for
+  all radios (Z-Stack also no-ACK / CCA / no-route), EZSP chip counters (`readAndClearCounters`, every 60 s).
+
 ## [0.10.0] - 2026-12-29
 
 - Command-level radio loan (`zb_lend.h`): the running EZSP / Z-Stack adapter lends a `zb_radio_cmd_t` (xzg_radio_component)

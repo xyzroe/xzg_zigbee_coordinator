@@ -15,6 +15,9 @@
 #include "zboss_frame.h"
 
 static const char *TAG = "zboss";
+#ifndef ZBS_GET_TX_POWER
+#define ZBS_GET_TX_POWER 0x0010 // -> int8 dBm (zigbee-herdsman zboss enums.ts / commands.ts)
+#endif
 
 #define ACK_TIMEOUT 1000   // LL ACK; then retransmit (spec: retransmit flag, same sequence)
 #define REQ_TIMEOUT 5000   // response of an ordinary request (homed ADAPTER_REQUEST_TIMEOUT)
@@ -586,6 +589,13 @@ static bool start_stored(ncp_net_t *cur)
     return cur->joined && cur->role == ROLE_COORDINATOR;
 }
 
+static void read_power(void)
+{
+    z.info.tx_power_known = req(ZBS_GET_TX_POWER, NULL, 0) == ESP_OK && z.rsp_len >= 1;
+    if (z.info.tx_power_known)
+        z.info.tx_power = (int8_t)z.rsp[0];
+}
+
 static esp_err_t zbs_start(const zb_network_cfg_t *n)
 {
     ncp_net_t cur;
@@ -637,7 +647,7 @@ static esp_err_t zbs_start(const zb_network_cfg_t *n)
     z.info.pan_id = cur.pan;
     z.info.ext_pan_id = cur.ext;
     memcpy(z.info.net_key, key, 16);
-    z.info.tx_power = 0;
+    read_power();
     z.info.up = true;
     ZB_LOGI(TAG, "network up: channel %u pan %04x ext %016llx", cur.channel, cur.pan, (unsigned long long)cur.ext);
     zb_evt_t ev = {.type = ZB_EVT_NET_UP, .ieee = cur.ext, .nwk = cur.pan, .status = formed};
@@ -724,6 +734,18 @@ static esp_err_t zbs_send_zdo(uint16_t dst, uint16_t cluster, const uint8_t *dat
     return e;
 }
 
+// SET_TX_POWER answers with the power in effect
+static esp_err_t zbs_set_tx_power(int8_t dbm)
+{
+    esp_err_t e = req_u8(ZBS_SET_TX_POWER, (uint8_t)dbm);
+    if (e == ESP_OK && z.rsp_len >= 1) {
+        z.info.tx_power = (int8_t)z.rsp[0];
+        z.info.tx_power_known = true;
+    } else
+        read_power();
+    return e == ESP_FAIL ? ESP_ERR_INVALID_ARG : e;
+}
+
 static esp_err_t zbs_get_info(zb_adapter_info_t *out)
 {
     *out = z.info;
@@ -763,4 +785,5 @@ const zb_adapter_ops_t zb_adapter_zboss = {
     .get_info = zbs_get_info,
     .leave = zbs_leave,
     .deinit = zbs_deinit,
+    .set_tx_power = zbs_set_tx_power,
 };
