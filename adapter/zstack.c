@@ -485,13 +485,35 @@ static esp_err_t register_endpoints(void)
     return ESP_OK;
 }
 
+#ifndef ZCD_NV_EXTADDR
+#define ZCD_NV_EXTADDR 0x0001 // IEEE override (radio component mt.h may not define it)
+#endif
+
+static bool all_is(const uint8_t a[8], uint8_t v)
+{
+    for (int i = 0; i < 8; i++)
+        if (a[i] != v)
+            return false;
+    return true;
+}
+
 static esp_err_t commission(const zb_network_cfg_t *n)
 {
     uint8_t v = 0x03; // clear config + state on next start
     ZB_LOGW(TAG, "forming new network: channel %u pan %04x", n->channel, n->pan_id);
+    // The clearing reset also drops NV 0x0001 (IEEE override, e.g. set by radio tools): Z-Stack then falls back
+    // to the CCFG / factory address. Keep the address the chip used before and write it back after the reset.
+    uint8_t ieee[8], il = sizeof(ieee), now[8], nl = sizeof(now);
+    bool keep = nv_read(ZCD_NV_EXTADDR, 0, ieee, &il) == ESP_OK && il == 8 && !all_is(ieee, 0x00) && !all_is(ieee, 0xFF);
     if (nv_write(ZCD_NV_STARTUP_OPTION, &v, 1) != ESP_OK)
         return ESP_FAIL;
     soft_reset();
+    if (keep && !(nv_read(ZCD_NV_EXTADDR, 0, now, &nl) == ESP_OK && nl == 8 && !memcmp(now, ieee, 8))) {
+        // the stack reads 0x0001 at init only: write, then a plain reset (startup option is 0 again) applies it
+        bool ok = nv_write(ZCD_NV_EXTADDR, ieee, 8) == ESP_OK && soft_reset() == ESP_OK;
+        ZB_LOGW(TAG, "IEEE %02x%02x%02x%02x%02x%02x%02x%02x kept across the clearing reset: %s", ieee[7], ieee[6],
+                ieee[5], ieee[4], ieee[3], ieee[2], ieee[1], ieee[0], ok ? "ok" : "failed");
+    }
     uint8_t b[16];
     v = 0;
     esp_err_t e = nv_write(ZCD_NV_LOGICAL_TYPE, &v, 1);

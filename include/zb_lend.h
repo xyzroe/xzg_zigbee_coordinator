@@ -17,4 +17,5 @@ typedef struct {
 void zb_lend_info(zb_lend_info_t *o);
 int zb_lend_begin(zb_radio_cmd_t *out); // 0 = lent, -1 = not lendable / no adapter, -2 = already lent
 void zb_lend_end(void);
+bool zb_lend_active(void); // a borrower holds the radio now (core: no adapter restart meanwhile)
 void zb_lend_feed(uint16_t id, const uint8_t *d, size_t n); // adapters, rx path: unsolicited frame

@@ -4,6 +4,7 @@
 #include "sdkconfig.h"
 #include "xzg_zigbee.h"
 #include "zb_core_int.h"
+#include "zb_lend.h"
 #include "zb_trace.h"
 #include "zb_zclf.h"
 #include "zb_lib.h"
@@ -624,7 +625,11 @@ static void tick(void)
     if (zb_glue_tick)
         zb_glue_tick();
     radio_tick();
-    if (c.restart_at && (int32_t)(zb_ms() - c.restart_at) >= 0) {
+    if (c.restart_at && (int32_t)(zb_ms() - c.restart_at) >= 0 && zb_lend_active()) {
+        // a borrower (radio tools: IEEE write, CCFG read, NV erase) resets the chip on purpose and still talks to
+        // it: a re-init now would close the transport under it. Retry once the loan is over.
+        c.restart_at = zb_ms() + 1000;
+    } else if (c.restart_at && (int32_t)(zb_ms() - c.restart_at) >= 0) {
         c.restart_at = 0;
         ZB_LOGW(TAG, "restarting adapter (transport + network)");
         c.a->deinit();

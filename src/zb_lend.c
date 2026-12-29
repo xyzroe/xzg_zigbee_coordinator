@@ -80,3 +80,5 @@ int zb_lend_begin(zb_radio_cmd_t *out)
 }
 
 void zb_lend_end(void) { __atomic_store_n(&s_on, false, __ATOMIC_RELEASE); }
+
+bool zb_lend_active(void) { return __atomic_load_n(&s_on, __ATOMIC_ACQUIRE); }
