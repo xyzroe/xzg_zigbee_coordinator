@@ -73,6 +73,9 @@ int zb_lend_begin(zb_radio_cmd_t *out)
         return -2;
     s_head = s_tail;
     *out = (zb_radio_cmd_t){.request = l_req, .next = l_next, .ctx = NULL};
+    // EZSP radio tools need the negotiated version (status width, frame args) and refuse without it
+    if (proto_of(a) == ZB_RADIO_EZSP && a->proto_ver)
+        out->ezsp_ver = a->proto_ver();
     return 0;
 }
 

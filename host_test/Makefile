@@ -40,9 +40,15 @@ $(B)/test_interview: test_interview.c $(C)/core/interview.c $(C)/core/zdo.c $(C)
 # OTA Upgrade server: frame builders + session against stubbed core calls
 $(B)/test_ota: test_ota.c $(C)/core/ota.c $(C)/core/ota_hdr.c $(C)/core/zclf.c | $(B)
 	$(CC) $(CFLAGS) -Istub -I$(C)/src -fsanitize=address,undefined -o $@ $^ -lm
+# TX power answers and radio counters (core/radiocnt.c): canned frames
+$(B)/test_radiocnt: test_radiocnt.c $(C)/core/radiocnt.c | $(B)
+	$(CC) $(CFLAGS) -Istub -fsanitize=address,undefined -o $@ $^
 $(B)/test_power: test_power.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
-test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview $(B)/test_clusters $(B)/test_set $(B)/test_change $(B)/test_boot $(B)/test_atomic $(B)/test_ota
+test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_avail $(B)/test_network $(B)/test_ezsp $(B)/test_zboss_drv $(B)/test_groups $(B)/test_interview $(B)/test_clusters $(B)/test_set $(B)/test_change $(B)/test_boot $(B)/test_atomic $(B)/test_ota $(B)/test_radiocnt $(B)/test_txpower $(B)/test_lend
+	$(B)/test_lend
+	$(B)/test_radiocnt
+	$(B)/test_txpower
 	$(B)/test_ota
 	$(B)/test_atomic
 	$(B)/test_set
@@ -62,7 +68,7 @@ test: $(B)/test_codec $(B)/test_trace $(B)/test_attrs $(B)/test_power $(B)/test_
 .PHONY: all test
 
 CORE = $(R)/src/mt.c $(C)/src/zb_lend.c $(C)/adapter/zstack.c $(C)/adapter/ash.c $(C)/adapter/ezsp.c $(C)/adapter/zboss.c $(R)/src/zboss_frame.c $(C)/transport/zb_tcp.c $(C)/core/zclf.c $(C)/core/zdo.c $(C)/core/devdb.c $(C)/core/groups.c \
-       $(C)/core/interview.c $(C)/core/network.c $(C)/core/zb_trace.c $(C)/core/ota.c $(C)/core/ota_hdr.c $(C)/src/zb_core.c $(C)/src/zb_change.c $(C)/library/libclient.c $(C)/library/zb_fmt.c $(C)/library/zb_blob.c $(C)/library/zb_lru.c $(C)/library/zb_homed.c $(C)/library/zb_homed_tab.c $(C)/src/zb_glue.c $(C)/src/zb_diag.c $(C)/src/zb_attrs.c $(C)/src/zb_avail.c \
+       $(C)/core/interview.c $(C)/core/network.c $(C)/core/zb_trace.c $(C)/core/ota.c $(C)/core/ota_hdr.c $(C)/core/radiocnt.c $(C)/src/zb_core.c $(C)/src/zb_change.c $(C)/library/libclient.c $(C)/library/zb_fmt.c $(C)/library/zb_blob.c $(C)/library/zb_lru.c $(C)/library/zb_homed.c $(C)/library/zb_homed_tab.c $(C)/src/zb_glue.c $(C)/src/zb_diag.c $(C)/src/zb_attrs.c $(C)/src/zb_avail.c \
        $(C)/zcl/zcl.c $(wildcard $(C)/handlers/*.c) $(C)/mqtt/zb_mqtt.c $(C)/mqtt/disc_ha.c $(C)/mqtt/disc_homed.c port_posix.c $(CJ)/cJSON.c
 HCFLAGS = $(CFLAGS) -Ihost -I$(C)/src -I$(C)/zcl -I$(C)/handlers -I../../main -pthread $(WEAKU)
 # macOS ld rejects undefined weak symbols (zb_hook_ota is provided by the application, optional)
@@ -72,6 +78,9 @@ $(B)/harness: harness.c $(CORE) | $(B)
 	$(CC) $(HCFLAGS) -o $@ $^ -lm
 harness: $(B)/harness
 .PHONY: harness
+# TX power / radio counters through the real core with a fake adapter (test_txpower.c includes zb_core.c)
+$(B)/test_txpower: test_txpower.c $(CORE) $(B)/cjson_g.o | $(B)
+	$(CC) $(HCFLAGS) $(GSAN) -o $@ $(filter-out %/zb_core.c %/cJSON.c,$^) -lm
 # the whole stack with a fake adapter: a set from the web API / MQTT must end as an APS frame (test_set.c includes zb_core.c)
 $(B)/test_set: test_set.c $(CORE) $(B)/cjson_g.o | $(B)
 	$(CC) $(HCFLAGS) $(GSAN) -o $@ $(filter-out %/zb_core.c %/cJSON.c,$^) -lm
@@ -88,3 +97,6 @@ $(B)/test_libclient: test_libclient.c $(C)/library/libclient.c $(C)/library/zb_f
 	$(CC) $(HCFLAGS) -o $@ $^ -lm
 libclient: $(B)/test_libclient
 .PHONY: libclient
+# radio loan: zb_lend_begin() fills ezsp_ver from the EZSP adapter (fake adapters, stubbed core)
+$(B)/test_lend: test_lend.c $(C)/src/zb_lend.c port_posix.c | $(B)
+	$(CC) $(HCFLAGS) $(GSAN) -o $@ $^

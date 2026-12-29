@@ -1,5 +1,6 @@
 #include "sdkconfig.h"
 #if CONFIG_XZG_ZIGBEE
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -666,6 +667,42 @@ static esp_err_t get_network(httpd_req_t *req, bool on, const cJSON *cfg)
     return reply(req, 200, j);
 }
 
+// GET counters: radio counters since start / reset; POST counters?reset=1 clears them. Fields the radio does not
+// deliver are left out (docs/ZIGBEE_INTERFACES.md §1.1).
+static esp_err_t counters_req(httpd_req_t *req, bool on, const cJSON *cfg, bool post)
+{
+    esp_err_t e = guard(req, on, cfg);
+    if (e != ESP_OK) return e;
+    if (post)
+    {
+        char q[16], v[4] = "";
+        if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK || httpd_query_key_value(q, "reset", v, sizeof(v)) != ESP_OK || strcmp(v, "1"))
+            return fail(req, 400, "badParam");
+        xzg_zigbee_counters_reset();
+        return ok_reply(req);
+    }
+    zb_radio_counters_t rc;
+    uint32_t since;
+    if (!xzg_zigbee_counters(&rc, &since)) return fail(req, 503, "notStarted");
+    cJSON *j = cJSON_CreateObject();
+    if (!j) return httpd_resp_send_500(req);
+    static const struct { const char *k; size_t off; } f[] = {
+        {"txOk", offsetof(zb_radio_counters_t, tx_ok)}, {"txFail", offsetof(zb_radio_counters_t, tx_fail)},
+        {"noAck", offsetof(zb_radio_counters_t, no_ack)}, {"ccaFail", offsetof(zb_radio_counters_t, cca_fail)},
+        {"noRoute", offsetof(zb_radio_counters_t, no_route)}, {"macRx", offsetof(zb_radio_counters_t, mac_rx)},
+        {"macTx", offsetof(zb_radio_counters_t, mac_tx)}, {"macTxFail", offsetof(zb_radio_counters_t, mac_tx_fail)},
+        {"macRetry", offsetof(zb_radio_counters_t, mac_retry)}, {"apsRetry", offsetof(zb_radio_counters_t, aps_retry)},
+        {"apsFail", offsetof(zb_radio_counters_t, aps_fail)}, {"ashErr", offsetof(zb_radio_counters_t, ash_err)},
+    };
+    for (size_t i = 0; i < sizeof(f) / sizeof(f[0]); i++)
+    {
+        uint32_t v = *(const uint32_t *)((const uint8_t *)&rc + f[i].off);
+        if (v != ZB_RC_NA) cJSON_AddNumberToObject(j, f[i].k, v);
+    }
+    cJSON_AddNumberToObject(j, "since", since);
+    return reply(req, 200, j);
+}
+
 // ---- routing ----
 static esp_err_t route(httpd_req_t *req)
 {
@@ -690,6 +727,7 @@ static esp_err_t route(httpd_req_t *req)
         else if (!strcmp(ep, "lib")) e = get_lib(req);
         else if (!strcmp(ep, "map")) e = map_req(req, on, cfg, false);
         else if (!strcmp(ep, "groups")) e = groups_req(req, on, cfg, HTTP_GET);
+        else if (!strcmp(ep, "counters")) e = counters_req(req, on, cfg, false);
         else e = fail(req, 404, "notFound");
     }
     else if (req->method == HTTP_DELETE)
@@ -701,6 +739,7 @@ static esp_err_t route(httpd_req_t *req)
         else if (!strcmp(ep, "map")) e = map_req(req, on, cfg, true);
         else if (!strncmp(ep, "device/", 7)) e = device_cmd(req, ep + 7, on, cfg);
         else if (!strcmp(ep, "groups")) e = groups_req(req, on, cfg, HTTP_POST);
+        else if (!strcmp(ep, "counters")) e = counters_req(req, on, cfg, true);
         else e = fail(req, 404, "notFound");
     }
     if (cfg) cJSON_Delete(cfg);

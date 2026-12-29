@@ -24,7 +24,7 @@ dependency [xzg_radio_component](https://github.com/xyzroe/xzg_radio_component) 
 typedef enum { ZB_ADP_ZSTACK = 0, ZB_ADP_EZSP, ZB_ADP_ZBOSS, ZB_ADP_ZIGATE, ZB_ADP_ESPZB } zb_adapter_type_t;
 typedef struct { const char *url; uint32_t baud; bool rtscts; int uart_num; } zb_transport_cfg_t; // url "tcp://h:p" or "uart"
 typedef struct { uint8_t channel; uint16_t pan_id; uint64_t ext_pan_id; uint8_t net_key[16]; bool reset_nwk; } zb_network_cfg_t;
-typedef struct { char name[16]; char fw[32]; uint64_t ieee; uint16_t pan_id; uint8_t channel; uint8_t tx_power; bool up; } zb_adapter_info_t;
+typedef struct { char name[16]; char fw[32]; uint64_t ieee; uint16_t pan_id; uint8_t channel; int8_t tx_power; bool tx_power_known; bool up; ... } zb_adapter_info_t;
 typedef struct {
   uint16_t dst_nwk; uint8_t dst_ep, src_ep; uint16_t profile, cluster; uint8_t radius;
   bool group; const uint8_t *data; uint16_t len; uint8_t tsn; } zb_aps_tx_t;
@@ -39,6 +39,9 @@ typedef struct ops {
   esp_err_t (*get_info)(zb_adapter_info_t *out);
   esp_err_t (*leave)(uint64_t ieee, uint16_t nwk, bool rejoin);
   void (*deinit)(void);
+  int (*cmd)(...);                                                // optional, zb_lend.h
+  esp_err_t (*set_tx_power)(int8_t dbm);                          // optional, see §1.1
+  esp_err_t (*read_counters)(zb_radio_counters_t *acc);           // optional, read-and-clear, see §1.1
 } zb_adapter_ops_t;
 extern const zb_adapter_ops_t zb_adapter_zstack; // stage 1; others follow the same struct (zb_adapter_ezsp, zb_adapter_zboss)
 ```
@@ -54,6 +57,31 @@ typedef struct { zb_evt_type_t type; uint64_t ieee; uint16_t nwk; uint8_t src_ep
 - Queue: one FreeRTOS queue, depth 32 items of `zb_evt_t`; `data` malloc'd (PSRAM) by the producer, freed by the core after dispatch. Queue full -> drop + counter `rxDrop`.
 - Tasks: `zb_rx` (driver, prio 6, 4 KB, reads transport, parses frames, posts events); `zb_core` (prio 5, 8 KB, owns devices, interview, ZCL, timers via its own tick 100 ms); `zb_lib` (prio 3, 6 KB + TLS in PSRAM, HTTP fetches, posts `ZB_CMD_LIB_DONE`). MQTT/API never touch device structs: they call `zb_api_*` (copy-out JSON snapshot under a short mutex owned by core) or post a `zb_cmd_t`.
 - Synchronous request/response inside the driver (SREQ/SRSP for ZStack) is the driver's business: a private semaphore, timeout 2 s.
+
+### 1.1 TX power and radio counters
+
+TX power (`xzg_zigbee_config_t.tx_power_set` / `tx_power`, live: `xzg_zigbee_set_tx_power(set, dbm)`): signed dBm, no range in
+the component; the radio decides. Not set = the firmware default, nothing is sent. The core sends the value after every network
+start (none of the radios keeps it over a reset) and on a live change.
+
+| Radio | Command | Answer / read back |
+|---|---|---|
+| Z-Stack 3.x.0 (CC26x2/CC13x2) | `SYS_SET_TX_POWER` 0x21 0x14, int8 dBm (zigpy-znp `SYS.SetTxPower`, herdsman `setTxPower` ID 20) | status: 0 = accepted, else refused (out of the PA range of the build). No getter: without a setting `txPower` is null |
+| Z-Stack 1.2 / 3.0.x | same | the applied (nearest) dBm |
+| EZSP | `setRadioPower` 0x0099, int8 (bellows v4, herdsman `SET_RADIO_POWER`) | status; the value in effect is read back with `getNetworkParameters` (`radioTxPower`), also without a setting |
+| ZBOSS | `SET_TX_POWER` 0x0011, int8 / `GET_TX_POWER` 0x0010 (herdsman zboss) | the power in effect |
+
+Status: `txPower` (dBm in effect or null), `txPowerSet` (dBm or `"default"`), `txPowerError` only when not ok: `refused`, `noAnswer`,
+`resetNeeded` (back to default asked: the radio keeps the old value until its next reset / adapter restart).
+
+Counters (`xzg_zigbee_counters()`, `GET /api/zigbee/counters`): since start or the last reset; a field the radio does not
+deliver is left out (`ZB_RC_NA` in C).
+
+| Field | Z-Stack | EZSP | ZBOSS |
+|---|---|---|---|
+| `txOk` / `txFail` | AF_DATA_CONFIRM status | messageSentHandler status | APSDE-DATA confirm |
+| `noAck` / `ccaFail` / `noRoute` | confirm status 0xE9 MAC_NO_ACK / 0xE1 MAC_CHANNEL_ACCESS_FAILURE / 0xCD NWK_NO_ROUTE | `ccaFail` = PHY_CCA_FAIL_COUNT (32, only NCPs sending > 32 counters) | - |
+| `macRx`, `macTx`, `macTxFail`, `macRetry`, `apsRetry`, `apsFail`, `ashErr` | - (stock ZNP has no MAC counters over MT) | `readAndClearCounters` 0x0065 every 60 s, summed in 32 bit: MAC rx bc+uc (0,2), tx bc+uc ok (1,3), uc fail (5), uc retry (4), APS uc retry (10) / fail (11), ASH overflow+framing+overrun (18..20) | - |
 
 ## 2. Data model and storage (`include/zb_types.h`, `core/devdb.c`)
 
@@ -111,6 +139,9 @@ All JSON, auth = same as other `/api` handlers. Errors: HTTP 4xx/5xx + `{"error"
 | | | `skipped` (since v0.5.6, only when not 0): saved devices that were not loaded because of `maxDevices` |
 | | | `storage` (since v0.5.1): `ok`, `noCache` (filesystem nearly full: descriptions are not cached, downloaded again after a restart), `full` (device records and groups are not saved; tried again every few minutes) |
 | | | `lib.state` (real value since v0.5.2): `error` = the last request got no answer or a server error, `noIndex` = the server answers, but `index.json` is missing or no library index. While `index.json` is not usable: `lib.fails` = attempts in a row, `lib.http` = last HTTP status (0 = no answer). Also in the MQTT status |
+| | | `txPower`, `txPowerSet`, `txPowerError` (since v0.11): see §1.1 |
+| GET `/api/zigbee/counters` | - | `{"txOk":120,"txFail":3,"noAck":2,"ccaFail":0,"noRoute":1,"since":3600}` (fields per radio, §1.1); 503 `notStarted` |
+| POST `/api/zigbee/counters?reset=1` | - | `{"ok":true}`; 400 `badParam` without `reset=1` |
 | POST `/api/zigbee/permit_join` | `{"time":180,"ieee":null}` (0 = stop; ieee = via one router) | `{"ok":true,"permitJoin":180}` |
 | GET `/api/zigbee/devices` | - | `{"devices":[DEV,...]}`, chunked, built device by device; 503 `notReady` until the coordinator has started (all endpoints but `status`, `settings`, `log`) |
 | GET `/api/zigbee/device?ieee=..` | - | DEV + `"ep":[...],"exposes":[EXP...],"state":{...},"options":{...},"warnings":[...]` |

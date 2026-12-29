@@ -7,6 +7,7 @@
 #include <string.h>
 #include "ash.h"
 #include "mt.h"
+#include "radiocnt.h"
 #include "zb_ash_codec.h"
 #include "zb_adapter.h"
 #include "zb_lend.h"
@@ -15,6 +16,9 @@
 #include "zb_transport.h"
 
 static const char *TAG = "ezsp";
+// frame ids checked against bellows ezsp/v4/commands.py and zigbee-herdsman ember/ezsp/enums.ts (same in v4..v17)
+#define EZSP_ID_SET_RADIO_POWER 0x0099       // int8 dBm -> status
+#define EZSP_ID_READ_CLEAR_COUNTERS 0x0065   // -> uint16[EMBER_COUNTER_TYPE_COUNT], no status
 
 #define SREQ_TIMEOUT 2000
 #define FORM_TIMEOUT 30000
@@ -624,6 +628,17 @@ static esp_err_t form_net(const zb_network_cfg_t *n)
     return e;
 }
 
+// radioTxPower of getNetworkParameters (int8 dBm, after nodeType ext8 pan2): what the NCP really uses
+static void read_power(void)
+{
+    ash_frame_t f;
+    z.info.tx_power_known = false;
+    if (req(EZSP_ID_GET_NETWORK_PARAMETERS, NULL, 0, &f) != ESP_OK || ezsp_status(&f) || ezsp_body_len(&f, z.ver) < 12)
+        return;
+    z.info.tx_power = (int8_t)ezsp_body(&f, z.ver)[11];
+    z.info.tx_power_known = true;
+}
+
 static esp_err_t ez_start(const zb_network_cfg_t *n)
 {
     uint8_t ch = 0, key[16] = {0};
@@ -658,7 +673,7 @@ static esp_err_t ez_start(const zb_network_cfg_t *n)
     z.info.pan_id = pan;
     z.info.ext_pan_id = ext;
     memcpy(z.info.net_key, key, 16);
-    z.info.tx_power = 0;
+    read_power();
     z.info.up = true;
     ZB_LOGI(TAG, "network up: channel %u pan %04x ext %016llx", ch, pan, (unsigned long long)ext);
     zb_evt_t ev = {.type = ZB_EVT_NET_UP, .ieee = ext, .nwk = pan, .status = !match && !adopt};
@@ -800,6 +815,28 @@ static int ez_cmd(uint16_t id, const uint8_t *pl, uint8_t n, uint8_t *rsp, size_
     return (int)bl;
 }
 
+// setRadioPower: the NCP takes the nearest power its PA supports (or refuses); the real value is read back
+static esp_err_t ez_set_tx_power(int8_t dbm)
+{
+    uint8_t d = (uint8_t)dbm;
+    esp_err_t e = req_st(EZSP_ID_SET_RADIO_POWER, &d, 1, SREQ_TIMEOUT);
+    read_power();
+    if (e == ESP_FAIL)
+        return ESP_ERR_INVALID_ARG;
+    if (e == ESP_OK)
+        ZB_LOGI(TAG, "tx power asked %d dBm, NCP reports %d", dbm, z.info.tx_power_known ? z.info.tx_power : 127);
+    return e;
+}
+
+static esp_err_t ez_read_counters(zb_radio_counters_t *acc)
+{
+    ash_frame_t f;
+    esp_err_t e = req(EZSP_ID_READ_CLEAR_COUNTERS, NULL, 0, &f);
+    if (e == ESP_OK)
+        zb_rc_ember(acc, f.data + f.off, f.len > f.off ? (size_t)(f.len - f.off) : 0);
+    return e;
+}
+
 static esp_err_t ez_get_info(zb_adapter_info_t *out)
 {
     *out = z.info;
@@ -827,6 +864,8 @@ static void ez_deinit(void)
         z.tr->close();
 }
 
+static uint8_t ez_proto_ver(void) { return z.ver; }
+
 const zb_adapter_ops_t zb_adapter_ezsp = {
     .name = "ezsp",
     .alloc = ez_alloc,
@@ -840,4 +879,7 @@ const zb_adapter_ops_t zb_adapter_ezsp = {
     .leave = ez_leave,
     .deinit = ez_deinit,
     .cmd = ez_cmd,
+    .set_tx_power = ez_set_tx_power,
+    .read_counters = ez_read_counters,
+    .proto_ver = ez_proto_ver,
 };

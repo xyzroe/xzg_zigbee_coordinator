@@ -9,6 +9,7 @@
 #include "zb_lib.h"
 #include "zb_power.h"
 #include "zb_change.h"
+#include "radiocnt.h"
 #include "zb_handlers.h"
 
 double zbh_opt_num(const zb_device_t *d, const char *key, double def); // handlers/handlers_priv.h: device/library options
@@ -32,6 +33,10 @@ static struct {
     bool force_new;
     volatile bool ready; // xzg_zigbee_start() is through: lock, device DB, groups and library client exist
     volatile bool pause_req, paused; // zb_core_pause(): transport closed for the host (radio flashing)
+    volatile bool txp_pending, rc_reset; // xzg_zigbee_set_tx_power() / xzg_zigbee_counters_reset(): done by the core task
+    int8_t txp_err;                      // 0 ok, 1 refused by the radio, 2 no answer; -1 = default asked, radio reset needed
+    zb_radio_counters_t rc;
+    uint32_t rc_since, rc_polled;
 } c = {.state = "down"};
 
 esp_err_t zb_core_post(const zb_evt_t *e)
@@ -238,6 +243,19 @@ cJSON *xzg_zigbee_status_json(void)
     zb_ieee_str(in.ieee, s);
     cJSON_AddStringToObject(j, "ieee", s);
     cJSON_AddNumberToObject(j, "channel", in.channel);
+    // TX power: "txPower" = dBm in effect (null = the radio does not tell), "txPowerSet" = asked dBm or "default"
+    if (in.tx_power_known)
+        cJSON_AddNumberToObject(j, "txPower", in.tx_power);
+    else
+        cJSON_AddNullToObject(j, "txPower");
+    if (c.cfg.tx_power_set)
+        cJSON_AddNumberToObject(j, "txPowerSet", c.cfg.tx_power);
+    else
+        cJSON_AddStringToObject(j, "txPowerSet", "default");
+    if (c.txp_err) {
+        static const char *const te[] = {"resetNeeded", "", "refused", "noAnswer"};
+        cJSON_AddStringToObject(j, "txPowerError", te[c.txp_err + 1]);
+    }
     snprintf(p, sizeof(p), "%04x", in.pan_id);
     cJSON_AddStringToObject(j, "panId", p);
     zb_net_params_t np;
@@ -504,6 +522,7 @@ static void dispatch(const zb_evt_t *e)
         break;
     }
     case ZB_EVT_TX_STATUS:
+        zb_rc_tx(&c.rc, c.a == &zb_adapter_zstack, e->status);
         if (e->status)
             ZB_LOGW(TAG, "tx tsn %u failed, status 0x%02x (%s)", e->tsn, e->status, zb_trace_txerr(e->status));
         break;
@@ -522,6 +541,10 @@ static bool bring_up(void)
     esp_err_t r = zb_network_start(c.a, c.cfg.channel, c.force_new);
     c.force_new = false; // a failed formation goes on with the saved parameters
     c.state = r == ESP_OK ? "up" : "error";
+    if (r == ESP_OK)
+        c.txp_pending = c.cfg.tx_power_set; // the radios forget it over a reset
+    if (r == ESP_OK && c.txp_err < 0 && !c.cfg.tx_power_set)
+        c.txp_err = 0; // reset done: default in effect
     zb_adapter_info_t in = {0};
     if (r == ESP_OK && c.a->get_info(&in) == ESP_OK && in.channel >= 11 && in.channel <= 26) {
         c.cfg.channel = in.channel;
@@ -530,6 +553,43 @@ static bool bring_up(void)
     }
     notify_status();
     return r == ESP_OK;
+}
+
+static void counters_reset_now(void)
+{
+    if (!c.rc_reset)
+        return;
+    c.rc_reset = false;
+    zb_rc_zero(&c.rc);
+    c.rc_since = zb_ms();
+}
+
+static void apply_tx_power(void)
+{
+    c.txp_pending = false;
+    if (!c.cfg.tx_power_set)
+        return;
+    esp_err_t r = c.a->set_tx_power ? c.a->set_tx_power(c.cfg.tx_power) : ESP_ERR_NOT_SUPPORTED;
+    c.txp_err = r == ESP_OK ? 0 : r == ESP_ERR_INVALID_ARG ? 1 : 2;
+    if (r != ESP_OK)
+        ZB_LOGW(TAG, "tx power %d dBm: %s", c.cfg.tx_power, esp_err_to_name(r));
+    notify_status();
+}
+
+// TX power changes and chip counters, network up only (core lock held, like every adapter call of the core task)
+static void radio_tick(void)
+{
+    if (strcmp((const char *)c.state, "up"))
+        return;
+    if (c.txp_pending)
+        apply_tx_power();
+    if (!c.a->read_counters)
+        return;
+    if (c.rc_reset || zb_ms() - c.rc_polled >= 60000) {
+        c.rc_polled = zb_ms();
+        c.a->read_counters(&c.rc); // read-and-clear: totals here, no 16-bit wrap
+    }
+    counters_reset_now();
 }
 
 static void tick(void)
@@ -563,6 +623,7 @@ static void tick(void)
     zb_ota_tick();
     if (zb_glue_tick)
         zb_glue_tick();
+    radio_tick();
     if (c.restart_at && (int32_t)(zb_ms() - c.restart_at) >= 0) {
         c.restart_at = 0;
         ZB_LOGW(TAG, "restarting adapter (transport + network)");
@@ -649,6 +710,8 @@ esp_err_t xzg_zigbee_start(const xzg_zigbee_config_t *cfg)
     if (zb_glue_init)
         zb_glue_init(cfg->lib_url);
     c.started = zb_ms();
+    zb_rc_init(&c.rc, a == &zb_adapter_zstack, a == &zb_adapter_ezsp);
+    c.rc_since = c.rc_polled = zb_ms();
     if (!zb_task("zb_core", core_task, NULL, 8192, 5))
         return ESP_ERR_NO_MEM;
     c.ready = true;
@@ -754,4 +817,43 @@ esp_err_t xzg_zigbee_set(uint64_t ieee, uint8_t ep, const char *json)
     if (!l || l > 0xFFFF)
         return ESP_ERR_INVALID_ARG;
     return zb_cmd_post(ZB_CMD_SET, ieee, ep, json, (uint16_t)l);
+}
+
+esp_err_t xzg_zigbee_set_tx_power(bool set, int8_t dbm)
+{
+    if (!c.ready)
+        return ESP_ERR_INVALID_STATE;
+    zb_core_lock();
+    bool was = c.cfg.tx_power_set;
+    c.cfg.tx_power_set = set;
+    c.cfg.tx_power = dbm;
+    if (set)
+        c.txp_pending = true;
+    else if (was)
+        c.txp_err = -1; // the radio keeps the last value until it is reset
+    zb_core_unlock();
+    return ESP_OK;
+}
+
+bool xzg_zigbee_counters(zb_radio_counters_t *out, uint32_t *since_s)
+{
+    if (!c.ready)
+        return false;
+    zb_core_lock();
+    *out = c.rc;
+    if (since_s)
+        *since_s = (zb_ms() - c.rc_since) / 1000;
+    zb_core_unlock();
+    return true;
+}
+
+void xzg_zigbee_counters_reset(void)
+{
+    if (!c.ready)
+        return;
+    zb_core_lock();
+    c.rc_reset = true;
+    if (!c.a->read_counters || strcmp((const char *)c.state, "up"))
+        counters_reset_now(); // nothing in the chip to clear first
+    zb_core_unlock();
 }

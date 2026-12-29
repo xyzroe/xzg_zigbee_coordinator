@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "mt.h"
+#include "radiocnt.h"
 #include "zb_adapter.h"
 #include "zb_lend.h"
 #include "zb_port.h"
@@ -683,6 +684,7 @@ static esp_err_t zs_start(const zb_network_cfg_t *n)
     kl = sizeof(ki);
     if (nv_read(ZCD_NV_NWK_ACTIVE_KEY_INFO, 0, ki, &kl) == ESP_OK && kl >= 17)
         memcpy(z.info.net_key, ki + 1, 16);
+    z.info.tx_power_known = false; // the radio is back at its firmware default; the core sets it again
     z.info.up = true;
     ZB_LOGI(TAG, "network up: channel %u pan %04x ext %016llx", z.info.channel, z.info.pan_id, (unsigned long long)ext);
     zb_evt_t ev = {.type = ZB_EVT_NET_UP, .ieee = ext, .nwk = z.info.pan_id, .status = formed};
@@ -774,6 +776,26 @@ static int zs_cmd(uint16_t id, const uint8_t *pl, uint8_t n, uint8_t *rsp, size_
     return (int)bl;
 }
 
+// SYS_SET_TX_POWER (0x2114, int8 dBm; zigpy-znp SYS.SetTxPower). Not kept by the radio over a reset: the core applies
+// it after every start. Z-Stack has no getter: without a setting the power stays unknown (the firmware default).
+static esp_err_t zs_set_tx_power(int8_t dbm)
+{
+    mt_frame_t f;
+    uint8_t d = (uint8_t)dbm;
+    esp_err_t e = sreq(MT_SYS_SET_TX_POWER, &d, 1, &f);
+    if (e != ESP_OK)
+        return e;
+    int8_t act;
+    if (!zb_txp_znp(z.product, dbm, f.data, f.len, &act)) {
+        ZB_LOGW(TAG, "tx power %d dBm refused (0x%02x)", dbm, f.len ? f.data[0] : 0);
+        return ESP_ERR_INVALID_ARG;
+    }
+    z.info.tx_power = act;
+    z.info.tx_power_known = true;
+    ZB_LOGI(TAG, "tx power %d dBm (asked %d)", act, dbm);
+    return ESP_OK;
+}
+
 static esp_err_t zs_get_info(zb_adapter_info_t *out)
 {
     *out = z.info;
@@ -814,4 +836,5 @@ const zb_adapter_ops_t zb_adapter_zstack = {
     .leave = zs_leave,
     .deinit = zs_deinit,
     .cmd = zs_cmd,
+    .set_tx_power = zs_set_tx_power,
 };
