@@ -5,6 +5,11 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-30
+
+- Home Assistant discovery: value templates use `default('')`, so a property the device has not reported yet no longer
+  logs a "'dict object' has no attribute" template warning.
+
 ## [0.11.2] - 2026-12-30
 
 - Requires xzg_radio_component v0.11.0 (the version it is built and tested with; v0.11.1 still asked for v0.10.0).
