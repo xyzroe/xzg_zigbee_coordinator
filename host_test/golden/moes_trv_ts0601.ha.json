@@ -17,7 +17,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
-		"val_tpl":	"{{ value_json.battery }}",
+		"val_tpl":	"{{ value_json.battery | default('') }}",
 		"unit_of_meas":	"%",
 		"dev_cla":	"battery",
 		"stat_cla":	"measurement"
@@ -41,15 +41,15 @@
 		},
 		"modes":	["heat"],
 		"curr_temp_t":	"XZG-80/zigbee/a4c1380123456789/state",
-		"curr_temp_tpl":	"{{ value_json.temperature }}",
+		"curr_temp_tpl":	"{{ value_json.temperature | default('') }}",
 		"temp_stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
-		"temp_stat_tpl":	"{{ value_json.targetTemperature }}",
+		"temp_stat_tpl":	"{{ value_json.targetTemperature | default('') }}",
 		"temp_cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/targetTemperature",
 		"mode_stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
 		"mode_stat_tpl":	"{{ 'heat' }}",
 		"pr_mode_ops":	["program", "manual", "temporary", "away"],
 		"pr_mode_stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
-		"pr_mode_val_tpl":	"{{ value_json.operationMode }}",
+		"pr_mode_val_tpl":	"{{ value_json.operationMode | default('') }}",
 		"pr_mode_cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/operationMode",
 		"act_t":	"XZG-80/zigbee/a4c1380123456789/state",
 		"act_tpl":	"{{ 'idle' if value_json.running in [false, 0, 'off'] else 'heating' }}",
@@ -75,7 +75,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
-		"val_tpl":	"{{ value_json.position }}",
+		"val_tpl":	"{{ value_json.position | default('') }}",
 		"unit_of_meas":	"%"
 	},
 	"homeassistant/switch/a4c1380123456789/childLock/config":	{
@@ -142,7 +142,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
-		"val_tpl":	"{{ value_json.ecoTemperature }}",
+		"val_tpl":	"{{ value_json.ecoTemperature | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/ecoTemperature",
 		"min":	10,
 		"max":	30,
@@ -190,7 +190,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
-		"val_tpl":	"{{ value_json.boostTimeout }}",
+		"val_tpl":	"{{ value_json.boostTimeout | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/boostTimeout",
 		"min":	60,
 		"max":	900,
@@ -216,7 +216,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
-		"val_tpl":	"{{ value_json.temperatureLow }}",
+		"val_tpl":	"{{ value_json.temperatureLow | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/temperatureLow",
 		"min":	0,
 		"max":	15,
@@ -241,7 +241,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
-		"val_tpl":	"{{ value_json.temperatureHigh }}",
+		"val_tpl":	"{{ value_json.temperatureHigh | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/temperatureHigh",
 		"min":	15,
 		"max":	45,
@@ -266,7 +266,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/a4c1380123456789/state",
-		"val_tpl":	"{{ value_json.temperatureOffset }}",
+		"val_tpl":	"{{ value_json.temperatureOffset | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/a4c1380123456789/set/temperatureOffset",
 		"min":	-9,
 		"max":	9,

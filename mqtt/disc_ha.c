@@ -363,7 +363,7 @@ static char *json_set_topic(const zb_ha_ctx_t *c, const zb_device_t *d, char out
 static void tpl2(cJSON *o, const char *field, const char *key) // fan -> fan_only, other modes as the device reports them
 {
     char buf[192];
-    snprintf(buf, sizeof(buf), "{{ 'fan_only' if value_json.%s == 'fan' else value_json.%s }}", key, key);
+    snprintf(buf, sizeof(buf), "{{ 'fan_only' if value_json.%s == 'fan' else value_json.%s | default('') }}", key, key);
     cJSON_AddStringToObject(o, field, buf);
 }
 
@@ -414,7 +414,8 @@ static void tpl(cJSON *o, const char *field, const char *fmt, const char *key)
     snprintf(buf, sizeof(buf), fmt, key);
     cJSON_AddStringToObject(o, field, buf);
 }
-#define T_VALUE "{{ value_json.%s }}"
+// default(''): a property not reported yet renders empty without an HA "no attribute" warning
+#define T_VALUE "{{ value_json.%s | default('') }}"
 #define T_ONOFF "{{ 'on' if value_json.%s in [true, 'on', 1] else 'off' }}"
 #define T_BIN "{{ 'ON' if value_json.%s in [true, 'on', 1] else 'OFF' }}"
 
