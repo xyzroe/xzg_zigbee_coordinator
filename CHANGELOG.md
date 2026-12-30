@@ -5,6 +5,12 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-30
+
+- Z-Stack: the IEEE override survives network formation (the commission reset no longer wipes it; the pending
+  startup-option clear is dropped before the saved address is written back and verified).
+- No adapter auto-restart while the radio is lent to another tool (radio loan); `zb_lend_active()` test.
+
 ## [0.11.0] - 2026-12-29
 
 - Radio loan hands the negotiated EZSP version to the borrower (`zb_radio_cmd_t.ezsp_ver`); xzg_radio_component v0.10.0.
