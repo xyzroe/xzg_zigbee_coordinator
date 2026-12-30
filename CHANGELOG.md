@@ -5,6 +5,11 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-30
+
+- Requires xzg_radio_component v0.11.0 (the version it is built and tested with; v0.11.1 still asked for v0.10.0).
+  CI reads the radio pin from `idf_component.yml`; CONTRIBUTING.md has the release checklist and the consumer bump order.
+
 ## [0.11.1] - 2026-12-30
 
 - Z-Stack: the IEEE override survives network formation (the commission reset no longer wipes it; the pending
