@@ -40,7 +40,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/00124b0012a0b1c2/state",
-		"val_tpl":	"{{ value_json.powerOnStatus }}",
+		"val_tpl":	"{{ value_json.powerOnStatus | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/00124b0012a0b1c2/set/powerOnStatus",
 		"ops":	["off", "on", "toggle", "previous"]
 	},
@@ -62,7 +62,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/00124b0012a0b1c2/state",
-		"val_tpl":	"{{ value_json.energy }}",
+		"val_tpl":	"{{ value_json.energy | default('') }}",
 		"unit_of_meas":	"kWh",
 		"dev_cla":	"energy",
 		"stat_cla":	"total_increasing"
@@ -85,7 +85,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/00124b0012a0b1c2/state",
-		"val_tpl":	"{{ value_json.voltage }}",
+		"val_tpl":	"{{ value_json.voltage | default('') }}",
 		"unit_of_meas":	"V",
 		"dev_cla":	"voltage",
 		"stat_cla":	"measurement"
@@ -108,7 +108,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/00124b0012a0b1c2/state",
-		"val_tpl":	"{{ value_json.current }}",
+		"val_tpl":	"{{ value_json.current | default('') }}",
 		"unit_of_meas":	"A",
 		"dev_cla":	"current",
 		"stat_cla":	"measurement"
@@ -131,7 +131,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/00124b0012a0b1c2/state",
-		"val_tpl":	"{{ value_json.power }}",
+		"val_tpl":	"{{ value_json.power | default('') }}",
 		"unit_of_meas":	"W",
 		"dev_cla":	"power",
 		"stat_cla":	"measurement"
@@ -154,7 +154,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/00124b0012a0b1c2/state",
-		"val_tpl":	"{{ value_json.voltageLow }}",
+		"val_tpl":	"{{ value_json.voltageLow | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/00124b0012a0b1c2/set/voltageLow",
 		"min":	165,
 		"max":	277,
@@ -202,7 +202,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/00124b0012a0b1c2/state",
-		"val_tpl":	"{{ value_json.voltageHigh }}",
+		"val_tpl":	"{{ value_json.voltageHigh | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/00124b0012a0b1c2/set/voltageHigh",
 		"min":	165,
 		"max":	277,
@@ -251,7 +251,7 @@
 		},
 		"ic":	"mdi:current-ac",
 		"stat_t":	"XZG-80/zigbee/00124b0012a0b1c2/state",
-		"val_tpl":	"{{ value_json.currentLow }}",
+		"val_tpl":	"{{ value_json.currentLow | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/00124b0012a0b1c2/set/currentLow",
 		"min":	0.1,
 		"max":	17,
@@ -302,7 +302,7 @@
 		},
 		"ic":	"mdi:current-ac",
 		"stat_t":	"XZG-80/zigbee/00124b0012a0b1c2/state",
-		"val_tpl":	"{{ value_json.currentHigh }}",
+		"val_tpl":	"{{ value_json.currentHigh | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/00124b0012a0b1c2/set/currentHigh",
 		"min":	0.1,
 		"max":	17,
@@ -329,7 +329,7 @@
 		},
 		"ic":	"mdi:flash",
 		"stat_t":	"XZG-80/zigbee/00124b0012a0b1c2/state",
-		"val_tpl":	"{{ value_json.powerLow }}",
+		"val_tpl":	"{{ value_json.powerLow | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/00124b0012a0b1c2/set/powerLow",
 		"min":	0.1,
 		"max":	4000,
@@ -380,7 +380,7 @@
 		},
 		"ic":	"mdi:flash",
 		"stat_t":	"XZG-80/zigbee/00124b0012a0b1c2/state",
-		"val_tpl":	"{{ value_json.powerHigh }}",
+		"val_tpl":	"{{ value_json.powerHigh | default('') }}",
 		"cmd_t":	"XZG-80/zigbee/00124b0012a0b1c2/set/powerHigh",
 		"min":	0.1,
 		"max":	4000,

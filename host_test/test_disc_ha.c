@@ -385,8 +385,8 @@ static void test_climate_trv(void)
         const char *st = "XZG-80/zigbee/a4c1380123456789/state";
 #define STR(k) (cJSON_GetObjectItem(c, k) && cJSON_GetObjectItem(c, k)->valuestring ? cJSON_GetObjectItem(c, k)->valuestring : "")
 #define NUM(k) (cJSON_GetObjectItem(c, k) ? cJSON_GetObjectItem(c, k)->valuedouble : -999)
-        CHECK(!strcmp(STR("curr_temp_t"), st) && !strcmp(STR("curr_temp_tpl"), "{{ value_json.temperature }}"));
-        CHECK(!strcmp(STR("temp_stat_t"), st) && !strcmp(STR("temp_stat_tpl"), "{{ value_json.targetTemperature }}"));
+        CHECK(!strcmp(STR("curr_temp_t"), st) && !strcmp(STR("curr_temp_tpl"), "{{ value_json.temperature | default('') }}"));
+        CHECK(!strcmp(STR("temp_stat_t"), st) && !strcmp(STR("temp_stat_tpl"), "{{ value_json.targetTemperature | default('') }}"));
         CHECK(!strcmp(STR("temp_cmd_t"), "XZG-80/zigbee/a4c1380123456789/set/targetTemperature"));
         CHECK(cJSON_GetObjectItem(c, "temp_tpl") == NULL); // not an HA climate key
         const cJSON *m = cJSON_GetObjectItem(c, "modes");
@@ -421,8 +421,8 @@ static void test_climate_generic(void)
     if (c)
     {
         const cJSON *cu = cJSON_GetObjectItem(c, "curr_temp_tpl"), *ta = cJSON_GetObjectItem(c, "temp_stat_tpl");
-        CHECK(cJSON_IsString(cu) && !strcmp(cu->valuestring, "{{ value_json.temperature }}"));
-        CHECK(cJSON_IsString(ta) && !strcmp(ta->valuestring, "{{ value_json.targetTemperature }}"));
+        CHECK(cJSON_IsString(cu) && !strcmp(cu->valuestring, "{{ value_json.temperature | default('') }}"));
+        CHECK(cJSON_IsString(ta) && !strcmp(ta->valuestring, "{{ value_json.targetTemperature | default('') }}"));
         CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(c, "modes")) == 6);
         CHECK(cJSON_GetObjectItem(c, "mode_cmd_t") != NULL);
     }

@@ -17,7 +17,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/00158d000a1b2c3d/state",
-		"val_tpl":	"{{ value_json.battery }}",
+		"val_tpl":	"{{ value_json.battery | default('') }}",
 		"unit_of_meas":	"%",
 		"dev_cla":	"battery",
 		"stat_cla":	"measurement"
@@ -40,7 +40,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/00158d000a1b2c3d/state",
-		"val_tpl":	"{{ value_json.illuminance }}",
+		"val_tpl":	"{{ value_json.illuminance | default('') }}",
 		"unit_of_meas":	"lx",
 		"dev_cla":	"illuminance",
 		"stat_cla":	"measurement"
@@ -84,7 +84,7 @@
 			"via_device":	"XZG-89F7"
 		},
 		"stat_t":	"XZG-80/zigbee/00158d000a1b2c3d/state",
-		"val_tpl":	"{{ value_json.temperature }}",
+		"val_tpl":	"{{ value_json.temperature | default('') }}",
 		"unit_of_meas":	"°C",
 		"dev_cla":	"temperature",
 		"stat_cla":	"measurement",
